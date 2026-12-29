@@ -37,6 +37,7 @@ from custom_components.solar_energy_management.analytics.simulation.battery_sim 
     scheduler_rates,
 )
 from custom_components.solar_energy_management.coordinator.battery_charge_scheduler import (
+    BREAK_EVEN_NOW_H,
     BREAK_EVEN_STEP_H,
     BatteryChargeScheduler,
     SchedulerConfig,
@@ -55,9 +56,9 @@ from .test_battery_scheduler_rolling_horizon import (
 )
 
 
-def _at(day, hour, minute=0):
+def _at(day, hour, minute=0, second=0):
     """A local, tz-aware moment in December 2026."""
-    return datetime(2026, 12, day, hour, minute,
+    return datetime(2026, 12, day, hour, minute, second,
                     tzinfo=dt_util.get_default_time_zone())
 
 
@@ -107,15 +108,21 @@ def _reporters_scheduler():
     }))
 
 
-async def _rates_at(provider, now, night_end=None):
+def _time_manager(coord, night_end, night_start=None):
+    """The night window as the time manager says it ("HH:MM")."""
+    coord.time_manager = MagicMock()
+    coord.time_manager.get_night_end_time = MagicMock(return_value=night_end)
+    coord.time_manager.get_night_window = MagicMock(
+        return_value=(night_start or "21:00", night_end))
+
+
+async def _rates_at(provider, now, night_end=None, night_start=None):
     """The rates the coordinator's own evaluation hands the scheduler.
     ``night_end``: the time manager's "HH:MM"; None = no time manager."""
     coord, scheduler = _build_rate_coordinator(
         provider, now, forecast_today=1.8, forecast_tomorrow=1.8)
     if night_end is not None:
-        coord.time_manager = MagicMock()
-        coord.time_manager.get_night_end_time = MagicMock(
-            return_value=night_end)
+        _time_manager(coord, night_end, night_start)
     coord.config = {"electricity_off_peak_rate": 0.22,
                     "electricity_import_rate": 0.30}
     coord._shadow_energy_plan = MagicMock()
@@ -241,12 +248,21 @@ class TestTheVerdictAgreesWithThePlansLimit:
             kwargs = await _rates_at(_dynamic(series), now,
                                      night_end=night_end)
             # the hours the night plan can use: up to its night end (the
-            # next one at or after now), at most 12 h, at least one step
+            # next one after now), at most 12 h, the slot in progress at
+            # least. Past the night end (05:00 and now 05:57), tonight's
+            # 21:00 start is 12 h or more away: only the slot in progress.
             ne_h, ne_m = (int(x) for x in night_end.split(":"))
             ne = now.replace(hour=ne_h, minute=ne_m)
-            if ne < now:
+            if ne <= now:
                 ne += timedelta(days=1)
-            within = min(12.0, max(0.25, (ne - now).total_seconds() / 3600))
+            ns = now.replace(hour=21, minute=0)
+            if ns <= now:
+                ns += timedelta(days=1)
+            if ns < ne and (ns - now) >= timedelta(hours=12):
+                within = BREAK_EVEN_NOW_H
+            else:
+                within = min(12.0, max(BREAK_EVEN_NOW_H,
+                                       (ne - now).total_seconds() / 3600))
             sched = BatteryChargeScheduler(
                 MagicMock(), SchedulerConfig.from_config({
                     "battery_charge_scheduler_enabled": True,
@@ -266,7 +282,7 @@ class TestTheVerdictAgreesWithThePlansLimit:
             limit = sched._max_charge_price(kwargs["peak_rate"])
             ahead = [p for ts, p in series
                      if ts + timedelta(hours=1) > now
-                     and ts <= now + timedelta(hours=within)]
+                     and ts < now + timedelta(hours=within)]
             if any(abs(p - limit) < 1e-9 for p in ahead):
                 continue
             pays = any(p < limit for p in ahead)
@@ -303,20 +319,49 @@ class TestOnlyHoursTheNightPlanBooks:
         dec = _verdict(_reporters_scheduler(), now, kwargs, 40.0)
         assert dec.state is SchedulerState.NOT_PROFITABLE, dec.reason
 
-    @pytest.mark.parametrize("now, night_end, want", [
-        (_at(28, 21), "07:00", 10.0),
-        (_at(29, 4, 6), "07:00", 2.9),
-        (_at(29, 6, 55), "07:00", BREAK_EVEN_STEP_H),   # one step at least
-        (_at(29, 7, 30), "07:00", 12.0),                # the night is over
+    @pytest.mark.parametrize("now, night, want", [
+        (_at(28, 21), ("21:00", "07:00"), 10.0),
+        (_at(29, 4, 6), ("17:03", "07:00"), 2.9),
+        (_at(29, 6, 59, 30), ("17:03", "07:00"), BREAK_EVEN_NOW_H),
+        # a summer evening before the night start: up to the night end
+        (_at(28, 21), ("22:30", "05:00"), 8.0),
+        # past a summer night end: tonight starts 16.5 h on, nothing
+        # in reach is the night plan's, so only the slot in progress
+        (_at(29, 5, 30), ("22:00", "05:00"), BREAK_EVEN_NOW_H),
+        (_at(29, 5), ("22:00", "05:00"), BREAK_EVEN_NOW_H),  # at its end
+        # past the night end, tonight within 12 h: at most 12 h
+        (_at(29, 7, 30), ("17:03", "07:00"), 12.0),
         (_at(28, 21), None, 8.0),                       # the plan's 8 h
     ])
-    def test_the_horizon(self, now, night_end, want):
+    def test_the_horizon(self, now, night, want):
         coord, _ = _build_rate_coordinator(MagicMock(), now)
-        if night_end is not None:
-            coord.time_manager = MagicMock()
-            coord.time_manager.get_night_end_time = MagicMock(
-                return_value=night_end)
+        if night is not None:
+            _time_manager(coord, night[1], night[0])
         assert coord._break_even_horizon_h(now) == pytest.approx(want)
+
+    @pytest.mark.asyncio
+    async def test_past_a_summer_night_end_a_cheap_midday_does_not_count(self):
+        """05:30, the night ended at 05:00 and starts again at 22:00: a
+        cheap 12:00 is a day hour the night plan never books."""
+        pts = [(_at(28, 21) + timedelta(hours=i), 0.30) for i in range(30)]
+        pts = [(ts, 0.10 if (ts.day, ts.hour) == (29, 12) else p)
+               for ts, p in pts]
+        now = _at(29, 5, 30)
+        kwargs = await _rates_at(_dynamic(pts), now, night_end="05:00",
+                                 night_start="22:00")
+        assert kwargs["off_peak_rate"] == pytest.approx(0.30)
+        dec = _verdict(_reporters_scheduler(), now, kwargs, 40.0)
+        assert dec.state is SchedulerState.NOT_PROFITABLE, dec.reason
+
+    @pytest.mark.asyncio
+    async def test_the_slot_at_the_night_end_is_a_day_slot(self):
+        """03:00, night end 07:00: a cheap 07:00 is outside."""
+        pts = [(_at(28, 21) + timedelta(hours=i), 0.30) for i in range(30)]
+        pts = [(ts, 0.10 if (ts.day, ts.hour) == (29, 7) else p)
+               for ts, p in pts]
+        now = _at(29, 3)
+        kwargs = await _rates_at(_dynamic(pts), now, night_end="07:00")
+        assert kwargs["off_peak_rate"] == pytest.approx(0.30)
 
     @pytest.mark.asyncio
     async def test_a_two_rate_tariff_counts_the_quarter_in_progress(self):

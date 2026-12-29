@@ -47,6 +47,8 @@ _LOGGER = logging.getLogger(__name__)
 #: during the charge lost the hours already used: at 04:00 the 03:00 hour
 #: left the mean, and the charge stopped at 57 %.
 BREAK_EVEN_STEP_H = 0.25
+#: (#1566) The shortest window the break-even asks: the slot in progress.
+BREAK_EVEN_NOW_H = 1 / 60
 
 
 class SchedulerState(Enum):

@@ -10779,22 +10779,27 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
         self._shadow_energy_plan(scheduler, energy, power)
 
     def _break_even_horizon_h(self, now: datetime) -> float:
-        """(#1566) Hours from ``now`` to the night plan's end: the hours the
-        battery's night block can use. The plan's own night end
-        (``time_manager.get_night_end_time``, else 8 h on, as the plan
-        has it), at most 12 h, at least one price step. A day hour past
-        the night end is no hour the night plan books."""
-        from .battery_charge_scheduler import BREAK_EVEN_STEP_H
-        from .ev_tariff_planner import resolve_deadline
+        """(#1566) Hours from ``now`` that the battery's night block can use:
+        up to the plan's own night end (``time_manager.get_night_end_time``,
+        else 8 h on, as the plan has it), at most 12 h. The slot that starts
+        at the night end is a day slot: the window ends before it. Past the
+        night end the plan's next bookable hour is tonight's night start
+        (``_plan_day_end``); when that is 12 h or more away, no hour in reach
+        is one the night plan books, and only the slot in progress is asked.
+        Hours are counted in UTC, so a clock change counts true hours."""
+        from .battery_charge_scheduler import BREAK_EVEN_NOW_H
+        from .ev_tariff_planner import _hours_between, resolve_deadline
+        tm: Any = getattr(self, "time_manager", None)
         try:
-            night_end = resolve_deadline(
-                now, self.time_manager.get_night_end_time())
+            night_end = resolve_deadline(now, tm.get_night_end_time())
         except Exception:  # noqa: BLE001 — no window → the plan's 8 h
             night_end = None
         if not isinstance(night_end, datetime):
             night_end = now + timedelta(hours=8)
-        hours = (night_end - now).total_seconds() / 3600.0
-        return min(12.0, max(BREAK_EVEN_STEP_H, hours))
+        day_end = _plan_day_end(tm, now, night_end)
+        if day_end is not None and _hours_between(now, day_end) >= 12.0:
+            return BREAK_EVEN_NOW_H
+        return min(12.0, max(BREAK_EVEN_NOW_H, _hours_between(now, night_end)))
 
     def _evaluate_day_window(self, scheduler: BatteryChargeScheduler, power: PowerReadings, energy: Any, now: datetime) -> None:
         """(#1362) A grid charge in the cheap DAY hours (a G12w 13:00-15:00).

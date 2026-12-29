@@ -2749,10 +2749,12 @@ class DynamicTariffProvider(TariffProvider):
         # start+interval) so "is now cheap?" works at the top of a slot,
         # but not slots that already ended (the old fixed 1-hour lookback
         # included up to 3 stale slots on 15-min markets).
+        # (#1566) The horizon is an end, as in the base class's steps: a slot
+        # that starts at it is outside (the battery's night ends there).
         horizon = now + timedelta(hours=within_hours)
         future_prices = [
             p for p in prices
-            if p.timestamp + interval > now and p.timestamp <= horizon
+            if p.timestamp + interval > now and p.timestamp < horizon
         ]
 
         slots_needed = (
