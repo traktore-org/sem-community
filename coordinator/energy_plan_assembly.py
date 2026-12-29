@@ -38,6 +38,19 @@ def plan_ev_size(host: Any, cid: str, cfg: dict[str, Any]) -> tuple[int, float, 
             float(cfg.get("ev_min_current") or 6))
 
 
+def plan_no_sale(host: Any, power: Any = None) -> bool:
+    """(#1570) Does the plan leave the sale out? True only when the host
+    could ask its batteries and none takes a sale command
+    (``_sale_command_set`` is False). The sale blocks and the ask signature
+    both read it here, so a fleet found unable to sell makes the plan
+    again. Could not ask: False, the plan plans the sale as before."""
+    try:
+        fn = getattr(host, "_sale_command_set", None)
+        return callable(fn) and fn(power) is False
+    except Exception:  # noqa: BLE001 — could not ask: as before
+        return False
+
+
 class EnergyPlanAssemblyMixin(_TypedHost):
     """Mixin for :class:`SEMCoordinator` (``self`` is the coordinator)."""
 
@@ -341,6 +354,10 @@ class EnergyPlanAssemblyMixin(_TypedHost):
         # 9. (#1506) …and so does saving a small pack for the dearest
         #    hours: a new cut price keeps other hours
         sig.append(("save_dear", _c._plan_save_for_dear(self).signature()))
+        # 10. (#1570) …and so does a fleet found unable to take a sale (its
+        #     adapters built after the first plan, or a sale control
+        #     withdrawn, #840): the plan then drops its sale blocks
+        sig.append(("no_sale", plan_no_sale(self, power)))
         return tuple(sig)
 
     def _compose_tomorrow_preview(self, power: Any = None) -> dict[str, Any] | None:
@@ -1747,9 +1764,13 @@ class EnergyPlanAssemblyMixin(_TypedHost):
             # symptom); demand injection is config-gated OFF and nothing
             # actuates from it (#533 state — live proof post-1.8 on
             # a decision).
+            # (#1570) Plan only a sale SEM can send, as the charge does
+            # (#1367): with no battery that takes a sale command, neither
+            # the arbitrage nor the forecast spend gets a sale block.
+            _no_sale = plan_no_sale(self, power)
             arb = None
             try:
-                from .arbitrage import arbitrage_advice
+                from .arbitrage import NO_SALE_CONTROL, arbitrage_advice, cannot_sell
                 try:
                     _fd2 = _c.available_forecast(self)
                     _tom = float(getattr(
@@ -1776,6 +1797,12 @@ class EnergyPlanAssemblyMixin(_TypedHost):
                     cycle_cost_per_kwh=_c._wear_per_kwh(scheduler, self.config),
                     tomorrow_free_kwh=_tomorrow_free,
                 )
+                if _no_sale:
+                    # the advisor's reading stays in the log; the plan
+                    # carries no cycle, no blocks and no money
+                    _c._LOGGER.debug("ENERGY-PLAN (%s) arbitrage, no battery "
+                                     "can sell: %s", tag, _adv.reason)
+                    _adv = cannot_sell()
                 _iso: Callable[[Any], list[Any]]
                 _iso = lambda rows: [  # noqa: E731 — local shape adapter
                     {**b, "start": b["start"].isoformat(),
@@ -1796,6 +1823,8 @@ class EnergyPlanAssemblyMixin(_TypedHost):
                     "reason": _adv.reason,
                     "charge_blocks": _iso(_adv.charge_blocks),
                     "discharge_blocks": _iso(_adv.discharge_blocks),
+                    # (#1570) why there is no sale, for the card
+                    "why": NO_SALE_CONTROL if _no_sale else None,
                 }
                 _c._LOGGER.info("ENERGY-PLAN (%s) arbitrage: %s",
                              tag, _adv.reason)
@@ -1826,7 +1855,13 @@ class EnergyPlanAssemblyMixin(_TypedHost):
             # without it.
             fsell = None
             try:
-                if bool(self.config.get("forecast_spending_enabled", False)):
+                _spend_on = bool(self.config.get("forecast_spending_enabled", False))
+                if _spend_on and _no_sale:
+                    # (#1570) no battery takes a sale: no block, so the
+                    # window never says "scheduled" for a sale nobody sends
+                    _c._LOGGER.info("ENERGY-PLAN (%s) forecast spend: no "
+                                    "battery can sell — no block", tag)
+                elif _spend_on:
                     from .forecast_sell import forecast_sell_blocks
                     _pe0 = getattr(self, "_planning_evidence", {}) or {}
                     _ns_hhmm, _ = self.time_manager.get_night_window()

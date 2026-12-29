@@ -165,6 +165,16 @@ export function whyLines(plan, nowMs = Date.now(), max = WHY_LINES_MAX, upcoming
 }
 
 /**
+ * (#1570) The plan's arbitrage line: the advisor's reason, or, when no battery
+ * can sell, the words that say so in the user's language. `t` reads a key.
+ */
+export function arbReason(arb, t) {
+    if (!arb || typeof arb !== 'object') return '';
+    if (arb.why === 'no_sale_control') return t('why_reason_battery_no_sale');
+    return arb.reason ? String(arb.reason) : '';
+}
+
+/**
  * The battery the plan expects at its end: `{pct, kwh, at}` from the
  * engine's `battery_end`, or null. `pct` must be a real 0–100 number.
  */

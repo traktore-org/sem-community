@@ -795,6 +795,8 @@ def plan_decision_core(plan: Any) -> tuple[Any, ...]:
                      round(float(b.get("kwh") or 0.0), 1))
                     for b in (arb.get("discharge_blocks") or [])
                     if isinstance(b, dict))),
+                # (#1570) "no battery can sell" is the plan's answer too
+                str(arb.get("why")),
             )
         else:
             arb_core = None
@@ -8559,6 +8561,34 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
         share = (sum(caps[b] for b in able) / total if total > 0
                  else len(able) / len(adapters))
         return share, unable
+
+    def _sale_command_set(self, power: PowerReadings | None = None) -> bool | None:
+        """(#1570) Does any battery take a sale command? The sale's twin of
+        :meth:`_charge_command_share`, read when the plan is made.
+
+        It asks ``supports_forced_discharge``, the rule the actuator drops a
+        sale by (``unsent_why``): no sale control set, or one withdrawn after
+        refusals (#840). False only when every battery says no. None when SEM
+        could not ask (no adapter built yet, a pack read with no adapter, an
+        answer that is no bool): the plan then plans the sale as before.
+        The user's mode and "may sell" switch are not asked: they change
+        between plans, and the live sale reads them each cycle."""
+        adapters = self._live_battery_adapters()
+        if not adapters:
+            return None
+        packs = getattr(power, "batteries", None) or {}
+        if len(packs) > len(adapters):
+            return None
+        for _bid, ad in adapters:
+            try:
+                ok = ad.supports_forced_discharge
+            except Exception:  # noqa: BLE001 — could not ask
+                return None
+            if not isinstance(ok, bool):
+                return None
+            if ok:
+                return True
+        return False
 
     def _legionella_cheap_hours_left(self, hw: Any) -> Optional[float]:
         """(#1368) The cheap hours between now and the Legionella run's due

@@ -66,6 +66,18 @@ def _no(reason: str) -> ArbitrageAdvice:
                            est_profit=0.0, reason=reason)
 
 
+#: (#1570) The plan's code for a sale no battery can take: the published
+#: advice and the forecast spend carry it, and the card says why.
+NO_SALE_CONTROL = "no_sale_control"
+
+
+def cannot_sell() -> ArbitrageAdvice:
+    """(#1570) The advice for a fleet where no battery takes a sale command:
+    no cycle, no blocks, no money. A buy that cannot be sold is no trade."""
+    return _no("no battery can sell: none has a Forcible-discharge power "
+               "entity SEM can use")
+
+
 def arbitrage_advice(slots: list[Any], *, soc_kwh: float, capacity_kwh: float,
                      max_charge_w: float, max_discharge_w: float,
                      round_trip_efficiency: float,
