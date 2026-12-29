@@ -13,7 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 # [Unreleased]
 
-- 🐛 **A sale is no longer sent as 0 W when the sign setting does not fit** (#1571). The card says what to pick. Thanks to bjasiewicz.
+- 🐛 **Discharge no longer sends 0 W when the sign setting does not fit** (#1571). The card says what to pick. Thanks to bjasiewicz.
 - 🐛 **The car waits for cheap hours when its level drops after the plan** (#1509). It charged at the high rate before. Thanks to bekovan.
 - 🐛 **The plan no longer plans a sale for a battery that cannot sell** (#1570). No sale block, no money, and the Plan card says why.
 - 🐛 **Discharge no longer says "Selling to grid" when SEM cannot sell** (#1569). The card says so and names the field. Thanks to bjasiewicz.

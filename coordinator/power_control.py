@@ -243,7 +243,7 @@ def setpoint_sign_cut(attrs: Mapping[str, Any] | None, wire: float) -> str:
         return ""
     if not wire or not math.isfinite(wire) or not isinstance(attrs, Mapping):
         return ""
-    if clamp_to_entity_range(attrs, wire, 1.0) * wire > 0:
+    if clamp_to_entity_range(dict(attrs), wire, 1.0) * wire > 0:
         return ""
     return SIGN_NO_MINUS if wire < 0 else SIGN_NO_PLUS
 
