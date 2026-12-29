@@ -414,6 +414,7 @@ class BatteryChargeScheduler:
         floor_soc: float = 0.0,
         bridge_slots: Optional[List[Tuple[Optional[float], float]]] = None,
         day_deadline: Optional[datetime] = None,
+        bridge_rate: Optional[float] = None,
     ) -> SchedulerDecision:
         """Run the daily charge evaluation.
 
@@ -435,6 +436,10 @@ class BatteryChargeScheduler:
             day_deadline: (#1362) a DAY-window plan: the end of the cheap day
                 hours this charge must land in. The pack is charged from where
                 it is (no night anchor) and the verdict carries the deadline.
+            bridge_rate: (#1566) what a kWh for the bridge hours is bought
+                at; None = ``off_peak_rate``. The night passes the mean of
+                its cheapest 4 h here, while ``off_peak_rate`` is its single
+                cheapest step: one cheap hour does not hold the whole bridge.
 
         Returns:
             SchedulerDecision with the charge plan
@@ -543,7 +548,9 @@ class BatteryChargeScheduler:
         # takes over, from the floor up. A full-day sum cannot see them:
         # tomorrow's sun may cover tomorrow's use and still leave 04:00-09:00
         # on the grid at the dear rate.
-        bridge_kwh = self._bridge_kwh(bridge_slots, off_peak_rate)
+        bridge_kwh = self._bridge_kwh(
+            bridge_slots,
+            off_peak_rate if bridge_rate is None else _price_or_none(bridge_rate))
         bridge_driven = False
         if bridge_kwh > 0:
             usable = self._config.battery_usable_capacity_kwh
