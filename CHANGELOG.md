@@ -13,6 +13,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 # [Unreleased]
 
+- 🐛 **The battery no longer stops its night grid charge too early** (#1566). It stopped at 57 % while the hour was still cheap. Thanks to ViperRNMC.
+
 # [2.4.0-beta.22] — 28.12.2026
 
 - 🐛 **SEM reads prices kept as a map of hour to price** (#1562), such as Energy Hub Poland, to buy and sell. Thanks to bjasiewicz.
