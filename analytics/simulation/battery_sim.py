@@ -17,8 +17,8 @@ recorded, or the day carries the ``gap`` tag.
 The night plan: SEM's scheduler is evaluated once per day, standing for
 its evening run before the day — with the day's own forecast (that run's
 "tomorrow"), the day's house kWh and the day's first SOC. Prices as the
-coordinator reads them (``scheduler_rates``): off-peak = mean of the
-cheapest 4 hours in the 12 after the trigger hour, peak = mean of the
+coordinator reads them (``scheduler_rates``): off-peak = the cheapest
+hour in the 12 after the trigger hour (#1566), peak = mean of the
 07:00–20:00 hours — this day's hours stand in for the evening before.
 The night runs from 00:00 to SEM's night end: sunrise, but never later
 than ``night_latest_end`` (07:00), as ``time_manager`` has it. The night
@@ -153,8 +153,10 @@ FORECAST_PROXY_NOTE = ("no stored forecast — the day's own solar stood in "
                        "(perfect foresight)")
 
 #: the coordinator's charge window and daytime hours (coordinator.py,
-#: tariff_provider.get_charge_window_rate / get_next_daytime_rate)
-CHARGE_WINDOW_H = 4
+#: tariff_provider.get_charge_window_rate / get_next_daytime_rate). (#1566)
+#: The charge side is the cheapest price step (``BREAK_EVEN_STEP_H``): one
+#: hour on this hourly model.
+CHARGE_WINDOW_H = 1
 WINDOW_WITHIN_H = 12
 DAYTIME = (7, 20)
 
@@ -464,15 +466,21 @@ def _sunrise(day: HourlyDay) -> int:
                 DEFAULT_SUNRISE)
 
 
-def scheduler_rates(hours: List[SimHour], trigger_hour: int = 21) -> tuple[float, float, float]:
+def scheduler_rates(hours: List[SimHour], trigger_hour: int = 21,
+                    end_hour: Optional[int] = None) -> tuple[float, float, float]:
     """``(off_peak, peak, current)`` as the coordinator feeds the scheduler.
 
-    off_peak: mean of the cheapest ``CHARGE_WINDOW_H`` hours in the
-    ``WINDOW_WITHIN_H`` hours from the trigger hour (wrapping past midnight
-    into this day's early hours). peak: mean of the ``DAYTIME`` hours.
+    off_peak: the cheapest ``CHARGE_WINDOW_H`` hour from the trigger hour
+    (wrapping past midnight into this day's early hours) up to the night's
+    end ``end_hour`` (#1566: the hours the night plan books), at most
+    ``WINDOW_WITHIN_H`` hours. peak: mean of the ``DAYTIME`` hours.
     current: the trigger hour's price."""
     t = int(trigger_hour) % HOURS
-    window = [hours[(t + i) % HOURS].import_rate for i in range(WINDOW_WITHIN_H)]
+    span = WINDOW_WITHIN_H
+    if end_hour is not None:
+        span = min(WINDOW_WITHIN_H,
+                   (int(end_hour) - t) % HOURS or WINDOW_WITHIN_H)
+    window = [hours[(t + i) % HOURS].import_rate for i in range(span)]
     cheapest = sorted(window)[:CHARGE_WINDOW_H]
     day = [h.import_rate for h in hours if DAYTIME[0] <= h.index < DAYTIME[1]]
     return (sum(cheapest) / len(cheapest), sum(day) / len(day),
@@ -582,7 +590,9 @@ def plan_night(day: HourlyDay, hours: List[SimHour], soc_kwh: float,
     if not cfg.get("battery_charge_scheduler_enabled", False):
         return None, None
     sched, sched_cfg = _scheduler(cfg)
-    off_peak, peak, current = scheduler_rates(hours, sched_cfg.trigger_hour)
+    end = night_end(day, cfg) if end_hour is None else int(end_hour)
+    off_peak, peak, current = scheduler_rates(hours, sched_cfg.trigger_hour,
+                                              end_hour=end)
     cap = float(params.capacity_kwh)
     forecast = day.forecast_kwh if forecast_kwh is None else forecast_kwh
     floor_kwh = cap * float(params.reserve_pct) / 100.0
@@ -601,7 +611,6 @@ def plan_night(day: HourlyDay, hours: List[SimHour], soc_kwh: float,
     )
     decision = cast("SchedulerDecision", cap_deficit(decision, day_need_kwh(hours), soc_kwh, floor_kwh,
                            sched_cfg, one_way(params.roundtrip)))
-    end = night_end(day, cfg) if end_hour is None else int(end_hour)
     peak_w = float(params.peak_limit_kw or 0.0) * 1000.0
     slots = [LedgerSlot(start=h.start, end=h.start + timedelta(hours=1),  # NO-PEAK-WALK: no peak hold below (#1362)
                         price=h.import_rate, home_w=h.home * 1000.0)

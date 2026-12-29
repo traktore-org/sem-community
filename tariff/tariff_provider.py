@@ -693,17 +693,25 @@ class TariffProvider(ABC):
             yield dt_util.as_local(start + i * self.RATE_STEP)
 
     def get_charge_window_rate(
-        self, hours: float = 4.0, within_hours: int = 12,
+        self, hours: float = 4.0, within_hours: float = 12,
     ) -> Optional[float]:
         """(#1362) Average price of the cheapest ``hours`` of the next
-        ``within_hours`` — the rate a night charge pays.
+        ``within_hours`` — the rate a night charge pays. (#1566) The
+        battery break-even asks one price step (``BREAK_EVEN_STEP_H``): the
+        cheapest hour ahead, as the plan asks each hour.
 
         The same question ``DynamicTariffProvider`` answers from its
         series, asked here of ``get_price_at`` for a static or calendar
         tariff. ``None`` when no hour in the window has a known price.
         """
-        prices = [p for p in (self.get_price_at(t) for t in
-                              self._next_steps(dt_util.now(), within_hours))
+        now = dt_util.now()
+        moments = list(self._next_steps(now, within_hours))
+        # (#1566) The quarter in progress counts too, as in the dynamic
+        # tariff's list: a charge running in it pays its price. At 06:50,
+        # with the off-peak rate until 07:00, the next steps are all peak.
+        if not moments or moments[0] != now:
+            moments.insert(0, now)
+        prices = [p for p in (self.get_price_at(t) for t in moments)
                   if p is not None]
         n = max(1, math.ceil(hours * 3600 / self.RATE_STEP.total_seconds()))
         # Fewer known quarters than the charge needs is no rate: the
@@ -2713,7 +2721,7 @@ class DynamicTariffProvider(TariffProvider):
     def find_cheapest_hours(
         self,
         hours_needed: float,
-        within_hours: int = 24,
+        within_hours: float = 24,
         prefer_consecutive: bool = False,
     ) -> List[PricePoint]:
         """Find the cheapest price slots covering ``hours_needed`` hours.
@@ -2741,10 +2749,12 @@ class DynamicTariffProvider(TariffProvider):
         # start+interval) so "is now cheap?" works at the top of a slot,
         # but not slots that already ended (the old fixed 1-hour lookback
         # included up to 3 stale slots on 15-min markets).
+        # (#1566) The horizon is an end, as in the base class's steps: a slot
+        # that starts at it is outside (the battery's night ends there).
         horizon = now + timedelta(hours=within_hours)
         future_prices = [
             p for p in prices
-            if p.timestamp + interval > now and p.timestamp <= horizon
+            if p.timestamp + interval > now and p.timestamp < horizon
         ]
 
         slots_needed = (
@@ -2769,13 +2779,15 @@ class DynamicTariffProvider(TariffProvider):
         return sorted(sorted_by_price[:slots_needed], key=lambda p: p.timestamp)
 
     def get_charge_window_rate(
-        self, hours: float = 4.0, within_hours: int = 12,
+        self, hours: float = 4.0, within_hours: float = 12,
     ) -> Optional[float]:
         """Average price of the cheapest ``hours`` worth of upcoming slots.
 
         This is the rate a night charge would actually pay — the break-even
-        input the battery scheduler needs. Returns ``None`` when no price
-        data is known (caller falls back to static config rates).
+        input the battery scheduler needs (#1566: it asks one price step,
+        ``BREAK_EVEN_STEP_H``, the cheapest slot ahead). Returns ``None``
+        when no price data is known (caller falls back to static config
+        rates).
         """
         slots = self.find_cheapest_hours(hours, within_hours=within_hours)
         if not slots:

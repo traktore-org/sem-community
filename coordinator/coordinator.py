@@ -10709,20 +10709,37 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
         # the wrong day. Every provider answers both questions now (the
         # base class asks get_price_at hour by hour); one that cannot
         # answers None and the configured rates stand in.
+        # (#1566) The charge side is the cheapest price step ahead, the one
+        # in progress too, over the hours the night plan can book (to its
+        # night end, at most 12 h): the plan books each hour under the
+        # verdict's ``max_charge_price``, so the verdict refuses only when no
+        # such hour pays. The mean of the cheapest 4 h lost the hours a
+        # running charge had used, and stopped it while its hour still paid.
+        # The bridge hours (#1377) keep that mean: one cheap hour does not
+        # hold the whole bridge.
+        from .battery_charge_scheduler import BREAK_EVEN_STEP_H
         off_peak_rate = None
+        bridge_rate = None
         peak_rate = None
         if hasattr(self._tariff_provider, "get_charge_window_rate"):
             off_peak_rate = self._tariff_provider.get_charge_window_rate(
+                hours=BREAK_EVEN_STEP_H,
+                within_hours=self._break_even_horizon_h(now),
+            )
+            bridge_rate = self._tariff_provider.get_charge_window_rate(
                 hours=4.0, within_hours=12,
             )
         if hasattr(self._tariff_provider, "get_next_daytime_rate"):
             peak_rate = self._tariff_provider.get_next_daytime_rate(
                 day=plan_day)
+        _cfg_off = _cfg_rate(
+            self.config, "electricity_off_peak_rate", "electricity_nt_rate",
+            default=0.22,
+        )
         if off_peak_rate is None:
-            off_peak_rate = _cfg_rate(
-                self.config, "electricity_off_peak_rate", "electricity_nt_rate",
-                default=0.22,
-            )
+            off_peak_rate = _cfg_off
+        if bridge_rate is None:
+            bridge_rate = _cfg_off
         if peak_rate is None:
             peak_rate = self.config.get("electricity_import_rate", 0.30)
 
@@ -10754,11 +10771,35 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
             current_price=current_price,
             floor_soc=_floor_soc,
             bridge_slots=_bridge,
+            bridge_rate=bridge_rate,
         )
 
         # (#638 G3) SHADOW: the joint energy plan, computed + logged next
         # to the reactive planners it replaced.
         self._shadow_energy_plan(scheduler, energy, power)
+
+    def _break_even_horizon_h(self, now: datetime) -> float:
+        """(#1566) Hours from ``now`` that the battery's night block can use:
+        up to the plan's own night end (``time_manager.get_night_end_time``,
+        else 8 h on, as the plan has it), at most 12 h. The slot that starts
+        at the night end is a day slot: the window ends before it. Past the
+        night end the plan's next bookable hour is tonight's night start
+        (``_plan_day_end``); when that is 12 h or more away, no hour in reach
+        is one the night plan books, and only the slot in progress is asked.
+        Hours are counted in UTC, so a clock change counts true hours."""
+        from .battery_charge_scheduler import BREAK_EVEN_NOW_H
+        from .ev_tariff_planner import _hours_between, resolve_deadline
+        tm: Any = getattr(self, "time_manager", None)
+        try:
+            night_end = resolve_deadline(now, tm.get_night_end_time())
+        except Exception:  # noqa: BLE001 — no window → the plan's 8 h
+            night_end = None
+        if not isinstance(night_end, datetime):
+            night_end = now + timedelta(hours=8)
+        day_end = _plan_day_end(tm, now, night_end)
+        if day_end is not None and _hours_between(now, day_end) >= 12.0:
+            return BREAK_EVEN_NOW_H
+        return min(12.0, max(BREAK_EVEN_NOW_H, _hours_between(now, night_end)))
 
     def _evaluate_day_window(self, scheduler: BatteryChargeScheduler, power: PowerReadings, energy: Any, now: datetime) -> None:
         """(#1362) A grid charge in the cheap DAY hours (a G12w 13:00-15:00).
