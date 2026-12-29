@@ -389,7 +389,8 @@
           "battery_charge_platform": "SEM 用于计划电网充电的逆变器。选择 Deye 可显示 Deye 接线步骤。",
           "battery_replan_interval_min": "根据最新预测和电价重新计算充电计划的频率。",
           "battery_prefer_consecutive_window": "开启：将便宜时段集中为一整块（减少启停次数）；关闭：即使分散也选择单独最便宜的小时。",
-          "inverter_ac_limit_w": "您逆变器的最大 AC 输出功率（瓦）。0 = 未设置。"
+          "inverter_ac_limit_w": "您逆变器的最大 AC 输出功率（瓦）。0 = 未设置。",
+          "battery_cycle_cost": "每 1 kWh 电量进入或离开电池时的损耗成本。储存的 1 kWh 既进又出，所以 SEM 将此值计算两次。算法：电池价格 ÷（容量 kWh × 2 × 循环次数）。"
         }
       },
       "notifications": {

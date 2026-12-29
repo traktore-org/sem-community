@@ -409,7 +409,8 @@
           "battery_charge_platform": "Hvilken inverter SEM styrer til planlagt netopladning. Vælg Deye for at vise Deye-ledningstrinnet.",
           "battery_replan_interval_min": "Hvor ofte ladeplanen genberegnes ud fra den nyeste prognose og priser.",
           "battery_prefer_consecutive_window": "Til: de billige timer i én blok (færre start/stop-cyklusser); fra: de enkeltvis billigste timer, selv spredt.",
-          "inverter_ac_limit_w": "Din inverters maksimale AC-udgangseffekt i watt. 0 = ikke sat."
+          "inverter_ac_limit_w": "Din inverters maksimale AC-udgangseffekt i watt. 0 = ikke sat.",
+          "battery_cycle_cost": "Batteriets slid for hver kWh, der går ind eller ud. En lagret kWh gør begge dele, så SEM tæller denne værdi to gange. Beregning: batteriets pris ÷ (størrelse i kWh × 2 × cyklusser)."
         }
       },
       "ev_charger_edit": {

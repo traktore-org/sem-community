@@ -409,7 +409,8 @@
           "battery_charge_platform": "Quale inverter SEM comanda per la carica di rete pianificata. Scegli Deye per mostrare il passaggio di cablaggio Deye.",
           "battery_replan_interval_min": "Con quale frequenza il piano di carica viene ricalcolato in base alle ultime previsioni e prezzi.",
           "battery_prefer_consecutive_window": "Attivo: ore economiche in un unico blocco (meno cicli avvio/arresto); disattivo: le singole ore più economiche anche se sparse.",
-          "inverter_ac_limit_w": "L'uscita AC massima del tuo inverter in watt. 0 = non impostato."
+          "inverter_ac_limit_w": "L'uscita AC massima del tuo inverter in watt. 0 = non impostato.",
+          "battery_cycle_cost": "Usura della batteria per ogni kWh che entra o esce. Un kWh accumulato fa entrambe le cose, quindi SEM conta questo valore due volte. Calcolo: prezzo della batteria ÷ (capacità in kWh × 2 × cicli)."
         }
       },
       "ev_charger_edit": {

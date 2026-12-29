@@ -389,7 +389,8 @@
           "battery_charge_platform": "Which inverter SEM commands for scheduled grid charging. Choose Deye to reveal the Deye wiring step.",
           "battery_replan_interval_min": "How often the charge schedule is recomputed against the latest forecast and prices.",
           "battery_prefer_consecutive_window": "On keeps the cheap hours in one block (fewer start/stop cycles); off picks the individual cheapest hours even if scattered.",
-          "inverter_ac_limit_w": "Your inverter's maximum AC output in watts. 0 = not set."
+          "inverter_ac_limit_w": "Your inverter's maximum AC output in watts. 0 = not set.",
+          "battery_cycle_cost": "Battery wear for each kWh that goes in or comes out. A stored kWh does both, so SEM counts this value twice. To work it out: battery price ÷ (size in kWh × 2 × cycles)."
         }
       },
       "notifications": {

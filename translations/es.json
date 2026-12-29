@@ -409,7 +409,8 @@
           "battery_charge_platform": "Qué inversor controla SEM para la carga de red programada. Elige Deye para mostrar el paso de cableado de Deye.",
           "battery_replan_interval_min": "Con qué frecuencia se recalcula el plan de carga según la última previsión y los precios.",
           "battery_prefer_consecutive_window": "Activado: horas baratas en un solo bloque (menos ciclos de arranque/parada); desactivado: las horas más baratas aunque estén dispersas.",
-          "inverter_ac_limit_w": "La salida de CA máxima de su inversor en vatios. 0 = sin fijar."
+          "inverter_ac_limit_w": "La salida de CA máxima de su inversor en vatios. 0 = sin fijar.",
+          "battery_cycle_cost": "Desgaste de la batería por cada kWh que entra o sale. Un kWh almacenado hace las dos cosas, así que SEM cuenta este valor dos veces. Cálculo: precio de la batería ÷ (tamaño en kWh × 2 × ciclos)."
         }
       },
       "ev_charger_edit": {

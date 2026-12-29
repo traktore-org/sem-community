@@ -409,7 +409,8 @@
           "battery_charge_platform": "Którym falownikiem SEM steruje przy zaplanowanym ładowaniu z sieci. Wybierz Deye, aby pokazać krok okablowania Deye.",
           "battery_replan_interval_min": "Jak często harmonogram ładowania jest przeliczany na podstawie najnowszej prognozy i cen.",
           "battery_prefer_consecutive_window": "Wł.: tanie godziny w jednym bloku (mniej cykli start/stop); wył.: pojedyncze najtańsze godziny, nawet rozproszone.",
-          "inverter_ac_limit_w": "Maksymalna moc wyjściowa AC Twojego falownika w watach. 0 = nieustawione."
+          "inverter_ac_limit_w": "Maksymalna moc wyjściowa AC Twojego falownika w watach. 0 = nieustawione.",
+          "battery_cycle_cost": "Zużycie baterii na każdą kWh, która do niej wchodzi lub z niej wychodzi. Zmagazynowana kWh robi jedno i drugie, więc SEM liczy tę wartość dwa razy. Obliczenie: cena baterii ÷ (pojemność w kWh × 2 × liczba cykli)."
         }
       },
       "ev_charger_edit": {

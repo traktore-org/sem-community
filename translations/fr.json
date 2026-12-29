@@ -409,7 +409,8 @@
           "battery_charge_platform": "Onduleur que SEM pilote pour la charge réseau planifiée. Choisissez Deye pour afficher l'étape de câblage Deye.",
           "battery_replan_interval_min": "Fréquence de recalcul du plan de charge selon les dernières prévisions et prix.",
           "battery_prefer_consecutive_window": "Activé : heures bon marché en un seul bloc (moins de cycles marche/arrêt) ; désactivé : les heures les moins chères même dispersées.",
-          "inverter_ac_limit_w": "La sortie AC maximale de votre onduleur en watts. 0 = non défini."
+          "inverter_ac_limit_w": "La sortie AC maximale de votre onduleur en watts. 0 = non défini.",
+          "battery_cycle_cost": "Usure de la batterie pour chaque kWh qui entre ou qui sort. Un kWh stocké fait les deux, donc SEM compte cette valeur deux fois. Calcul : prix de la batterie ÷ (taille en kWh × 2 × cycles)."
         }
       },
       "ev_charger_edit": {

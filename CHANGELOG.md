@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 # [Unreleased]
 
+- 📝 **Cycle cost: the docs said to set double** (#1574). The value is the wear each way. Its row now has a help text.
 - 🐛 **Discharge no longer sends 0 W when the sign setting does not fit** (#1571). The card says what to pick. Thanks to bjasiewicz.
 
 # [2.4.0-beta.23] — 29.12.2026

@@ -34,7 +34,8 @@ SEM checks these rules every cycle. All must be true:
    house use needs. If the
    charge level is unknown, SEM does not sell.
 4. Selling now pays more than buying back later. The check is:
-   `export price > cheapest later import ÷ round-trip efficiency + cycle cost`.
+   `export price > cheapest later import ÷ round-trip efficiency + wear`.
+   Wear is twice the cycle cost: a sold kWh went in and comes out.
    The round-trip efficiency defaults to 0.92.
 
 If one rule is false, the battery uses its normal mode.
@@ -54,7 +55,7 @@ separate switch, **Spend forecast solar**, also off by default. See
 | Arbitrage reserve `battery_arbitrage_reserve_soc` | `set_option` action | 50 % |
 | Minimum export price `battery_arbitrage_min_export_price` | `set_option` action | 0.20 per kWh |
 | Round-trip efficiency `battery_roundtrip_efficiency` | System › Battery rules (All settings) | 0.92 |
-| Cycle cost (battery wear per kWh) | System › Battery rules (All settings) | The field shows 0.02. Save it once; until then SEM uses 0 |
+| Cycle cost (battery wear per kWh, each way) | System › Battery rules (All settings) | The field shows 0.02. Save it once; until then SEM uses 0 |
 | Battery scheduler (must be on) | System › Battery rules (All settings) › Scheduler | Off |
 
 Battery modes:

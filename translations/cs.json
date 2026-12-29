@@ -409,7 +409,8 @@
           "battery_charge_platform": "Který střídač SEM ovládá pro plánované nabíjení ze sítě. Vyberte Deye pro zobrazení kroku zapojení Deye.",
           "battery_replan_interval_min": "Jak často se plán nabíjení přepočítává podle nejnovější předpovědi a cen.",
           "battery_prefer_consecutive_window": "Zapnuto: levné hodiny v jednom bloku (méně cyklů start/stop); vypnuto: jednotlivé nejlevnější hodiny, i když jsou rozptýlené.",
-          "inverter_ac_limit_w": "Maximální výstupní výkon vašeho střídače ve wattech. 0 = nenastaveno."
+          "inverter_ac_limit_w": "Maximální výstupní výkon vašeho střídače ve wattech. 0 = nenastaveno.",
+          "battery_cycle_cost": "Opotřebení baterie na každou kWh, která jde dovnitř nebo ven. Uložená kWh projde obojím, proto SEM počítá tuto hodnotu dvakrát. Výpočet: cena baterie ÷ (kapacita v kWh × 2 × počet cyklů)."
         }
       },
       "ev_charger_edit": {

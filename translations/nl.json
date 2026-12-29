@@ -409,7 +409,8 @@
           "battery_charge_platform": "Welke omvormer SEM aanstuurt voor geplande netladen. Kies Deye om de Deye-bedradingsstap te tonen.",
           "battery_replan_interval_min": "Hoe vaak het laadschema opnieuw wordt berekend op basis van de nieuwste voorspelling en prijzen.",
           "battery_prefer_consecutive_window": "Aan: goedkope uren in één blok (minder start/stop-cycli); uit: de afzonderlijk goedkoopste uren, ook verspreid.",
-          "inverter_ac_limit_w": "Het maximale AC-uitgangsvermogen van je omvormer in watt. 0 = niet ingesteld."
+          "inverter_ac_limit_w": "Het maximale AC-uitgangsvermogen van je omvormer in watt. 0 = niet ingesteld.",
+          "battery_cycle_cost": "Slijtage van de batterij per kWh die erin of eruit gaat. Een opgeslagen kWh doet beide, dus SEM telt deze waarde twee keer. Berekening: batterijprijs ÷ (grootte in kWh × 2 × cycli)."
         }
       },
       "ev_charger_edit": {

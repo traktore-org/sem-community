@@ -188,7 +188,7 @@ for each battery.
 | Setting | Name in the dialog | What it is |
 |---|---|---|
 | `battery_charge_scheduler_enabled` | Enable Battery Charge Scheduler | On: SEM may charge the battery from the grid in cheap hours. |
-| `battery_cycle_cost` | Battery Cycle Cost | What a full cycle costs in battery wear, per kWh. SEM counts half of it for a charge and half for a discharge. |
+| `battery_cycle_cost` | Battery Cycle Cost | Battery wear per kWh, each way. SEM counts it twice for a stored kWh. Battery price ÷ (size in kWh × 2 × cycles). |
 | `battery_force_charge_negative_price` | Force Charge on Negative Price | On: SEM charges the battery when the price is below zero. |
 | `battery_max_charge_power_w` | Max Charge Power | The most power the battery charges with, in watts. |
 | `battery_max_target_soc` | Maximum Target SOC | The highest level SEM charges to from the grid. |
