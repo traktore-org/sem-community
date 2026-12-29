@@ -13,6 +13,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 # [Unreleased]
 
+# [2.4.0-beta.23] — 29.12.2026
+
 - 🐛 **The car waits for cheap hours when its level drops after the plan** (#1509). It charged at the high rate before. Thanks to bekovan.
 - 🐛 **The plan no longer plans a sale for a battery that cannot sell** (#1570). No sale block, no money, and the Plan card says why.
 - 🐛 **Discharge no longer says "Selling to grid" when SEM cannot sell** (#1569). The card says so and names the field. Thanks to bjasiewicz.
