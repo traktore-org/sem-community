@@ -58,8 +58,10 @@ export function zoneBands(levels) {
  * What the battery does now and what comes next, from what the engine
  * publishes: its power (+ charge / − discharge), its scheduler state and
  * target, and tonight's floor. `{now:{key,params}, next:{key,params}|null}`.
+ * (#1569) "It sells to the grid now" only while the battery status says
+ * selling: a sale the scheduler wants is not one SEM sent.
  */
-export function batterySays({ powerW, schedulerState, schedulerTarget, floorPct, socPct } = {}) {
+export function batterySays({ powerW, schedulerState, schedulerTarget, floorPct, socPct, status } = {}) {
     const w = finite(powerW);
     const kw = (x) => (Math.abs(x) / 1000).toFixed(1);
     let now;
@@ -75,7 +77,7 @@ export function batterySays({ powerW, schedulerState, schedulerTarget, floorPct,
         next = { key: 'bq_next_grid_charge', params: { target: Math.round(target) } };
     } else if (st === 'charging' && target !== null && target > 0) {
         next = { key: 'bq_next_charging_to', params: { target: Math.round(target) } };
-    } else if (st === 'discharging_arbitrage') {
+    } else if (st === 'discharging_arbitrage' && String(status || '').toLowerCase() === 'selling') {
         next = { key: 'bq_next_selling', params: {} };
     } else if (floor !== null && floor > 0 && !(finite(socPct) !== null && finite(socPct) < floor)) {
         // (#1321) "keeps 100 % for the morning" at 20 % is false: below the floor it keeps nothing
@@ -93,7 +95,27 @@ export function batterySaysFromStates(states) {
         schedulerTarget: s('sensor.sem_battery_scheduler_target_soc'),
         floorPct: s('sensor.sem_battery_dynamic_floor_pct'),
         socPct: s('sensor.sem_battery_soc'),
+        status: s('sensor.sem_battery_status'),
     });
+}
+
+/** (#1569) The verb a battery's row says when SEM cannot send what the mode asks. */
+const CANNOT = { force_discharge: 'no_sale', force_charge: 'no_charge' };
+
+/**
+ * (#1569) Why the mode's own hint is not true: the `why_reason_*` key when SEM
+ * cannot send what `mode` asks on any battery, else ''. `perBattery` is the
+ * battery status sensor's `per_battery_last_decision`. A battery that sends it
+ * keeps the hint: then SEM does sell or charge.
+ */
+export function modeCannotKey(mode, perBattery) {
+    const verb = CANNOT[String(mode || '')];
+    if (!verb) return '';
+    const recs = Object.values(perBattery || {}).filter((r) => r && typeof r === 'object');
+    const verbOf = (r) => String(r.new || '').split(' ')[0];
+    if (!recs.some((r) => verbOf(r) === verb)) return '';
+    if (recs.some((r) => verbOf(r) === mode)) return '';
+    return verb === 'no_sale' ? 'why_reason_battery_no_sale' : 'why_reason_battery_no_charge';
 }
 
 /**

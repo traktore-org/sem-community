@@ -312,12 +312,11 @@ class BatteryCycleMixin(_TypedHost):
             finally:
                 self._publish_export_guard_state()
             return
-        from .actuate_battery import actuate_battery
+        from .actuate_battery import actuate_battery, sale_stands, unsent_verb
         from .battery_adapters import adapter_for, auto_brand
         from .battery_shared_limit import actuate_batteries
         from .charger_types import (
-            BatteryIntent, BatteryRuntime, BatteryView,
-            FleetContext, unit_soc_dark,
+            BatteryRuntime, BatteryView, FleetContext, unit_soc_dark,
         )
         from .decide_battery import (
             decide_battery, effective_battery_count, forced_ops,
@@ -732,8 +731,9 @@ class BatteryCycleMixin(_TypedHost):
                 power_read=power_seen["primary"],
             )))
 
-        # #523: reset the per-cycle "selling to grid" flag; set it below
-        # if any battery is commanded to FORCE_DISCHARGE this cycle.
+        # #523: reset the per-cycle "selling to grid" flag. (#1569) It is set
+        # after the commands, from a sale that went out and stands, never
+        # from the decision: a battery with no sale control was "selling".
         self._battery_arbitrage_active = False
 
         # #531: live battery count gates the global-mode fall-through in
@@ -1002,8 +1002,11 @@ class BatteryCycleMixin(_TypedHost):
                 "supports_forced_discharge": getattr(
                     adapter, "supports_forced_discharge", None),
             }
-            if decision.intent is BatteryIntent.FORCE_DISCHARGE:
-                self._battery_arbitrage_active = True
+            # (#1569) a forced sale or charge this battery cannot take: SEM
+            # sends nothing, and every reader of the decision is told so
+            _unsent = unsent_verb(decision, adapter)
+            if _unsent is not None:
+                self._last_battery_decisions[battery_id]["unsent"] = _unsent
 
             _cycle_rows.append((battery_id, adapter, decision))
 
@@ -1033,6 +1036,11 @@ class BatteryCycleMixin(_TypedHost):
             self._last_battery_decisions[battery_id]["limit_written_by"] = writer_id
         for battery_id, writer_id in _sale_writers.items():   # (#1182)
             self._last_battery_decisions[battery_id]["sale_power_written_by"] = writer_id
+        # (#1569) "selling" is a sale SEM sent that stands, after the commands
+        _yielded = self.external_yielding("battery")
+        self._battery_arbitrage_active = any(
+            sale_stands(d, a, observer=self._observer_mode, yielded=_yielded)
+            for _bid, a, d in _cycle_rows)
 
         # Reset scheduler when night ends — preserved from legacy
         # (#1362) A verdict planned in the DAY window is the day's own: the

@@ -182,3 +182,14 @@ def evaluate_forecast_sell(
         reason=(f"forecast spend: {kwh:.1f} kWh above tonight's need — "
                 f"selling before the night at {sell_w:.0f} W"),
     )
+
+
+def shown_sell_state(status: Any, selling: bool) -> Optional[str]:
+    """(#1569) The sale window's state as the card shows it. "selling" only
+    while a battery sells (``selling``: the cycle's ``sale_stands``); an open
+    window that no battery sells in (no sale control, a refused start,
+    watch-only) is "scheduled" while its block lasts, else nothing."""
+    st = status.get("state") if isinstance(status, dict) else None
+    if st == "selling" and not selling:
+        return "scheduled" if status.get("until") else None
+    return st

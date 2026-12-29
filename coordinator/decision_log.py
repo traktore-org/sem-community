@@ -76,6 +76,15 @@ NO_LIMIT_VERB = "no_limit"
 #: …and the decision each such verb stands for, to compare a row with what
 #: the battery was decided to do now.
 _INTENT_OF_VERB = {NO_LIMIT_VERB: "limit_discharge"}
+#: (#1569) A forced sale or grid charge the battery has no way to take: SEM
+#: sends nothing, and the row says so, so no screen reads "selling" or
+#: "charging" for it. Unlike a limit, no command runs: the battery cycle
+#: notes the verb as the decision's ``unsent`` (``_last_battery_decisions``),
+#: and that is what the battery does now (``_live_reason``).
+NO_SALE_VERB = "no_sale"
+NO_CHARGE_VERB = "no_charge"
+_CODE_OF_UNSENT = {NO_SALE_VERB: RC.BATTERY_NO_SALE,
+                   NO_CHARGE_VERB: RC.BATTERY_NO_CHARGE}
 
 _TEXT_MAX = 120
 _NAME_MAX = 60
@@ -361,6 +370,7 @@ def _live_reason(kind: str, device_id: str, coordinator: Any) -> Optional[Dict[s
     if kind == KIND_CHARGER:
         data = getattr(coordinator, "data", None) or {}
         text = data.get(f"charger_{device_id}_strategy")
+        code = ""
         amps = _num(data.get(f"charger_{device_id}_commanded_current"))
         watts = _num(data.get(f"charger_{device_id}_power"))
         active = (None if amps is None and watts is None
@@ -371,12 +381,15 @@ def _live_reason(kind: str, device_id: str, coordinator: Any) -> Optional[Dict[s
                 or {}).get(device_id)
         if not isinstance(live, dict):
             return None
-        text, verb, active = live.get("reason"), live.get("intent"), None
+        # (#1569) a forced op SEM cannot send is not what the battery does
+        unsent = live.get("unsent")
+        text, verb, active = (live.get("reason"), unsent or live.get("intent"), None)
+        code = _CODE_OF_UNSENT.get(unsent, "") if isinstance(unsent, str) else ""
     else:
         return None
     if not isinstance(text, str) or not text.strip():
         return None
-    return {"text": text.strip(), "verb": verb, "active": active}
+    return {"text": text.strip(), "verb": verb, "active": active, "code": code}
 
 
 def _record_is_current(rec: Dict[str, Any], live: Dict[str, Any]) -> bool:
@@ -413,7 +426,9 @@ def current(kind: str, device_id: str, coordinator: Any) -> Optional[Dict[str, A
         return rec
     return {"time": None, "device_id": device_id, "device_kind": kind,
             "name": device_id, "old": None, "new": live["verb"] or "",
-            "reason_code": "", "params": {}, "text": live["text"][:_TEXT_MAX],
+            # (#1569) an old "cannot sell" row keeps its reason
+            "reason_code": live.get("code") or "", "params": {},
+            "text": live["text"][:_TEXT_MAX],
             "inputs": {}, "observer": False, "live": True}
 
 
@@ -546,7 +561,8 @@ def record_battery(log: Optional[DecisionLog], decision: Any, *,
     """A :class:`BatteryDecision` at ``actuate_battery()``. ``value_w`` is the
     watts the intent actually sends (the quantised limit, the charge power).
     ``verb`` names what is sent when that is not the intent (#1427:
-    :data:`NO_LIMIT_VERB`)."""
+    :data:`NO_LIMIT_VERB`; #1569: :data:`NO_SALE_VERB`,
+    :data:`NO_CHARGE_VERB`)."""
     if not isinstance(log, DecisionLog):
         return None
     intent = verb or getattr(getattr(decision, "intent", None), "value", "normal")

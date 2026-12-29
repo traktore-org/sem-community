@@ -9,7 +9,7 @@ import { codeText } from './code-text.js';
 import { html, nothing } from '../base/sem-next-base.js';
 import { providerName, trustPct } from './forecast-evidence.js';
 import { zonesModel } from './next-devices.js';
-import { BATTERY_LEVELS, BATTERY_QUESTIONS, batteryLevels, batterySaysFromStates, batteryFloorPct, kwhAboveFloor, batteryUnits } from './battery-questions.js';
+import { BATTERY_LEVELS, BATTERY_QUESTIONS, batteryLevels, batterySaysFromStates, batteryFloorPct, kwhAboveFloor, batteryUnits, modeCannotKey } from './battery-questions.js';
 import { batterySize } from './battery-size.js';
 import { effectivePlan, planRuns } from './plan-facts.js';
 import { isBatteryIn } from './plan-why.js';
@@ -74,7 +74,10 @@ export function batteryBody(card, row) {
     const segKey = mode;
     const pick = (key) => { if (modeId) card._selectOption(modeId, key); };
     // a mode with no hint shows none, never the key
-    const hint = mode && t('battery_mode_hint_' + mode) !== 'battery_mode_hint_' + mode ? t('battery_mode_hint_' + mode) : '';
+    // (#1569) …and a mode SEM cannot carry out says so: no sale control, no "Discharging to the grid now"
+    const cannot = modeCannotKey(mode, card._attrs('sensor.sem_battery_status').per_battery_last_decision);
+    const hint = cannot ? t(cannot)
+        : mode && t('battery_mode_hint_' + mode) !== 'battery_mode_hint_' + mode ? t('battery_mode_hint_' + mode) : '';
 
     // ── stats ──
     const soc = num('sensor.sem_battery_soc');

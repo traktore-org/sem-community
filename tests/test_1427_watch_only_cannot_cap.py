@@ -21,8 +21,9 @@ What these tests pin:
   writes no limit — and writes nothing itself;
 * the live decision log notes ``no_limit``, not a limit nobody wrote, and
   that row stays the battery's current reason;
-* a forced charge or sale the adapter cannot run is no watch-only row, as
-  the live branch drops it;
+* a forced charge or sale the adapter cannot run is no forced row: since
+  #1569 both branches say ``no_charge`` / ``no_sale`` (pinned in
+  ``tests/test_1569_no_sale_not_selling.py``);
 * the twins: a battery that can cap still lists its limit with the watts.
 """
 from __future__ import annotations
@@ -378,7 +379,8 @@ class TestTheHoldSelect:
 
 
 # ─────────────────────────────────────────────────────────────────
-# 3. A forced op the adapter cannot run is no row
+# 3. A forced op the adapter cannot run is no forced row (#1569: the row
+#    says SEM cannot, live and watch-only)
 # ─────────────────────────────────────────────────────────────────
 
 class TestForcedOpsTheAdapterCannotRun:
@@ -394,8 +396,11 @@ class TestForcedOpsTheAdapterCannotRun:
         for observer in (False, True):
             sc = _sc()
             await actuate_battery(d, ad, observer=observer, controller=sc)
-            assert "battery:b1" not in sc.observer_decisions
-            assert len(sc.decision_log) == 0, observer
+            assert [r["new"] for r in sc.decision_log.records()] == ["no_charge"], observer
+            if observer:
+                assert sc.observer_decisions["battery:b1"]["action"] == "no_charge"
+            else:
+                assert "battery:b1" not in sc.observer_decisions
 
     async def test_no_sale_is_listed_as_one(self):
         ad = self._bare()
@@ -405,8 +410,11 @@ class TestForcedOpsTheAdapterCannotRun:
         for observer in (False, True):
             sc = _sc()
             await actuate_battery(d, ad, observer=observer, controller=sc)
-            assert "battery:b1" not in sc.observer_decisions
-            assert len(sc.decision_log) == 0, observer
+            assert [r["new"] for r in sc.decision_log.records()] == ["no_sale"], observer
+            if observer:
+                assert sc.observer_decisions["battery:b1"]["action"] == "no_sale"
+            else:
+                assert "battery:b1" not in sc.observer_decisions
 
     async def test_twin_a_pack_that_can_charge_is_listed(self):
         hass = _hass()

@@ -4725,7 +4725,8 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
         # match: an explicit force command must be observed (force_charge →
         # charging, force_discharge → discharging). Normal/idle → None.
         _bd = getattr(self, "_last_battery_decisions", None) or {}
-        _intents = {d.get("intent") for d in _bd.values()}
+        # (#1569) a forced op SEM could not send was never commanded
+        _intents = {d.get("intent") for d in _bd.values() if not d.get("unsent")}
         b_intent = ("force_discharge" if "force_discharge" in _intents
                     else "force_charge" if "force_charge" in _intents else "normal")
         b_match = battery_layer_match(b_intent, charge_w, discharge_w)
@@ -7800,7 +7801,9 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
             result["battery_operating_mode"] = getattr(
                 self, "_battery_operating_mode", None)
             _fss = getattr(self, "_forecast_sell_status", None) or {}
-            result["battery_sell_state"] = _fss.get("state")
+            from .forecast_sell import shown_sell_state   # (#1569)
+            result["battery_sell_state"] = shown_sell_state(
+                _fss, getattr(self, "_battery_arbitrage_active", False) is True)
             result["battery_sell_until"] = _fss.get("until")
             result["battery_sell_rate_w"] = _fss.get("rate_w")
 
@@ -14220,7 +14223,9 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
           reads THIS cycle's decision.
         Reads ``_last_battery_decisions`` (intent stored as its ``.value``
         string). ``scheduled`` night charge emits ``force_charge`` — covered,
-        no U6 leak."""
+        no U6 leak. (#1569 review) A forced op the battery cannot take
+        (``unsent``) still counts: the user asked for the charge, so its sun
+        stays the battery's."""
         decisions = getattr(self, "_last_battery_decisions", None) or {}
         return any(
             d.get("intent") in ("force_charge", "force_discharge")

@@ -51,7 +51,8 @@ test('what it does now and next comes from what the engine publishes', () => {
     assert.deepEqual(batterySays({ powerW: 0, schedulerState: 'scheduled', schedulerTarget: 80 }).next,
         { key: 'bq_next_grid_charge', params: { target: 80 } });
     assert.equal(batterySays({ powerW: 0, schedulerState: 'charging', schedulerTarget: 80 }).next.key, 'bq_next_charging_to');
-    assert.equal(batterySays({ powerW: 0, schedulerState: 'discharging_arbitrage' }).next.key, 'bq_next_selling');
+    // (#1569) only a sale the battery status says goes out
+    assert.equal(batterySays({ powerW: -900, schedulerState: 'discharging_arbitrage', status: 'Selling' }).next.key, 'bq_next_selling');
     assert.deepEqual(batterySays({ powerW: 0, schedulerState: 'idle', floorPct: 90.5 }).next,
         { key: 'bq_next_keeps', params: { floor: 91 } });
     assert.equal(batterySays({ powerW: 0, schedulerState: 'idle' }).next, null);

@@ -31,6 +31,8 @@ export const WHY_VERBS = [
     'step_down',
     // (#1427) a battery asked to limit that has no way to cap it
     'no_limit',
+    // (#1569) a battery asked to sell or to charge from the grid that has no way to
+    'no_sale', 'no_charge',
 ];
 
 export const chipKey = (rec) => `${rec?.device_kind || ''}:${rec?.device_id || ''}`;
