@@ -18,7 +18,8 @@ from typing import TYPE_CHECKING, Any, cast
 from . import reason_codes as RC
 from .charger_types import BatteryIntent, rewrite
 from .decision_log import (
-    KIND_BATTERY, NO_LIMIT_VERB, log_of, note_command, record_battery)
+    KIND_BATTERY, NO_CHARGE_VERB, NO_LIMIT_VERB, NO_SALE_VERB, log_of,
+    note_command, record_battery)
 from .power_control import entity_max_watts, prepare_power_setpoint
 from ..utils.log_gate import log_on_change
 
@@ -39,7 +40,8 @@ def _observe(decision: "BatteryDecision", controller: Any = None,
     command it WOULD dispatch and calls no adapter method. The watts are
     read off the field the intent actually uses, so the shadow says what
     the inverter would have been told. (#1427) ``action`` names what goes
-    out when that is not the intent: :data:`NO_LIMIT_VERB`, with no watts.
+    out when that is not the intent: :data:`NO_LIMIT_VERB` (#1569:
+    :data:`NO_SALE_VERB`, :data:`NO_CHARGE_VERB`), with no watts.
     """
     watts = 0.0 if action else {
         BatteryIntent.FORCE_CHARGE: decision.charge_power_w,
@@ -101,6 +103,48 @@ def _no_limit(decision: "BatteryDecision", gap: str) -> "BatteryDecision":
     reason code, the adapter's text, none of the limit's numbers."""
     return cast("BatteryDecision", rewrite(decision, reason_code=RC.BATTERY_NO_LIMIT,
                    reason_params={}, reason=gap))
+
+
+def unsent_verb(decision: "BatteryDecision",
+                adapter: BatteryControlAdapter) -> "str | None":
+    """(#1569) The verb SEM records for a forced sale or charge this adapter
+    cannot take (:func:`unsent_why`): :data:`NO_SALE_VERB` or
+    :data:`NO_CHARGE_VERB`, else None. No command runs for it, so no screen
+    may read it as a sale or a charge. A limit is not here: its command
+    still runs (#1427). Reads only."""
+    if decision.intent not in (BatteryIntent.FORCE_CHARGE,
+                               BatteryIntent.FORCE_DISCHARGE):
+        return None
+    if unsent_why(decision, adapter) is None:
+        return None
+    return (NO_SALE_VERB if decision.intent is BatteryIntent.FORCE_DISCHARGE
+            else NO_CHARGE_VERB)
+
+
+def _cannot(decision: "BatteryDecision", verb: str, why: str) -> "BatteryDecision":
+    """(#1569) The decision as the row that says SEM cannot sell or charge:
+    its own reason code, the adapter's text, none of the op's numbers."""
+    code = RC.BATTERY_NO_SALE if verb == NO_SALE_VERB else RC.BATTERY_NO_CHARGE
+    return cast("BatteryDecision", rewrite(decision, reason_code=code,
+                                           reason_params={}, reason=why))
+
+
+def sale_stands(decision: "BatteryDecision", adapter: Any, *,
+                observer: bool = False, yielded: bool = False) -> bool:
+    """(#1569) After this cycle's command: does a sale SEM sent stand on this
+    battery? The status word "selling" asks this, never the decision.
+
+    All of: the decision is a sale, this cycle is live (watch-only and a
+    yield send nothing), the adapter can take it (:func:`unsent_why`), and
+    the sale landed and was not stopped (``forced_ops``, kept by
+    :func:`_note_forced_op` from what landed: a refused start, a setpoint
+    held back (#978) or a write that failed is no sale)."""
+    if observer or yielded or decision.intent is not BatteryIntent.FORCE_DISCHARGE:
+        return False
+    if unsent_why(decision, adapter) is not None:
+        return False
+    from .decide_battery import forced_ops
+    return forced_ops(adapter)[1] is True
 
 
 # (#818) The two intents that are decided from POWER numbers — the EV
@@ -805,13 +849,22 @@ async def _dispatch_battery(
                 await _settle_charge_target(adapter)   # (#1180) nothing goes out
             return
         decision = calmed
-        if unsent_why(decision, adapter) is not None:   # (#1427) one rule
+        _why = unsent_why(decision, adapter)   # (#1427) one rule
+        if _why is not None:
             log_on_change(   # (#762) once per episode, not per cycle
                 _LOGGER, f"actuate:{decision.battery_id}", logging.WARNING,
                 "actuate_battery(%s): adapter does not support forced "
                 "charge — decision dropped (%s)",
                 decision.battery_id, decision.reason,
             )
+            # (#1569) the row says SEM cannot charge it, live and watch-only;
+            # nothing goes out, so nothing new is in force
+            if observer:
+                _would(_cannot(decision, NO_CHARGE_VERB, _why),
+                       verb=NO_CHARGE_VERB, action=NO_CHARGE_VERB)
+            else:
+                record_battery(_log, _cannot(decision, NO_CHARGE_VERB, _why),
+                               verb=NO_CHARGE_VERB)
             return
         if observer:
             _would(decision, value_w=decision.charge_power_w,
@@ -882,12 +935,22 @@ async def _dispatch_battery(
         return
 
     if decision.intent is BatteryIntent.FORCE_DISCHARGE:
-        if unsent_why(decision, adapter) is not None:   # (#1427) one rule
-            _LOGGER.warning(
+        _why = unsent_why(decision, adapter)   # (#1427) one rule
+        if _why is not None:
+            log_on_change(   # (#1569) once per episode, not every cycle
+                _LOGGER, f"actuate:{decision.battery_id}", logging.WARNING,
                 "actuate_battery(%s): adapter does not support forced "
-                "discharge — arbitrage decision dropped (%s)",
+                "discharge — sale dropped (%s)",
                 decision.battery_id, decision.reason,
             )
+            # (#1569) the row says SEM cannot sell from it, live and
+            # watch-only: "selling" for a sale nobody sent is the bug
+            if observer:
+                _would(_cannot(decision, NO_SALE_VERB, _why),
+                       verb=NO_SALE_VERB, action=NO_SALE_VERB)
+            else:
+                record_battery(_log, _cannot(decision, NO_SALE_VERB, _why),
+                               verb=NO_SALE_VERB)
             return
         if observer:
             _would(decision, value_w=decision.discharge_power_w,

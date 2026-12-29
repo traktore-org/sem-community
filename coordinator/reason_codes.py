@@ -118,6 +118,10 @@ BATTERY_SELL_NOT_STARTED = "battery_sell_not_started"
 # (#1427) a limit was asked and this battery has no way to cap it: the
 # row says SEM cannot, never that it limits
 BATTERY_NO_LIMIT = "battery_no_limit"
+# (#1569) a forced sale or grid charge was asked and this battery has no
+# way to take it: the row says SEM cannot, never that it sells or charges
+BATTERY_NO_SALE = "battery_no_sale"
+BATTERY_NO_CHARGE = "battery_no_charge"
 
 # ── loads ────────────────────────────────────────────────────────────
 # The first values predate the catalogue (#1084) and keep their spelling:

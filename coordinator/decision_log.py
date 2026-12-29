@@ -76,6 +76,13 @@ NO_LIMIT_VERB = "no_limit"
 #: …and the decision each such verb stands for, to compare a row with what
 #: the battery was decided to do now.
 _INTENT_OF_VERB = {NO_LIMIT_VERB: "limit_discharge"}
+#: (#1569) A forced sale or grid charge the battery has no way to take: SEM
+#: sends nothing, and the row says so, so no screen reads "selling" or
+#: "charging" for it. Unlike a limit, no command runs: the battery cycle
+#: notes the verb as the decision's ``unsent`` (``_last_battery_decisions``),
+#: and that is what the battery does now (``_live_reason``).
+NO_SALE_VERB = "no_sale"
+NO_CHARGE_VERB = "no_charge"
 
 _TEXT_MAX = 120
 _NAME_MAX = 60
@@ -371,7 +378,9 @@ def _live_reason(kind: str, device_id: str, coordinator: Any) -> Optional[Dict[s
                 or {}).get(device_id)
         if not isinstance(live, dict):
             return None
-        text, verb, active = live.get("reason"), live.get("intent"), None
+        # (#1569) a forced op SEM cannot send is not what the battery does
+        text, verb, active = (live.get("reason"),
+                              live.get("unsent") or live.get("intent"), None)
     else:
         return None
     if not isinstance(text, str) or not text.strip():
@@ -546,7 +555,8 @@ def record_battery(log: Optional[DecisionLog], decision: Any, *,
     """A :class:`BatteryDecision` at ``actuate_battery()``. ``value_w`` is the
     watts the intent actually sends (the quantised limit, the charge power).
     ``verb`` names what is sent when that is not the intent (#1427:
-    :data:`NO_LIMIT_VERB`)."""
+    :data:`NO_LIMIT_VERB`; #1569: :data:`NO_SALE_VERB`,
+    :data:`NO_CHARGE_VERB`)."""
     if not isinstance(log, DecisionLog):
         return None
     intent = verb or getattr(getattr(decision, "intent", None), "value", "normal")

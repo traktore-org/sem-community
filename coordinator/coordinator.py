@@ -4725,7 +4725,8 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
         # match: an explicit force command must be observed (force_charge →
         # charging, force_discharge → discharging). Normal/idle → None.
         _bd = getattr(self, "_last_battery_decisions", None) or {}
-        _intents = {d.get("intent") for d in _bd.values()}
+        # (#1569) a forced op SEM could not send was never commanded
+        _intents = {d.get("intent") for d in _bd.values() if not d.get("unsent")}
         b_intent = ("force_discharge" if "force_discharge" in _intents
                     else "force_charge" if "force_charge" in _intents else "normal")
         b_match = battery_layer_match(b_intent, charge_w, discharge_w)
@@ -14220,10 +14221,12 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
           reads THIS cycle's decision.
         Reads ``_last_battery_decisions`` (intent stored as its ``.value``
         string). ``scheduled`` night charge emits ``force_charge`` — covered,
-        no U6 leak."""
+        no U6 leak. (#1569) A forced op the battery cannot take (``unsent``)
+        sends nothing, so it is no command."""
         decisions = getattr(self, "_last_battery_decisions", None) or {}
         return any(
             d.get("intent") in ("force_charge", "force_discharge")
+            and not d.get("unsent")
             for d in decisions.values()
         )
 
