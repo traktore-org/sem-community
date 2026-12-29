@@ -784,7 +784,9 @@ class BatteryControlAdapter(ABC):
         a live gate. The night plan is stamped once, so a charge that one
         flaky read would refuse must still be planned; the actuator drops
         and explains it then. Default: ``supports_forced_charge``, which is
-        a configuration answer for adapters that read no live state."""
+        a configuration answer for adapters that read no live state.
+        (#1571) The generic one reads the setpoint's min/max, which do not
+        change; no state yet is no cut, so the charge is still planned."""
         return self.supports_forced_charge
 
     def _raise_force_discharge_repair(
@@ -1347,11 +1349,12 @@ class BatteryControlAdapter(ABC):
             return (f"the sale power entity takes no {lacks} numbers: set "
                     f"'How SEM sends the power value' to '{pick}' — {entity} "
                     f"(#1571)")
-        # the advice first: a decision row keeps 120 characters
+        # the advice first: a decision row keeps 120 characters. (review)
+        # The other sign setting only moves the cut to the sale: an entity
+        # that takes one sign cannot both sell and charge on its sign.
         return (f"grid charge cannot go out: the sale power entity takes no "
                 f"{lacks} numbers. Turn off 'Bidirectional setpoint (charge = "
-                f"negative)' or change 'How SEM sends the power value' — "
-                f"{entity} (#1571)")
+                f"negative)' — {entity} (#1571)")
 
     def _say_sign_cut(self, cut: str, intent: BatteryIntent) -> str:
         """(#1571) Set ``last_error`` to the cut's text and log it once per

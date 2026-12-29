@@ -136,6 +136,51 @@ def unsent_code(decision: "BatteryDecision", adapter: Any, verb: str) -> str:
     return RC.BATTERY_CHARGE_SIGN if cut else RC.BATTERY_NO_CHARGE
 
 
+#: (#1571 review) the commands after which nothing of a forced op is left
+_NOTHING_LEFT = frozenset({
+    BatteryIntent.STOP_FORCE_DISCHARGE, BatteryIntent.STOP_FORCE_CHARGE,
+    BatteryIntent.NORMAL, BatteryIntent.OFF, BatteryIntent.LIMIT_DISCHARGE})
+
+
+def _owes_stop_after_cut(decision: "BatteryDecision", adapter: Any) -> bool:
+    """(#1571 review) Does a forced op of SEM's own stand on a battery whose
+    range now cuts it? A sale or charge SEM sent (its flag, or the last
+    command), or a power strategy SEM switched to its active mode with no
+    command since that ends it (a start whose setpoint waited for the
+    entity to load). The cut drops the op, so nothing else would stop it."""
+    sale = decision.intent is BatteryIntent.FORCE_DISCHARGE
+    flag = "_sem_forced_discharge" if sale else "_sem_forced_charge"
+    if getattr(adapter, flag, None) is True:
+        return True
+    last = getattr(adapter, "last_intent", None)
+    if last is decision.intent:
+        return True
+    return (getattr(adapter, "_took_control", None) is True
+            and last not in _NOTHING_LEFT)
+
+
+async def _stop_own_after_cut(decision: "BatteryDecision", adapter: Any) -> None:
+    """(#1571 review) The range cuts this forced op, so SEM sends none. One
+    that SEM itself started before (the range changed, or the entity loaded
+    after the strategy switched) is stopped once: a 0 W stop is never cut.
+    A stop that fails is asked again next cycle."""
+    if not sign_cut(decision, adapter) or not _owes_stop_after_cut(decision, adapter):
+        return
+    sale = decision.intent is BatteryIntent.FORCE_DISCHARGE
+    _LOGGER.info(
+        "actuate_battery(%s): stopping SEM's own %s — the entity's range "
+        "now cuts it (#1571)", decision.battery_id,
+        "sale" if sale else "grid charge")
+    if sale:
+        ret = await adapter.command_stop_force_discharge()
+        _note_forced_op(adapter, "_sem_forced_discharge", ret,
+                        BatteryIntent.STOP_FORCE_DISCHARGE, False)
+    else:
+        ret = await adapter.command_stop_force_charge()
+        _note_forced_op(adapter, "_sem_forced_charge", ret,
+                        BatteryIntent.STOP_FORCE_CHARGE, False)
+
+
 def _no_limit(decision: "BatteryDecision", gap: str) -> "BatteryDecision":
     """(#1427) The decision as the row that says SEM cannot cap: its own
     reason code, the adapter's text, none of the limit's numbers."""
@@ -913,6 +958,7 @@ async def _dispatch_battery(
                        verb=NO_CHARGE_VERB, action=NO_CHARGE_VERB)
             else:
                 _note_unsent(_log, decision, NO_CHARGE_VERB, _why, adapter)
+                await _stop_own_after_cut(decision, adapter)    # (#1571)
             return
         if observer:
             _would(decision, value_w=decision.charge_power_w,
@@ -997,6 +1043,7 @@ async def _dispatch_battery(
                        verb=NO_SALE_VERB, action=NO_SALE_VERB)
             else:
                 _note_unsent(_log, decision, NO_SALE_VERB, _why, adapter)
+                await _stop_own_after_cut(decision, adapter)    # (#1571)
             return
         if observer:
             _would(decision, value_w=decision.discharge_power_w,

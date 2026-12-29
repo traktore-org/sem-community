@@ -93,6 +93,7 @@ class _Hass:
     def __init__(self, lo: float = 0.0, *, loaded: bool = True):
         self.calls: list = []
         self.lo = lo
+        self.hi = MAX_W
         self._states = {MODE: self._select("Self-consumption mode")}
         if loaded:
             self._states[SALE] = self._num(0.0)
@@ -103,7 +104,7 @@ class _Hass:
 
     def _num(self, w):
         return SimpleNamespace(state=str(w), attributes={
-            "unit_of_measurement": "W", "min": self.lo, "max": MAX_W,
+            "unit_of_measurement": "W", "min": self.lo, "max": self.hi,
             "step": 1.0})
 
     @staticmethod
@@ -368,6 +369,80 @@ class TestTheReportersBattery:
 
 
 # ─────────────────────────────────────────────────────────────────
+# 2b. (review) A sale of SEM's own that stands when the cut appears
+# ─────────────────────────────────────────────────────────────────
+
+class TestWhatSemStartedIsStopped:
+    """The cut drops the sale, so nothing else would end one SEM started
+    before it: it is stopped once (a 0 W stop is never cut)."""
+
+    async def test_a_cut_under_a_running_sale_stops_it_once(self, monkeypatch):
+        hass = _Hass()
+        ad = _battery(hass, SIGNED)
+        stub = _stub(hass, ad)
+        for _ in range(2):
+            await _cycle(monkeypatch, stub, _manual_sell())
+        assert ad._sem_forced_discharge is True
+        hass.lo, hass.hi = -MAX_W, 0.0        # the range changes under the sale
+        hass._states[SALE] = hass._num(5000.0)
+        hass.calls.clear()
+        await _cycle(monkeypatch, stub, _manual_sell())
+        assert [c[2]["value"] for c in hass.writes(SALE)] == [0.0], "the sale SEM sent stops"
+        assert hass._states[MODE].state == "Self-consumption mode"
+        assert ad._sem_forced_discharge is False
+        assert stub._battery_arbitrage_active is False
+        assert _rows(stub)[-1] == (NO_SALE_VERB, RC.BATTERY_SALE_NO_PLUS)
+        hass.calls.clear()
+        for _ in range(2):
+            await _cycle(monkeypatch, stub, _manual_sell())
+        assert hass.writes() == [], "once, not every cycle"
+
+    async def test_the_entity_loads_after_work_mode_switched(self, monkeypatch):
+        """Startup: Work mode loads first, so the sale switches it to Custom
+        mode and holds the setpoint for the number. The number then loads
+        with its range from 0: Work mode is handed back, the setpoint zeroed."""
+        hass = _Hass(loaded=False)
+        ad = _battery(hass, INVERTED)
+        stub = _stub(hass, ad)
+        await _cycle(monkeypatch, stub, _manual_sell())
+        assert hass._states[MODE].state == "Custom mode"
+        assert hass.writes(SALE) == []
+        hass._states[SALE] = hass._num(3000.0)    # loads, with an old value
+        await _cycle(monkeypatch, stub, _manual_sell())
+        assert [c[2]["value"] for c in hass.writes(SALE)] == [0.0]
+        assert hass._states[MODE].state == "Self-consumption mode"
+        hass.calls.clear()
+        await _cycle(monkeypatch, stub, _manual_sell())
+        assert hass.writes() == []
+
+    async def test_twin_nothing_of_sems_stands_sends_no_stop(self, monkeypatch):
+        """The reporter's own case: SEM never started a sale, so the cut
+        sends nothing at all (the first test of the reporter's battery)."""
+        hass = _Hass()
+        stub = _stub(hass, _battery(hass, INVERTED))
+        await _cycle(monkeypatch, stub, _manual_sell())
+        assert hass.writes() == []
+
+    @pytest.mark.parametrize("observer", [False, True])
+    async def test_a_charge_sem_started_is_stopped_live_only(self, observer):
+        hass = _Hass(lo=-MAX_W)
+        ad = _battery(hass, SIGNED, battery_setpoint_bidirectional=True)
+        sc = _sc()
+        for _ in range(2):
+            await actuate_battery(_manual_charge(), ad, controller=sc)
+        assert ad.last_intent is BatteryIntent.FORCE_CHARGE
+        hass.lo = 0.0                              # now a range from 0
+        hass._states[SALE] = hass._num(-3000.0)
+        hass.calls.clear()
+        await actuate_battery(_manual_charge(), ad, observer=observer, controller=sc)
+        if observer:
+            assert hass.writes() == [], "watch-only sends nothing"
+        else:
+            assert [c[2]["value"] for c in hass.writes(SALE)] == [0.0]
+            assert ad.last_intent is BatteryIntent.STOP_FORCE_CHARGE
+
+
+# ─────────────────────────────────────────────────────────────────
 # 3. The one write
 # ─────────────────────────────────────────────────────────────────
 
@@ -396,6 +471,18 @@ class TestTheOneWrite:
         await ad._send_sale(5000.0)
         assert ad.last_intent is None and ad._sale_sent is False
         assert "How SEM sends the power value" in ad.last_error
+
+    async def test_a_later_failure_has_its_own_text(self):
+        """(review) The cut's text is this write's: a later write refused
+        for another reason (the entity unreadable) says its own."""
+        hass = _Hass()
+        ad = _battery(hass, INVERTED)
+        await ad._send_sale(5000.0)
+        assert "How SEM sends the power value" in ad.last_error
+        hass._states[SALE] = SimpleNamespace(
+            state="unavailable", attributes={"min": -MAX_W, "max": MAX_W})
+        await ad._send_sale(5000.0)
+        assert ad.last_error == "write_force_discharge failed"
 
     async def test_a_zero_still_goes_out(self):
         hass = _Hass()
@@ -526,10 +613,14 @@ def test_every_language_names_its_own_settings():
             assert (minus, plus, charge) != tuple(tr["en"][f"why_reason_{c}"] for c in _CODES)
         for text in (minus, plus, charge):
             assert t["config_force_discharge_entity"] in text, lang
+        for text in (minus, plus):
             assert t["config_setpoint_model"] in text, lang
         assert t["config_setpoint_model_signed"] in minus, lang
         assert t["config_setpoint_model_inverted"] in plus, lang
+        # (review) the other sign setting moves the cut to the sale: the
+        # charge names only the switch that fixes it
         assert t["config_battery_bidirectional"] in charge, lang
+        assert t["config_setpoint_model"] not in charge, lang
 
 
 def test_the_shipped_card_reads_the_rows_own_reason():
