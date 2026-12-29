@@ -294,6 +294,9 @@ class BatteryControlAdapter(ABC):
     #: (#1182) The zero held back was a stop on a device that takes no
     #: write right after one: sent after all, it is still that stop.
     _stop_withheld: bool = False
+    #: (#1571) The last setpoint write was refused because the entity's
+    #: range does not take its sign: the text that says so, else "".
+    _sign_cut_refused: str = ""
 
     def sale_setpoint_entity(self) -> str:
         """(#1182) The sale power entity this adapter's commands write, or
@@ -820,8 +823,16 @@ class BatteryControlAdapter(ABC):
         still advertising the capability would be the worse half of a fix: the
         actuator would go on issuing FORCE_DISCHARGE and the planner would go
         on budgeting an export that can never happen, silently. Withdrawing it
-        makes the loss of function explicit to every consumer at once."""
+        makes the loss of function explicit to every consumer at once.
+
+        (#1571) Also False when the sign setting makes a sale a number the
+        entity's range does not take (:meth:`forced_sign_cut`): the clamp
+        sent it as 0 W, and every reader took it as a sale."""
         if not self._force_discharge_entity:
+            return False
+        if self.forced_sign_cut(BatteryIntent.FORCE_DISCHARGE):
+            # (#1571) the sign setting makes a sale a number the entity's
+            # range does not take: it would go out as 0 W
             return False
         return self._force_discharge_failures < self.FORCE_DISCHARGE_FAILURE_LIMIT
 
@@ -939,7 +950,9 @@ class BatteryControlAdapter(ABC):
             self._last_error = None
             self._last_intent = BatteryIntent.FORCE_DISCHARGE
         else:
-            self._last_error = "write_force_discharge failed"
+            # (#1571) a sale the sign setting cut keeps its own text
+            self._last_error = (self._sign_cut_refused
+                                or "write_force_discharge failed")
 
     async def command_stop_force_discharge(self) -> Any:
         """Stop selling — zero the forcible-discharge power and restore
@@ -1295,6 +1308,61 @@ class BatteryControlAdapter(ABC):
             return sign * abs(wire)
         return wire
 
+    # ── (#1571) a setpoint whose sign the entity cannot take ─────────────
+    def _setpoint_sign_cut(self, watts: float) -> str:
+        """(#1571) What the sale power entity's range lacks for a setpoint
+        of ``watts`` (SEM's sign: + sells, − charges) once the sign setting
+        turned it into the wire value: ``power_control.SIGN_NO_MINUS`` /
+        ``SIGN_NO_PLUS``, or ``""`` when it fits or nothing is known. Reads
+        only."""
+        entity = self.sale_setpoint_entity()
+        if not entity:
+            return ""
+        from ..power_control import setpoint_sign_cut
+        st = self._hass.states.get(entity)
+        attrs = getattr(st, "attributes", None) if st is not None else None
+        return setpoint_sign_cut(attrs, self._setpoint_to_wire(float(watts)))
+
+    def forced_sign_cut(self, intent: BatteryIntent) -> str:
+        """(#1571) What the sale power entity's range lacks for the setpoint
+        this forced op writes, or ``""``. A sale writes plus watts through
+        the sign setting to :meth:`sale_setpoint_entity` (none: a brand that
+        sells another way). A charge writes no setpoint here; a brand that
+        charges through it answers for itself. Reads only: the actuator, the
+        plan and watch-only ask it before a sale is shown or sent."""
+        if intent is not BatteryIntent.FORCE_DISCHARGE:
+            return ""
+        return self._setpoint_sign_cut(1.0)
+
+    def sign_cut_text(self, cut: str, intent: BatteryIntent) -> str:
+        """(#1571) The log and ``last_error`` text for a cut: what the
+        entity lacks and the setting that fixes it. The sale's advice fits
+        the 120 characters a decision row keeps; the entity comes last."""
+        from ..power_control import SIGN_NO_MINUS
+        entity = self.sale_setpoint_entity()
+        lacks = "minus" if cut == SIGN_NO_MINUS else "plus"
+        if intent is BatteryIntent.FORCE_DISCHARGE:
+            pick = ("Plus discharges, minus charges" if cut == SIGN_NO_MINUS
+                    else "Plus charges, minus discharges")
+            return (f"the sale power entity takes no {lacks} numbers: set "
+                    f"'How SEM sends the power value' to '{pick}' — {entity} "
+                    f"(#1571)")
+        # the advice first: a decision row keeps 120 characters
+        return (f"grid charge cannot go out: the sale power entity takes no "
+                f"{lacks} numbers. Turn off 'Bidirectional setpoint (charge = "
+                f"negative)' or change 'How SEM sends the power value' — "
+                f"{entity} (#1571)")
+
+    def _say_sign_cut(self, cut: str, intent: BatteryIntent) -> str:
+        """(#1571) Set ``last_error`` to the cut's text and log it once per
+        cut and direction. Returns the text."""
+        text = self.sign_cut_text(cut, intent)
+        self._last_error = text
+        log_on_change(
+            _LOGGER, f"sign_cut:{self._battery_id}:{intent.value}", logging.WARNING,
+            "Battery: %s", text)
+        return text
+
     async def _direction_ready(self, watts: float) -> bool:
         """``direction_select`` only: True when the select READS the
         direction ``watts`` needs. Otherwise write it (once per wanted
@@ -1392,6 +1460,7 @@ class BatteryControlAdapter(ABC):
         Returns True on success (including benign no-ops), False only on
         an exception from the HA service call. Callers must check the
         return value and NOT record intent when False (#589)."""
+        self._sign_cut_refused = ""
         if not self._force_discharge_entity:
             return True  # no-op needed — benign success
         if self._setpoint_writer is not None:
@@ -1450,6 +1519,16 @@ class BatteryControlAdapter(ABC):
         # bug this exists to avoid.
         sign = 1.0 if watts >= 0 else -1.0
         wire = self._setpoint_to_wire(watts)
+        # (#1571) A setpoint the range cuts to 0 W, or turns the other way,
+        # is no write. Sent, it was a sale (or charge) that never went out,
+        # and every reader took it as one. Not the device's fault: no strike.
+        from ..power_control import setpoint_sign_cut
+        cut = setpoint_sign_cut(attrs, wire)
+        if cut:
+            self._sign_cut_refused = self._say_sign_cut(
+                cut, BatteryIntent.FORCE_DISCHARGE if watts > 0
+                else BatteryIntent.FORCE_CHARGE)
+            return False
         if isinstance(attrs, dict):
             # (#749) the entity's min/max are NATIVE units — scale them to
             # watts so the clamp, the de-dup and every log stay in W; only

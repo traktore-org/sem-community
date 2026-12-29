@@ -218,6 +218,36 @@ def clamp_to_entity_range(
     return watts
 
 
+#: (#1571) What a number's range lacks for a setpoint's sign.
+SIGN_NO_MINUS = "no_minus"
+SIGN_NO_PLUS = "no_plus"
+
+
+def setpoint_sign_cut(attrs: Mapping[str, Any] | None, wire: float) -> str:
+    """(#1571) Does the wire value ``wire`` keep its sign through the
+    entity's own range (:func:`clamp_to_entity_range`, the one clamp)?
+
+    ``""`` when it does, when ``wire`` is 0, or when the range is not known
+    (no state yet, no min/max). Else what the range lacks:
+    :data:`SIGN_NO_MINUS` (min ≥ 0: the clamp turns a minus number into the
+    min, 0 W or even the other way) or :data:`SIGN_NO_PLUS`. Only the sign is
+    asked, so the unit scale does not matter.
+
+    A Solplanet Schedule Output Power takes 0 to 10000 W. With "Plus charges,
+    minus discharges" a sale is a minus number, the clamp made it 0 W, and
+    SEM showed a sale that never went out.
+    """
+    try:
+        wire = float(wire)
+    except (TypeError, ValueError):
+        return ""
+    if not wire or not math.isfinite(wire) or not isinstance(attrs, Mapping):
+        return ""
+    if clamp_to_entity_range(attrs, wire, 1.0) * wire > 0:
+        return ""
+    return SIGN_NO_MINUS if wire < 0 else SIGN_NO_PLUS
+
+
 def is_valid_power_control_entity(
     hass: HomeAssistant,
     entity_id: str,

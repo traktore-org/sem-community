@@ -312,7 +312,8 @@ class BatteryCycleMixin(_TypedHost):
             finally:
                 self._publish_export_guard_state()
             return
-        from .actuate_battery import actuate_battery, sale_stands, unsent_verb
+        from .actuate_battery import (
+            actuate_battery, sale_stands, unsent_code, unsent_verb)
         from .battery_adapters import adapter_for, auto_brand
         from .battery_shared_limit import actuate_batteries
         from .charger_types import (
@@ -1007,6 +1008,10 @@ class BatteryCycleMixin(_TypedHost):
             _unsent = unsent_verb(decision, adapter)
             if _unsent is not None:
                 self._last_battery_decisions[battery_id]["unsent"] = _unsent
+                # (#1571) and why: a sign the entity does not take names
+                # the setting, so the live answer keeps that sentence
+                self._last_battery_decisions[battery_id]["unsent_code"] = (
+                    unsent_code(decision, adapter, _unsent))
 
             _cycle_rows.append((battery_id, adapter, decision))
 

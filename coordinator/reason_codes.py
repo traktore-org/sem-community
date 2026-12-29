@@ -122,6 +122,11 @@ BATTERY_NO_LIMIT = "battery_no_limit"
 # way to take it: the row says SEM cannot, never that it sells or charges
 BATTERY_NO_SALE = "battery_no_sale"
 BATTERY_NO_CHARGE = "battery_no_charge"
+# (#1571) …because the sign setting makes the setpoint a number the sale
+# power entity's range does not take: the row names the setting to change
+BATTERY_SALE_NO_MINUS = "battery_sale_no_minus"
+BATTERY_SALE_NO_PLUS = "battery_sale_no_plus"
+BATTERY_CHARGE_SIGN = "battery_charge_sign"
 
 # ── loads ────────────────────────────────────────────────────────────
 # The first values predate the catalogue (#1084) and keep their spelling:
