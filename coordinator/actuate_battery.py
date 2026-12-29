@@ -144,8 +144,8 @@ def sale_stands(decision: "BatteryDecision", adapter: Any, *,
 
     A sale stands when it landed and was not stopped: ``_sem_forced_discharge``,
     kept by :func:`_note_forced_op` from what landed (a refused start, a
-    setpoint held back (#978) or a write that failed is no sale). Not
-    Huawei's own ``_forcible_discharging``: its number path sets that after
+    setpoint held back (#978) or a write that failed is no sale). Not an
+    adapter's own ``_forcible_discharging``: one number path sets it after
     a write that failed (review). Live, the decision is a sale the adapter
     can take (:func:`unsent_why`). In watch-only or while SEM yields nothing
     goes out, so only a sale SEM sent before, still in force, counts."""
