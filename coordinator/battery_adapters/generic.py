@@ -448,6 +448,16 @@ class GenericBatteryAdapter(BatteryControlAdapter):
         self._restore_strategy = None
         self._took_control = False
 
+    def forced_sign_cut(self, intent: BatteryIntent) -> str:
+        """(#1571) A charge on a bidirectional setpoint writes minus watts
+        (through the sign setting) to the sale power entity: its range must
+        take that sign too. A sale asks the base."""
+        if intent is BatteryIntent.FORCE_CHARGE:
+            if not (self._setpoint_bidirectional and self._force_discharge_entity):
+                return ""
+            return self._setpoint_sign_cut(-1.0)
+        return super().forced_sign_cut(intent)
+
     async def command_force_discharge(
         self, power_w: float, floor_soc: float,
     ) -> None:
@@ -486,9 +496,11 @@ class GenericBatteryAdapter(BatteryControlAdapter):
     @property
     def supports_forced_charge(self) -> bool:
         # A bidirectional setpoint can charge via a negative value on the
-        # same entity — no charge switch needed (#523, Sessy).
+        # same entity — no charge switch needed (#523, Sessy). (#1571) Not
+        # when the entity's range does not take the charge's sign: the
+        # charge goes through this setpoint and would go out as 0 W.
         if self._setpoint_bidirectional and self._force_discharge_entity:
-            return True
+            return not self.forced_sign_cut(BatteryIntent.FORCE_CHARGE)
         # (#1346) a grid charge set by a select: no target entity needed,
         # SEM ends it itself (the plan's target or block end)
         if select_setup(self._config):
@@ -785,7 +797,9 @@ class GenericBatteryAdapter(BatteryControlAdapter):
                 self._last_error = None
                 self._last_intent = BatteryIntent.FORCE_CHARGE
             else:
-                self._last_error = "bidirectional charge write failed"
+                # (#1571) a charge the sign setting cut keeps its own text
+                self._last_error = (self._sign_cut_refused
+                                    or "bidirectional charge write failed")
                 # _last_intent intentionally NOT updated — retry next cycle (#589)
             return
         ok_zero = await self._zero_setpoint()  # #523 mutual exclusion (#1005)

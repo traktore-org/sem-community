@@ -101,6 +101,11 @@ export function batterySaysFromStates(states) {
 
 /** (#1569) The verb a battery's row says when SEM cannot send what the mode asks. */
 const CANNOT = { force_discharge: 'no_sale', force_charge: 'no_charge' };
+/** (#1571) The reasons of a row whose setpoint sign the entity does not take. */
+const SIGN_CODES = {
+    no_sale: ['battery_sale_no_minus', 'battery_sale_no_plus'],
+    no_charge: ['battery_charge_sign'],
+};
 
 /**
  * (#1569) Why the mode's own hint is not true: the `why_reason_*` key when SEM
@@ -113,8 +118,12 @@ export function modeCannotKey(mode, perBattery) {
     if (!verb) return '';
     const recs = Object.values(perBattery || {}).filter((r) => r && typeof r === 'object');
     const verbOf = (r) => String(r.new || '').split(' ')[0];
-    if (!recs.some((r) => verbOf(r) === verb)) return '';
+    const cannot = recs.filter((r) => verbOf(r) === verb);
+    if (!cannot.length) return '';
     if (recs.some((r) => verbOf(r) === mode)) return '';
+    // (#1571) a sign the entity does not take: the row's own reason names the setting
+    const own = cannot.map((r) => r.reason_code).find((c) => SIGN_CODES[verb].includes(c));
+    if (own) return `why_reason_${own}`;
     return verb === 'no_sale' ? 'why_reason_battery_no_sale' : 'why_reason_battery_no_charge';
 }
 

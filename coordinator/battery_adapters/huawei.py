@@ -706,6 +706,10 @@ class HuaweiBatteryAdapter(BatteryControlAdapter):
     @property
     def supports_forced_discharge(self) -> bool:
         # Service-based (inverter device_id) OR a wired number entity.
+        # (#1571) A number whose range does not take the sale's sign is no
+        # sale control; the service path writes no number, so it has no cut.
+        if self.forced_sign_cut(BatteryIntent.FORCE_DISCHARGE):
+            return False
         return bool(self._inverter_device_id) or bool(self._force_discharge_entity)
 
     def sale_setpoint_entity(self) -> str:

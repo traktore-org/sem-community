@@ -380,7 +380,10 @@ class TestHuaweiForceChargeHonesty:
 
 def _make_generic(bidirectional: bool = False) -> GenericBatteryAdapter:
     hass = _make_hass(service_raises=False)
-    hass.states.get = Mock(return_value=_entity_state(0.0))
+    # (#1571) a bidirectional setpoint takes both signs: on a range from 0
+    # the charge's minus watts were cut to 0 W, and that read as a charge
+    hass.states.get = Mock(return_value=_entity_state(
+        0.0, lo=-10000.0 if bidirectional else 0.0))
     config: dict = {
         "battery_max_charge_power": 5000,
         "battery_max_discharge_power": 5000,
@@ -454,6 +457,21 @@ class TestGenericForceChargeHonesty:
 
         assert adapter.last_intent is BatteryIntent.FORCE_CHARGE
         assert adapter.last_error is None
+        sent = [c.args[2]["value"] for c in adapter._hass.services.async_call.await_args_list
+                if c.args[:2] == ("number", "set_value")]
+        assert sent == [-3000.0], "the charge went out as itself, not as 0 W"
+
+    @pytest.mark.asyncio
+    async def test_fc_g5_a_range_from_0_records_no_charge(self) -> None:
+        """(#1571) The same setpoint on a range from 0: the charge cannot go
+        out, so nothing is written and no charge is recorded."""
+        adapter = _make_generic(bidirectional=True)
+        adapter._hass.states.get = Mock(return_value=_entity_state(0.0))
+        await adapter.command_force_charge(80.0, 3000.0, 120)
+        assert adapter.last_intent is None
+        assert "takes no minus numbers" in adapter.last_error
+        assert not [c for c in adapter._hass.services.async_call.await_args_list
+                    if c.args[:2] == ("number", "set_value")]
 
 
 # ── Part B: unload teardown ───────────────────────────────────────────────────

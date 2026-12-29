@@ -20,7 +20,8 @@ from .charger_types import BatteryIntent, rewrite
 from .decision_log import (
     KIND_BATTERY, NO_CHARGE_VERB, NO_LIMIT_VERB, NO_SALE_VERB, log_of,
     note_command, record_battery)
-from .power_control import entity_max_watts, prepare_power_setpoint
+from .power_control import (
+    SIGN_NO_MINUS, SIGN_NO_PLUS, entity_max_watts, prepare_power_setpoint)
 from ..utils.log_gate import log_on_change
 
 if TYPE_CHECKING:  # pragma: no cover
@@ -89,6 +90,13 @@ def unsent_why(decision: "BatteryDecision", adapter: BatteryControlAdapter,
         fn = getattr(adapter, "discharge_limit_gap", None)
         gap = fn(float(limit_w)) if callable(fn) else None
         return gap if isinstance(gap, str) and gap else None
+    cut = sign_cut(decision, adapter)
+    if cut:
+        # (#1571) the sign setting makes the setpoint a number the entity's
+        # range does not take: it would go out as 0 W
+        text = getattr(adapter, "sign_cut_text", None)
+        why = text(cut, intent) if callable(text) else None
+        return why if isinstance(why, str) and why else f"setpoint sign: {cut}"
     if (intent is BatteryIntent.FORCE_CHARGE
             and not getattr(adapter, "supports_forced_charge", False)):
         return "adapter does not support forced charge"
@@ -96,6 +104,81 @@ def unsent_why(decision: "BatteryDecision", adapter: BatteryControlAdapter,
             and not getattr(adapter, "supports_forced_discharge", False)):
         return "adapter does not support forced discharge"
     return None
+
+
+def sign_cut(decision: "BatteryDecision", adapter: Any) -> str:
+    """(#1571) What the sale power entity's range lacks for the setpoint
+    this forced sale or charge would write (``forced_sign_cut``):
+    ``SIGN_NO_MINUS`` / ``SIGN_NO_PLUS``, else ``""``. An adapter that does
+    not say has no cut. Reads only."""
+    if decision.intent not in (BatteryIntent.FORCE_CHARGE,
+                               BatteryIntent.FORCE_DISCHARGE):
+        return ""
+    fn = getattr(adapter, "forced_sign_cut", None)
+    try:
+        cut = fn(decision.intent) if callable(fn) else ""
+    except Exception:  # noqa: BLE001 — an adapter that cannot say has no cut
+        return ""
+    return cut if cut in (SIGN_NO_MINUS, SIGN_NO_PLUS) else ""
+
+
+def unsent_code(decision: "BatteryDecision", adapter: Any, verb: str) -> str:
+    """(#1569) The reason code of a forced op SEM cannot send. (#1571) A
+    setpoint whose sign the entity does not take names the setting to
+    change; anything else says SEM has no control for it."""
+    cut = sign_cut(decision, adapter)
+    if verb == NO_SALE_VERB:
+        if cut == SIGN_NO_MINUS:
+            return RC.BATTERY_SALE_NO_MINUS
+        if cut == SIGN_NO_PLUS:
+            return RC.BATTERY_SALE_NO_PLUS
+        return RC.BATTERY_NO_SALE
+    return RC.BATTERY_CHARGE_SIGN if cut else RC.BATTERY_NO_CHARGE
+
+
+#: (#1571 review) the commands after which nothing of a forced op is left
+_NOTHING_LEFT = frozenset({
+    BatteryIntent.STOP_FORCE_DISCHARGE, BatteryIntent.STOP_FORCE_CHARGE,
+    BatteryIntent.NORMAL, BatteryIntent.OFF, BatteryIntent.LIMIT_DISCHARGE})
+
+
+def _owes_stop_after_cut(decision: "BatteryDecision", adapter: Any) -> bool:
+    """(#1571 review) Does a forced op of SEM's own stand on a battery whose
+    range now cuts it? A sale or charge SEM sent (its flag, or the last
+    command), or a power strategy SEM switched to its active mode with no
+    command since that ends it (a start whose setpoint waited for the
+    entity to load). The cut drops the op, so nothing else would stop it."""
+    sale = decision.intent is BatteryIntent.FORCE_DISCHARGE
+    flag = "_sem_forced_discharge" if sale else "_sem_forced_charge"
+    if getattr(adapter, flag, None) is True:
+        return True
+    last = getattr(adapter, "last_intent", None)
+    if last is decision.intent:
+        return True
+    return (getattr(adapter, "_took_control", None) is True
+            and last not in _NOTHING_LEFT)
+
+
+async def _stop_own_after_cut(decision: "BatteryDecision", adapter: Any) -> None:
+    """(#1571 review) The range cuts this forced op, so SEM sends none. One
+    that SEM itself started before (the range changed, or the entity loaded
+    after the strategy switched) is stopped once: a 0 W stop is never cut.
+    A stop that fails is asked again next cycle."""
+    if not sign_cut(decision, adapter) or not _owes_stop_after_cut(decision, adapter):
+        return
+    sale = decision.intent is BatteryIntent.FORCE_DISCHARGE
+    _LOGGER.info(
+        "actuate_battery(%s): stopping SEM's own %s — the entity's range "
+        "now cuts it (#1571)", decision.battery_id,
+        "sale" if sale else "grid charge")
+    if sale:
+        ret = await adapter.command_stop_force_discharge()
+        _note_forced_op(adapter, "_sem_forced_discharge", ret,
+                        BatteryIntent.STOP_FORCE_DISCHARGE, False)
+    else:
+        ret = await adapter.command_stop_force_charge()
+        _note_forced_op(adapter, "_sem_forced_charge", ret,
+                        BatteryIntent.STOP_FORCE_CHARGE, False)
 
 
 def _no_limit(decision: "BatteryDecision", gap: str) -> "BatteryDecision":
@@ -121,20 +204,22 @@ def unsent_verb(decision: "BatteryDecision",
             else NO_CHARGE_VERB)
 
 
-def _cannot(decision: "BatteryDecision", verb: str, why: str) -> "BatteryDecision":
+def _cannot(decision: "BatteryDecision", verb: str, why: str,
+            adapter: Any = None) -> "BatteryDecision":
     """(#1569) The decision as the row that says SEM cannot sell or charge:
-    its own reason code, the adapter's text, none of the op's numbers."""
-    code = RC.BATTERY_NO_SALE if verb == NO_SALE_VERB else RC.BATTERY_NO_CHARGE
+    its own reason code (:func:`unsent_code`), the adapter's text, none of
+    the op's numbers."""
+    code = unsent_code(decision, adapter, verb)
     return cast("BatteryDecision", rewrite(decision, reason_code=code,
                                            reason_params={}, reason=why))
 
 
 def _note_unsent(log: "DecisionLog | None", decision: "BatteryDecision",
-                 verb: str, why: str) -> None:
+                 verb: str, why: str, adapter: Any = None) -> None:
     """(#1569) The live row for a forced op SEM cannot send. It is no start
     row (#1413): nothing goes out, so there is no answer to wait for, and
     the row says SEM cannot, never that the op runs."""
-    record_battery(log, _cannot(decision, verb, why), verb=verb)
+    record_battery(log, _cannot(decision, verb, why, adapter), verb=verb)
 
 
 def sale_stands(decision: "BatteryDecision", adapter: Any, *,
@@ -862,17 +947,18 @@ async def _dispatch_battery(
         if _why is not None:
             log_on_change(   # (#762) once per episode, not per cycle
                 _LOGGER, f"actuate:{decision.battery_id}", logging.WARNING,
-                "actuate_battery(%s): adapter does not support forced "
-                "charge — decision dropped (%s)",
-                decision.battery_id, decision.reason,
+                "actuate_battery(%s): forced charge decision dropped — "
+                "%s (%s)",
+                decision.battery_id, _why, decision.reason,
             )
             # (#1569) the row says SEM cannot charge it, live and watch-only;
             # nothing goes out, so nothing new is in force
             if observer:
-                _would(_cannot(decision, NO_CHARGE_VERB, _why),
+                _would(_cannot(decision, NO_CHARGE_VERB, _why, adapter),
                        verb=NO_CHARGE_VERB, action=NO_CHARGE_VERB)
             else:
-                _note_unsent(_log, decision, NO_CHARGE_VERB, _why)
+                _note_unsent(_log, decision, NO_CHARGE_VERB, _why, adapter)
+                await _stop_own_after_cut(decision, adapter)    # (#1571)
             return
         if observer:
             _would(decision, value_w=decision.charge_power_w,
@@ -947,17 +1033,17 @@ async def _dispatch_battery(
         if _why is not None:
             log_on_change(   # (#1569) once per episode, not every cycle
                 _LOGGER, f"actuate:{decision.battery_id}", logging.WARNING,
-                "actuate_battery(%s): adapter does not support forced "
-                "discharge — sale dropped (%s)",
-                decision.battery_id, decision.reason,
+                "actuate_battery(%s): sale dropped — %s (%s)",
+                decision.battery_id, _why, decision.reason,
             )
             # (#1569) the row says SEM cannot sell from it, live and
             # watch-only: "selling" for a sale nobody sent is the bug
             if observer:
-                _would(_cannot(decision, NO_SALE_VERB, _why),
+                _would(_cannot(decision, NO_SALE_VERB, _why, adapter),
                        verb=NO_SALE_VERB, action=NO_SALE_VERB)
             else:
-                _note_unsent(_log, decision, NO_SALE_VERB, _why)
+                _note_unsent(_log, decision, NO_SALE_VERB, _why, adapter)
+                await _stop_own_after_cut(decision, adapter)    # (#1571)
             return
         if observer:
             _would(decision, value_w=decision.discharge_power_w,

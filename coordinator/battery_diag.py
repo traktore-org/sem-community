@@ -55,6 +55,17 @@ def battery_actuation_diag(hass: HomeAssistant, coordinator: Any) -> dict[str, A
     def _g(obj: Any, name: str, default: str | int | None = None) -> Any:
         return getattr(obj, name, default)
 
+    def _sign_cut(obj: Any, intent: str) -> str | None:
+        """(#1571) ``forced_sign_cut`` for one direction; None when the
+        adapter cannot say."""
+        from .charger_types import BatteryIntent
+        fn = getattr(obj, "forced_sign_cut", None)
+        try:
+            cut = fn(BatteryIntent(intent)) if callable(fn) else None
+        except Exception:  # noqa: BLE001 — diagnostics never raise
+            return None
+        return cut if isinstance(cut, str) else None
+
     if not adapters:
         return {"note": "no battery control adapter built yet (no battery "
                         "configured, or the first cycle has not run)"}
@@ -95,6 +106,12 @@ def battery_actuation_diag(hass: HomeAssistant, coordinator: Any) -> dict[str, A
                     "last_attempt_w": _g(ad, "_last_force_discharge_attempt_w", None),
                     "device_refusals": int(_g(ad, "_force_discharge_failures", 0) or 0),
                     "unit_refusals": int(_g(ad, "_fd_unit_refusals", 0) or 0),
+                    # (#1571) what the range lacks for a sale / a charge
+                    # through it: "no_minus", "no_plus" or ""
+                    "sign_cut": {
+                        "sale": _sign_cut(ad, "force_discharge"),
+                        "charge": _sign_cut(ad, "force_charge"),
+                    },
                 },
                 "discharge_limit": {
                     "entity": _g(ad, "_discharge_control_entity", "") or None,

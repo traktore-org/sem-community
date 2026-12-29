@@ -385,6 +385,9 @@ def _live_reason(kind: str, device_id: str, coordinator: Any) -> Optional[Dict[s
         unsent = live.get("unsent")
         text, verb, active = (live.get("reason"), unsent or live.get("intent"), None)
         code = _CODE_OF_UNSENT.get(unsent, "") if isinstance(unsent, str) else ""
+        own = live.get("unsent_code")      # (#1571) the cycle's own reason
+        if code and isinstance(own, str) and own:
+            code = own
     else:
         return None
     if not isinstance(text, str) or not text.strip():
