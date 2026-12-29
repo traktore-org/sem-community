@@ -409,7 +409,8 @@
           "battery_charge_platform": "Mitä invertteriä SEM ohjaa ajastettuun verkkolataukseen. Valitse Deye näyttääksesi Deye-kytkentävaiheen.",
           "battery_replan_interval_min": "Kuinka usein latausaikataulu lasketaan uudelleen uusimman ennusteen ja hintojen perusteella.",
           "battery_prefer_consecutive_window": "Päällä: halvat tunnit yhtenä lohkona (vähemmän käynnistys/pysäytys-syklejä); pois: yksittäiset halvimmat tunnit, vaikka hajallaan.",
-          "inverter_ac_limit_w": "Invertterisi maksimi AC-lähtöteho watteina. 0 = ei asetettu."
+          "inverter_ac_limit_w": "Invertterisi maksimi AC-lähtöteho watteina. 0 = ei asetettu.",
+          "battery_cycle_cost": "Akun kuluminen jokaista sisään tai ulos kulkevaa kWh:ta kohti. Varastoitu kWh kulkee molempiin suuntiin, joten SEM laskee tämän arvon kahdesti. Laskenta: akun hinta ÷ (koko kWh × 2 × syklit)."
         }
       },
       "ev_charger_edit": {

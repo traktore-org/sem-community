@@ -409,7 +409,8 @@
           "battery_charge_platform": "Welchen Wechselrichter SEM für die geplante Netzladung ansteuert. Wähle Deye, um den Deye-Verdrahtungsschritt einzublenden.",
           "battery_replan_interval_min": "Wie oft der Ladeplan anhand der neuesten Prognose und Preise neu berechnet wird.",
           "battery_prefer_consecutive_window": "Ein: günstige Stunden in einem Block (weniger Start/Stopp-Zyklen); Aus: einzelne günstigste Stunden, auch wenn verstreut.",
-          "inverter_ac_limit_w": "Maximale AC-Ausgangsleistung des Wechselrichters in Watt. 0 = nicht gesetzt."
+          "inverter_ac_limit_w": "Maximale AC-Ausgangsleistung des Wechselrichters in Watt. 0 = nicht gesetzt.",
+          "battery_cycle_cost": "Verschleiß der Batterie je kWh, die hinein- oder herausgeht. Eine gespeicherte kWh tut beides, deshalb rechnet SEM diesen Wert zweimal. Berechnung: Batteriepreis ÷ (Größe in kWh × 2 × Zyklen)."
         }
       },
       "ev_charger_edit": {

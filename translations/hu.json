@@ -409,7 +409,8 @@
           "battery_charge_platform": "Melyik invertert vezérli a SEM az ütemezett hálózati töltéshez. Válaszd a Deye-t a Deye bekötési lépés megjelenítéséhez.",
           "battery_replan_interval_min": "Milyen gyakran számolja újra a töltési ütemtervet a legfrissebb előrejelzés és árak alapján.",
           "battery_prefer_consecutive_window": "Be: az olcsó órák egy blokkban (kevesebb indítás/leállítás ciklus); ki: az egyenként legolcsóbb órák, akár szétszórtan is.",
-          "inverter_ac_limit_w": "Az inverter maximális AC kimenete wattban. 0 = nincs beállítva."
+          "inverter_ac_limit_w": "Az inverter maximális AC kimenete wattban. 0 = nincs beállítva.",
+          "battery_cycle_cost": "Az akkumulátor kopása minden be- vagy kimenő kWh-ra. Egy tárolt kWh mindkettőt megteszi, ezért a SEM kétszer számolja ezt az értéket. Számítás: az akkumulátor ára ÷ (méret kWh-ban × 2 × ciklusok száma)."
         }
       },
       "ev_charger_edit": {

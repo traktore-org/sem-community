@@ -409,7 +409,8 @@
           "battery_charge_platform": "Vilken växelriktare SEM styr för schemalagd nätladdning. Välj Deye för att visa Deye-kopplingssteget.",
           "battery_replan_interval_min": "Hur ofta laddschemat räknas om utifrån senaste prognos och priser.",
           "battery_prefer_consecutive_window": "På: de billiga timmarna i ett block (färre start/stopp-cykler); av: de enskilt billigaste timmarna, även utspridda.",
-          "inverter_ac_limit_w": "Din växelriktares maximala AC-uteffekt i watt. 0 = ej inställt."
+          "inverter_ac_limit_w": "Din växelriktares maximala AC-uteffekt i watt. 0 = ej inställt.",
+          "battery_cycle_cost": "Batteriets slitage för varje kWh som går in eller ut. En lagrad kWh gör båda, så SEM räknar detta värde två gånger. Beräkning: batteriets pris ÷ (storlek i kWh × 2 × cykler)."
         }
       },
       "ev_charger_edit": {
