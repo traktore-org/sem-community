@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 # [Unreleased]
 
+- 🐛 **The plan no longer plans a sale for a battery that cannot sell** (#1570). No sale block, no money, and the Plan card says why.
 - 🐛 **Discharge no longer says "Selling to grid" when SEM cannot sell** (#1569). The card says so and names the field. Thanks to bjasiewicz.
 - 🐛 **The battery no longer stops its night grid charge too early** (#1566). It stopped at 57 % while the hour was still cheap. Thanks to ViperRNMC.
 
