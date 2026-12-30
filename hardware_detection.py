@@ -203,10 +203,15 @@ _WRONG_QUANTITY_SEGMENTS = frozenset({"export", "exported", "reactive"})
 #: The V2C Trydan publishes ``house_power``, ``photovoltaic_power`` (key
 #: ``fv_power``: "fotovoltaica") and ``battery_power`` beside
 #: ``charge_power``, all ``device_class: power``.
+#: (#1576) go-e's API names three of them by short keys, the same in both
+#: go-e integrations: ``pgrid``, ``ppv`` and ``pakku`` (and their
+#: ``pvopt_average…`` means). They are not even readings of the box: an
+#: automation SENDS them to it (``ids``) for its own solar mode, and it
+#: echoes them back. Unavailable the moment that automation stops.
 _OTHER_CIRCUIT_SEGMENTS = frozenset({
     "photovoltaic", "pv", "fv", "solar", "house", "home", "household",
     "grid", "mains", "utility", "evu", "battery", "akku", "ess", "inverter",
-    "shaper",
+    "shaper", "pgrid", "ppv", "pakku", "pvopt",
 })
 
 #: (#1034) Words that name the CAR's side of the box. Among replacements
@@ -4732,9 +4737,16 @@ def _discover_easee(entities: list[RegistryEntry]) -> Dict[str, str]:
 
 
 def _discover_goecharger(entities: list[RegistryEntry]) -> Dict[str, str]:
-    """Discover EV charger config from go-eCharger integration."""
+    """Discover EV charger config from go-eCharger integration.
+
+    (#1576) cathiele's integration names each sensor by its go-e key, the
+    unique id included (``<charger>_p_all``). ``p_all`` is the box's total
+    power; after it come ``power_average`` (a 30 s mean) and the
+    ``pv_data_…`` powers an automation sends the box. Last-wins read the
+    mean, so the total is asked for by its key."""
     result: Dict[str, str] = {}
     own = _own_names(entities)
+    total: Optional[str] = None
     for entry in entities:
         eid = entry.entity_id
         name = own.get(str(eid), "")
@@ -4746,10 +4758,14 @@ def _discover_goecharger(entities: list[RegistryEntry]) -> Dict[str, str]:
             result["ev_charging_sensor"] = eid
         if eid.startswith("sensor.") and dc == "power":
             result["ev_charging_power_sensor"] = eid
+            if str(getattr(entry, "unique_id", "") or "").lower().endswith("_p_all"):
+                total = eid
         if eid.startswith("sensor.") and dc == "energy" and "total" in name:
             result["ev_total_energy_sensor"] = eid
         if eid.startswith("number.") and ("amp" in name or "current" in name):
             result["ev_current_control_entity"] = eid
+    if total:
+        result["ev_charging_power_sensor"] = total
     return result
 
 
@@ -5225,6 +5241,51 @@ def _discover_heidelberg(entities: list[RegistryEntry]) -> Dict[str, str]:
     return _discover_from_hints(entities, _BRAND_HINTS["heidelberg_energy_control"])
 
 
+def _goe_keys(entry: Any) -> List[Tuple[str, ...]]:
+    """(#1576) The go-e API key an entity reads, with its index, as each
+    source spells it: ``("nrg", "11")`` is the box's total power.
+
+    Both go-e integrations build it into the translation key (``nrg_11``)
+    and the unique id (syssi: ``<serial>-sensor-nrg-11``, marq24:
+    ``goecharger_api2.goe_<serial>_nrg_11``). Both are read, so a build
+    that names one source another way is still seen by the other. Never
+    the entity id: syssi gives every ``nrg`` value one id, so Home
+    Assistant numbers them and ``…_nrg_11`` there is the neutral wire,
+    "Power N"."""
+    out: List[Tuple[str, ...]] = []
+    key = getattr(entry, "translation_key", None)
+    if isinstance(key, str) and key:
+        out.append(tuple(key.lower().split("_")))
+    uid = getattr(entry, "unique_id", None)
+    if isinstance(uid, str) and uid:
+        out.append(tuple(re.split(r"[-_.]", uid.lower())))
+    return out
+
+
+def _goe_total_power(entities: list[Any]) -> Optional[str]:
+    """(#1576) The box's own total power: go-e's ``nrg`` value 11 — or,
+    when its owner turned that sensor off, ``tpa``, the 30 s mean of it.
+
+    A go-e publishes a dozen ``device_class: power`` sensors: three phases
+    and the neutral, a 30 s mean, a peak, a switch level, and the grid,
+    solar and battery powers an automation sends it. The rule kept the
+    last one, so on syssi's integration SEM read the home battery's
+    ``pakku`` as the car's charge. Without the total, the rule's pick
+    was a phase or the switch level, by registry order."""
+    found: Dict[str, str] = {}
+    for e in entities:
+        eid = str(getattr(e, "entity_id", "") or "")
+        if (not eid.startswith("sensor.")
+                or getattr(e, "original_device_class", None) != "power"):
+            continue
+        for key in _goe_keys(e):
+            if key[-2:] == ("nrg", "11"):
+                found.setdefault("total", eid)
+            elif key[-1:] == ("tpa",) or key[-2:] == ("tpa", "0"):
+                found.setdefault("mean", eid)   # syssi's id ends ``-tpa-0``
+    return found.get("total") or found.get("mean")
+
+
 def _discover_goecharger_mqtt(entities: list[RegistryEntry]) -> Dict[str, str]:
     """Discover EV charger config from go-eCharger MQTT integration.
 
@@ -5244,6 +5305,8 @@ def _discover_goecharger_mqtt(entities: list[RegistryEntry]) -> Dict[str, str]:
                 and not says_a_link(entry)):  # (#1142)
             result.setdefault("ev_charging_sensor", eid)
         if eid.startswith("sensor.") and dc == "power":
+            # a box with neither ``nrg`` 11 nor ``tpa`` keeps the old rule;
+            # the guards still swap another circuit for the charge (#1576)
             result["ev_charging_power_sensor"] = eid
         if eid.startswith("sensor.") and dc == "energy" and "total" in name:
             result["ev_total_energy_sensor"] = eid
@@ -5255,6 +5318,9 @@ def _discover_goecharger_mqtt(entities: list[RegistryEntry]) -> Dict[str, str]:
             result["ev_charge_mode_entity"] = eid
             result["ev_charge_mode_start"] = "2"  # force ON
             result["ev_charge_mode_stop"] = "1"   # force OFF
+    total = _goe_total_power(entities)
+    if total:
+        result["ev_charging_power_sensor"] = total
     return result
 
 

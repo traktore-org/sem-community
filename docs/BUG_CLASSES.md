@@ -4911,11 +4911,28 @@ name would demote a real reading. Guard: `tests/test_1034_range_and_circuit.py`;
 captures of `feature/hardware-wave` only V2C's answer changes. **Left open:** Blue Current's
 `ev_current_sensor` is `setdefault` on `avg_current`, which `grid_avg_current` also holds; that role
 is outside this guard.
+**Fourth instance — #1576, a key the word list did not know:** syssi's go-e MQTT integration
+names each sensor by its go-e API key. Beside the total (`nrg` 11) it publishes the phases, a 30 s
+mean (`tpa`), a switch level (`spl3`) and `pgrid`/`ppv`/`pakku`: powers an automation SENDS the box,
+echoed back. The rule kept the last power, `…_pakku`, the home battery; when the automation stopped,
+SEM filed "sensor unavailable". The guard missed it: `pakku` is one word, not `akku`. marq24's go-e
+integration shares the rule and read `tpa`; cathiele's read `power_average`. Closure: the go-e
+rules ask for the total by key — `_goe_total_power` reads `nrg` 11 from the translation key or the
+unique id, never the entity id (syssi numbers its `nrg` ids, so `…_nrg_11` is "Power N"); cathiele's
+by its `_p_all` unique id. With the total turned off, `tpa` (its 30 s mean), never a phase or the
+switch level. The guard's circuit words gain `pgrid`, `ppv`, `pakku`, `pvopt`. Swap only, as before.
+A saved box heals at the next start unless the user picked the sensor by hand — which needed two
+more fixes the review found: `apply_legacy_edit` compared a writer's copy with TODAY's answer, so a
+slider moved before the update made the old pick the user's (it now compares with the ref's last
+answer); and `sem_ev_power`'s push between cycles and the EV history seed read the wizard's
+top-level key before the card (`ev_power_upstreams`). Guard: `tests/test_1576_goe_total_power.py` —
+each integration's registry built from its source, in its order, both orders, with the old rule
+spelled out; two starts through `reconcile` with a writer's edit between them.
 **Residual, CLOSED in #964 (class 90):** the sibling search this class installs is only as
 honest as the bucket it searches — and two of the three discovery sites grouped device-less
 entities into ONE bucket per platform, so the best-ranked sibling could belong to the other
 charger.
-Refs #962 #886 #947 #814 #816 #964.
+Refs #962 #886 #947 #814 #816 #964 #1576.
 
 ### 90. An optional identity used as a grouping key — "no id" becomes one unit — GUARDED
 **Symptom:** a user with two chargers of one brand is offered ONE charger whose entities come from

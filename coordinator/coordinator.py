@@ -10447,8 +10447,15 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
         if self._storage is None:
             _LOGGER.debug("EV history seeding skipped: no storage yet")
             return
+        # (#1576) the first charger's own sensor before the old top-level
+        # key: the setup wizard wrote that once, so a card detection fixed
+        # later (a charger saved with the home battery's power) kept teaching
+        # the detector from the wrong history
+        cards = self.config.get("ev_chargers") or []
+        first = cards[0] if cards and isinstance(cards[0], dict) else {}
         ev_power_entity = (
-            self._sensor_reader.config.ev_power_sensor
+            first.get("ev_charging_power_sensor")
+            or self._sensor_reader.config.ev_power_sensor
             or (self._energy_dashboard_config.ev_power
                 if self._energy_dashboard_config else None)
         )

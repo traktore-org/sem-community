@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 # [Unreleased]
 
+- 🐛 **A go-e reads its own power, not the home battery's** (#1576). SEM took a value the box only echoes. Thanks to luebbe.
 - 🐛 **The Plan card says why a kept battery still gives power** (#1566). It helps when the house is near the peak limit. Thanks to ViperRNMC.
 - 🐛 **The forecast day count moves again after a day with a solar gap** (#1569). The next day was skipped too. Thanks to bjasiewicz.
 - 📝 **Cycle cost: the docs said to set double** (#1574). The value is the wear each way. Its row now has a help text.
