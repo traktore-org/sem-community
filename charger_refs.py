@@ -275,7 +275,11 @@ def apply_legacy_edit(refs: List[dict[str, Any]], legacy: List[dict[str, Any]],
             continue
         dev = ref.get("device_id")
         live = live_by_device.get(dev) if dev else None
-        was = resolve(ref, live)
+        # (#1576) what the writers copied: the answer the ref gave at the
+        # last start, not today's. Compared with today's, a slider moved
+        # before an update took detection's OLD pick for the user's, and
+        # kept it for good — a go-e saved with the home battery's power.
+        was = resolve(ref)
         upd = {**ref, "overrides": dict(ref.get("overrides") or {}),
                "cleared": list(ref.get("cleared") or []),
                "settings": {k: v for k, v in card.items()

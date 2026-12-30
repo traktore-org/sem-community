@@ -5241,39 +5241,49 @@ def _discover_heidelberg(entities: list[RegistryEntry]) -> Dict[str, str]:
     return _discover_from_hints(entities, _BRAND_HINTS["heidelberg_energy_control"])
 
 
-def _goe_key(entry: Any) -> Tuple[str, ...]:
-    """(#1576) The go-e API key an entity reads, with its index: ``("nrg",
-    "11")`` for the box's total power.
+def _goe_keys(entry: Any) -> List[Tuple[str, ...]]:
+    """(#1576) The go-e API key an entity reads, with its index, as each
+    source spells it: ``("nrg", "11")`` is the box's total power.
 
     Both go-e integrations build it into the translation key (``nrg_11``)
     and the unique id (syssi: ``<serial>-sensor-nrg-11``, marq24:
-    ``goecharger_api2.goe_<serial>_nrg_11``). Never from the entity id:
-    syssi gives every ``nrg`` value one id, so Home Assistant numbers them
-    and ``…_nrg_11`` there is the neutral wire, "Power N"."""
+    ``goecharger_api2.goe_<serial>_nrg_11``). Both are read, so a build
+    that names one source another way is still seen by the other. Never
+    the entity id: syssi gives every ``nrg`` value one id, so Home
+    Assistant numbers them and ``…_nrg_11`` there is the neutral wire,
+    "Power N"."""
+    out: List[Tuple[str, ...]] = []
     key = getattr(entry, "translation_key", None)
     if isinstance(key, str) and key:
-        return tuple(key.lower().split("_"))
+        out.append(tuple(key.lower().split("_")))
     uid = getattr(entry, "unique_id", None)
     if isinstance(uid, str) and uid:
-        return tuple(re.split(r"[-_.]", uid.lower()))
-    return ()
+        out.append(tuple(re.split(r"[-_.]", uid.lower())))
+    return out
 
 
 def _goe_total_power(entities: list[Any]) -> Optional[str]:
-    """(#1576) The box's own total power: go-e's ``nrg`` value 11.
+    """(#1576) The box's own total power: go-e's ``nrg`` value 11 — or,
+    when its owner turned that sensor off, ``tpa``, the 30 s mean of it.
 
     A go-e publishes a dozen ``device_class: power`` sensors: three phases
     and the neutral, a 30 s mean, a peak, a switch level, and the grid,
     solar and battery powers an automation sends it. The rule kept the
     last one, so on syssi's integration SEM read the home battery's
-    ``pakku`` as the car's charge."""
+    ``pakku`` as the car's charge. Without the total, the rule's pick
+    was a phase or the switch level, by registry order."""
+    found: Dict[str, str] = {}
     for e in entities:
         eid = str(getattr(e, "entity_id", "") or "")
-        if (eid.startswith("sensor.")
-                and getattr(e, "original_device_class", None) == "power"
-                and _goe_key(e)[-2:] == ("nrg", "11")):
-            return eid
-    return None
+        if (not eid.startswith("sensor.")
+                or getattr(e, "original_device_class", None) != "power"):
+            continue
+        for key in _goe_keys(e):
+            if key[-2:] == ("nrg", "11"):
+                found.setdefault("total", eid)
+            elif key[-1:] == ("tpa",) or key[-2:] == ("tpa", "0"):
+                found.setdefault("mean", eid)   # syssi's id ends ``-tpa-0``
+    return found.get("total") or found.get("mean")
 
 
 def _discover_goecharger_mqtt(entities: list[RegistryEntry]) -> Dict[str, str]:

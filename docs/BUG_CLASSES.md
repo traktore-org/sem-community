@@ -4919,10 +4919,15 @@ SEM filed "sensor unavailable". The guard missed it: `pakku` is one word, not `a
 integration shares the rule and read `tpa`; cathiele's read `power_average`. Closure: the go-e
 rules ask for the total by key — `_goe_total_power` reads `nrg` 11 from the translation key or the
 unique id, never the entity id (syssi numbers its `nrg` ids, so `…_nrg_11` is "Power N"); cathiele's
-by its `_p_all` unique id. The guard's circuit words gain `pgrid`, `ppv`, `pakku`, `pvopt`. Swap
-only, as before. A saved box heals: the refs take detection's new answer at the next start unless
-the user picked the sensor by hand. Guard: `tests/test_1576_goe_total_power.py` — each integration's
-registry built from its source, in its order, both orders, with the old rule spelled out.
+by its `_p_all` unique id. With the total turned off, `tpa` (its 30 s mean), never a phase or the
+switch level. The guard's circuit words gain `pgrid`, `ppv`, `pakku`, `pvopt`. Swap only, as before.
+A saved box heals at the next start unless the user picked the sensor by hand — which needed two
+more fixes the review found: `apply_legacy_edit` compared a writer's copy with TODAY's answer, so a
+slider moved before the update made the old pick the user's (it now compares with the ref's last
+answer); and `sem_ev_power`'s push between cycles and the EV history seed read the wizard's
+top-level key before the card (`ev_power_upstreams`). Guard: `tests/test_1576_goe_total_power.py` —
+each integration's registry built from its source, in its order, both orders, with the old rule
+spelled out; two starts through `reconcile` with a writer's edit between them.
 **Residual, CLOSED in #964 (class 90):** the sibling search this class installs is only as
 honest as the bucket it searches — and two of the three discovery sites grouped device-less
 entities into ONE bucket per platform, so the best-ranked sibling could belong to the other

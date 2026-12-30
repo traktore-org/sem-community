@@ -21,16 +21,21 @@ from each integration's source, in their creation order.
 """
 from __future__ import annotations
 
+import asyncio
 from types import SimpleNamespace
-from unittest.mock import MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
 from custom_components.solar_energy_management import charger_refs as refs
+from custom_components.solar_energy_management.coordinator.coordinator import (
+    SEMCoordinator,
+)
 from custom_components.solar_energy_management.hardware_detection import (
     _OTHER_CIRCUIT_SEGMENTS,
     _reject_capability_sensor,
     build_detection_report,
     discover_all_ev_chargers_from_registry,
 )
+from custom_components.solar_energy_management.sensor import ev_power_upstreams
 
 
 def _entry(entity_id, platform, unique_id, translation_key, device_class,
@@ -158,7 +163,8 @@ _CATHIELE = [
 def _cathiele(pv_data=True):
     rows = [r for r in _CATHIELE if pv_data or "pv_data" not in r[0]]
     out = [_entry(eid, "goecharger", eid.split(".", 1)[1].replace(
-        "goecharger_", "", 1), None, "power", unit) for eid, unit in rows]
+        "goecharger_", "", 1), eid.split("garage_", 1)[1], "power", unit)
+        for eid, unit in rows]
     out.append(_entry("number.goecharger_garage_max_current", "goecharger",
                       "garage_max_current", None, "current", "A"))
     return out
@@ -202,14 +208,42 @@ class TestTheReportersBox:
             SYSSI_TOTAL
 
 
-class TestNoTotalStillNeverTheBattery:
-    """A box without ``nrg`` 11 (disabled by its owner) keeps the old rule,
-    and the guard still swaps go-e's ids powers for a reading of the box."""
+class TestNoTotal:
+    """A box without ``nrg`` 11 (its owner turned "Current power" off: it is
+    a diagnostic entity on syssi) reads ``tpa``, the 30 s mean of the total,
+    in either order — not a phase or the switch level by registry order."""
 
-    def test_pakku_is_swapped(self):
+    def test_syssi_reads_the_mean(self):
         rows = [r for r in _SYSSI if r[1] != "222819-sensor-nrg-11"]
-        power = _power(_syssi(rows))
-        assert power not in {_S + "pakku", _S + "pgrid", _S + "ppv"}
+        assert _power(_syssi(rows)) == _S + "tpa"
+        assert _power(list(reversed(_syssi(rows)))) == _S + "tpa"
+
+    def test_syssi_before_translation_keys_reads_the_mean(self):
+        """syssi's unique id ends ``-tpa-0``."""
+        rows = [_entry(e.entity_id, e.platform, e.unique_id, None,
+                       e.original_device_class, e.unit_of_measurement)
+                for e in _syssi() if e.unique_id != "222819-sensor-nrg-11"]
+        assert _power(rows) == _S + "tpa"
+
+    def test_marq24_reads_the_mean(self):
+        rows = [e for e in _marq() if e.translation_key != "nrg_11"]
+        assert _power(rows) == "sensor.goe_333972_tpa"
+        assert _power(list(reversed(rows))) == "sensor.goe_333972_tpa"
+
+    def test_either_source_names_the_total(self):
+        """A build whose translation key has no index still says it in
+        its unique id."""
+        rows = [_entry(e.entity_id, e.platform, e.unique_id,
+                       "nrg" if e.unique_id.startswith("222819-sensor-nrg-")
+                       else e.translation_key,
+                       e.original_device_class, e.unit_of_measurement)
+                for e in _syssi()]
+        assert _power(rows) == SYSSI_TOTAL
+
+
+class TestTheGuardKnowsTheIdsKeys:
+    """go-e's ids powers are another circuit for every path the guard
+    covers, not only the go-e rule."""
 
     def test_each_ids_key_is_another_circuit(self):
         assert {"pakku", "pgrid", "ppv", "pvopt"} <= _OTHER_CIRCUIT_SEGMENTS
@@ -257,10 +291,45 @@ class TestCathiele:
         assert _power(list(reversed(_cathiele(pv_data=False)))) == _C + "p_all"
 
 
+def _device_of(eid):
+    return "dev-goe" if "go_echarger_222819" in str(eid) else None
+
+
 class TestASavedBoxHeals:
     """The reporter's charger was saved with ``pakku``. The refs keep what
     detection found apart from what the user set, and take detection's new
     answer at the next start."""
+
+    def _two_starts(self, edit):
+        """Start 1 before the fix, a writer's edit, start 2 after it."""
+        old = {k: v for k, v in self._card(SYSSI_PAKKU).items() if k != "id"}
+        new = {**old, "ev_charging_power_sensor": SYSSI_TOTAL}
+        ref1, out1 = refs.reconcile(
+            data_list=None, legacy=[self._card(SYSSI_PAKKU)], refs=None,
+            sig=None, device_of=_device_of, live_by_device={"dev-goe": old})
+        assert out1[0]["ev_charging_power_sensor"] == SYSSI_PAKKU
+        legacy = [edit(dict(out1[0]))]
+        _ref2, out2 = refs.reconcile(
+            data_list=None, legacy=legacy, refs=ref1,
+            sig=refs.signature(out1), device_of=_device_of,
+            live_by_device={"dev-goe": new})
+        return out2[0]
+
+    def test_no_edit(self):
+        assert self._two_starts(lambda c: c)["ev_charging_power_sensor"] == \
+            SYSSI_TOTAL
+
+    def test_a_slider_moved_before_the_update(self):
+        """A per-charger setting rewrites the stored list with the old
+        power sensor in it. That copy is not the user's pick."""
+        card = self._two_starts(lambda c: {**c, "ev_target_soc": 80})
+        assert card["ev_charging_power_sensor"] == SYSSI_TOTAL
+        assert card["ev_target_soc"] == 80
+
+    def test_a_sensor_picked_by_hand_before_the_update_stays(self):
+        card = self._two_starts(
+            lambda c: {**c, "ev_charging_power_sensor": _S + "tpa"})
+        assert card["ev_charging_power_sensor"] == _S + "tpa"
 
     def _card(self, power):
         return {"id": "goe", "ev_charging_power_sensor": power,
@@ -281,3 +350,41 @@ class TestASavedBoxHeals:
         now = {**live, "ev_charging_power_sensor": SYSSI_TOTAL}
         ref = refs.refresh_found([ref], {"dev-goe": now})[0]
         assert refs.resolve(ref, now)["ev_charging_power_sensor"] == SYSSI_PAKKU
+
+
+class TestEveryReaderFollowsTheCard:
+    """The setup wizard writes the power sensor at the top level beside the
+    card, and never again. Once the card is fixed, the readers that took
+    the top-level key first must not keep the old sensor."""
+
+    _CONFIG = {"ev_charging_power_sensor": SYSSI_PAKKU,
+               "ev_chargers": [{"id": "goe",
+                                "ev_charging_power_sensor": SYSSI_TOTAL}]}
+
+    def test_the_push_between_cycles(self):
+        assert ev_power_upstreams(self._CONFIG) == [SYSSI_TOTAL]
+
+    def test_the_push_on_an_old_flat_install(self):
+        assert ev_power_upstreams(
+            {"ev_charging_power_sensor": SYSSI_PAKKU}) == [SYSSI_PAKKU]
+        assert ev_power_upstreams({"ev_power_sensor": "sensor.a"}) == \
+            ["sensor.a"]
+        assert ev_power_upstreams({}) == []
+
+    def test_the_push_with_two_chargers(self):
+        cfg = {"ev_chargers": [{"ev_charging_power_sensor": "sensor.a"},
+                               {"id": "b"},
+                               {"ev_charging_power_sensor": "sensor.b"}]}
+        assert ev_power_upstreams(cfg) == ["sensor.a", "sensor.b"]
+
+    def test_the_history_seed(self):
+        detector = MagicMock(_soc_anchored=False, _last_full_timestamp=None)
+        detector.async_seed_from_history = AsyncMock(return_value=None)
+        fake = SimpleNamespace(
+            _storage=MagicMock(), config=self._CONFIG, hass=MagicMock(),
+            _sensor_reader=SimpleNamespace(
+                config=SimpleNamespace(ev_power_sensor=SYSSI_PAKKU)),
+            _energy_dashboard_config=None, _ev_taper_detector=detector)
+        asyncio.run(SEMCoordinator._seed_ev_intelligence_from_history(fake))
+        assert detector.async_seed_from_history.await_args.args[1] == \
+            SYSSI_TOTAL

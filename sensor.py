@@ -2607,6 +2607,27 @@ async def _label_unitless_statistics(hass: HomeAssistant, entity_id: str, unit: 
     return True
 
 
+def ev_power_upstreams(config: Dict[str, Any]) -> list[str]:
+    """(#1576) The sensors ``sem_ev_power`` follows between cycles: each
+    charger's own power sensor when any charger has one — the order the
+    reader reads in (``SensorReader._read_ev_fleet_power``) — else the old
+    top-level key.
+
+    The top-level key came first for one charger. The setup wizard writes
+    it beside the card and never again, so once detection fixed the card
+    (a go-e saved with the home battery's power, #1576) the push between
+    cycles still showed the old sensor."""
+    chargers = [c for c in (config.get("ev_chargers") or [])
+                if isinstance(c, dict)]
+    own = [str(c["ev_charging_power_sensor"]) for c in chargers
+           if c.get("ev_charging_power_sensor")]
+    if own:
+        return list(dict.fromkeys(own))
+    single = (config.get("ev_power_sensor")
+              or config.get("ev_charging_power_sensor"))
+    return [str(single)] if single else []
+
+
 class SEMSolarSensor(SEMEntity, RestoreSensor):
     """SEM Solar Energy Management sensor with state persistence."""
 
@@ -2904,37 +2925,14 @@ class SEMSolarSensor(SEMEntity, RestoreSensor):
     def _subscribe_ev_power_upstreams(self) -> None:
         """Subscribe to every upstream entity that feeds sem_ev_power.
 
-        Resolution mirrors ``SensorReader._read_ev_power``:
-          * multi-charger (``ev_chargers`` config has 2+ entries):
-            sum of each charger's ``ev_charging_power_sensor``
-          * single-charger / legacy: ``ev_power_sensor`` /
-            ``ev_charging_power_sensor`` from the top-level config
+        Resolution is ``ev_power_upstreams`` — the order
+        ``SensorReader._read_ev_fleet_power`` reads in.
 
         When any tracked upstream changes, re-sum from
         ``hass.states.get()`` (stateless, matches SensorReader exactly)
         and push the new value to ``sem_ev_power`` immediately.
         """
-        config = self.coordinator.config or {}
-        ev_chargers = config.get("ev_chargers") or []
-
-        entity_ids: list[str] = []
-        if len(ev_chargers) > 1:
-            for ch in ev_chargers:
-                cps = ch.get("ev_charging_power_sensor")
-                if cps:
-                    entity_ids.append(cps)
-        else:
-            # Single-charger / legacy: prefer the top-level sensor;
-            # fall back to the per-charger entry if that's where the
-            # config flow stored it.
-            single = (
-                config.get("ev_power_sensor")
-                or config.get("ev_charging_power_sensor")
-            )
-            if not single and ev_chargers:
-                single = ev_chargers[0].get("ev_charging_power_sensor")
-            if single:
-                entity_ids.append(single)
+        entity_ids = ev_power_upstreams(self.coordinator.config or {})
 
         if not entity_ids:
             # No upstream wired (config wizard skipped EV power, or
