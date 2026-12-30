@@ -192,7 +192,7 @@ for each battery.
 | `battery_force_charge_negative_price` | Force Charge on Negative Price | On: SEM charges the battery when the price is below zero. |
 | `battery_max_charge_power_w` | Max Charge Power | The most power the battery charges with, in watts. |
 | `battery_max_target_soc` | Maximum Target SOC | The highest level SEM charges to from the grid. |
-| `battery_min_deficit_kwh` | Minimum Deficit Threshold | SEM charges from the grid only when at least this many kWh will be short. |
+| `battery_min_deficit_kwh` | Minimum Deficit Threshold | SEM starts a grid charge only when it puts at least this many kWh into the battery. A charge that runs goes on to its target. |
 | `battery_pessimism_weight` | Forecast Pessimism | How much SEM leans on the low end of the solar forecast. |
 | `battery_precharge_trigger_hour` | Daily Evaluation Hour | The hour of the day SEM decides on the next charge. |
 | `battery_roundtrip_efficiency` | Round-trip Efficiency | The share of stored energy you get back. |

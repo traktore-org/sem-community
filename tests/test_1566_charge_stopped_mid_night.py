@@ -133,13 +133,15 @@ async def _rates_at(provider, now, night_end=None, night_start=None):
     return scheduler.evaluate.call_args.kwargs
 
 
-def _verdict(sched, now, kwargs, soc):
+def _verdict(sched, now, kwargs, soc, running=False):
+    """``running``: (#1575) SEM's charge runs, so it is not stopped under
+    Min deficit; a new charge that small does not start."""
     with _now(now):
         return sched.evaluate(
             current_soc=soc, forecast_tomorrow_kwh=1.8,
             expected_consumption_kwh=12.0,
             off_peak_rate=kwargs["off_peak_rate"],
-            peak_rate=kwargs["peak_rate"])
+            peak_rate=kwargs["peak_rate"], charge_running=running)
 
 
 @pytest.mark.unit
@@ -155,16 +157,17 @@ class TestTheReportersNight:
             / 13)
 
     @pytest.mark.asyncio
-    @pytest.mark.parametrize("now, soc", [
-        (_at(28, 21), 35.0),       # the evening's first plan
-        (_at(29, 3, 36), 50.0),    # the charge runs
-        (_at(29, 4, 6), 57.0),     # where it stopped
-        (_at(29, 5, 30), 80.0),    # 05:00 at 0.174 still pays
+    @pytest.mark.parametrize("now, soc, running", [
+        (_at(28, 21), 35.0, False),      # the evening's first plan
+        (_at(29, 3, 36), 50.0, True),    # the charge runs
+        (_at(29, 4, 6), 57.0, True),     # where it stopped
+        (_at(29, 5, 30), 80.0, True),    # 05:00 at 0.174 still pays
     ])
-    async def test_the_charge_pays_until_its_cheap_hours_end(self, now, soc):
+    async def test_the_charge_pays_until_its_cheap_hours_end(self, now, soc,
+                                                             running):
         kwargs = await _rates_at(_reporters_tariff(), now)
         sched = _reporters_scheduler()
-        dec = _verdict(sched, now, kwargs, soc)
+        dec = _verdict(sched, now, kwargs, soc, running)
         assert dec.state is SchedulerState.SCHEDULED, dec.reason
         assert dec.target_soc > soc
 

@@ -417,6 +417,7 @@ class BatteryChargeScheduler:
         bridge_slots: Optional[List[Tuple[Optional[float], float]]] = None,
         day_deadline: Optional[datetime] = None,
         bridge_rate: Optional[float] = None,
+        charge_running: bool = False,
     ) -> SchedulerDecision:
         """Run the daily charge evaluation.
 
@@ -442,6 +443,10 @@ class BatteryChargeScheduler:
                 at; None = ``off_peak_rate``. The night passes the mean of
                 its cheapest 4 h here, while ``off_peak_rate`` is its single
                 cheapest step: one cheap hour does not hold the whole bridge.
+            charge_running: (#1575) a grid charge SEM started runs now. A
+                charge that would start puts in at least ``min_deficit_kwh``
+                from the live level, or it does not start; a running one is
+                not stopped by that threshold and goes on to its target.
 
         Returns:
             SchedulerDecision with the charge plan
@@ -571,8 +576,11 @@ class BatteryChargeScheduler:
             )
             return self._decision
 
-        # Below minimum threshold
-        if deficit_kwh < self._config.min_deficit_kwh:
+        # Below minimum threshold. (#1575) Not for a charge that runs: the
+        # day plan counts its need from the live level, so the need shrinks
+        # as the charge goes on, and this stopped every day charge short of
+        # its target by up to the threshold. The target below ends it.
+        if deficit_kwh < self._config.min_deficit_kwh and not charge_running:
             self._decision = SchedulerDecision(
                 state=SchedulerState.NOT_NEEDED,
                 deficit_kwh=deficit_kwh,
@@ -654,6 +662,26 @@ class BatteryChargeScheduler:
         # 2 h of slots); the rounded-up integer is for display + the
         # adapter's safety duration.
         actual_charge_kwh = (target_soc - current_soc) / 100 * self._config.battery_usable_capacity_kwh
+
+        # (#1575) The threshold is for the charge SEM would start NOW. The
+        # night's need above is counted from the window's first level, so
+        # after the charge filled the pack it still read 13.6 kWh, and each
+        # re-plan started a 0.3 kWh top-up once the house took 1 %. A charge
+        # that runs goes on to its target.
+        if (actual_charge_kwh < self._config.min_deficit_kwh
+                and not charge_running):
+            self._decision = SchedulerDecision(
+                state=SchedulerState.NOT_NEEDED,
+                target_soc=target_soc,
+                deficit_kwh=deficit_kwh,
+                # CAUSE: the branch tests `actual_charge_kwh` (the target
+                # less the live level) under the threshold, no charge running.
+                reason=(f"Charge {actual_charge_kwh:.1f} kWh "
+                        f"({current_soc:.0f}% → {target_soc:.0f}%) below "
+                        f"threshold {self._config.min_deficit_kwh:.1f} kWh"),
+                evaluated_at=now,
+            )
+            return self._decision
         charge_power_kw = self._config.battery_max_charge_power_w / 1000
         hours_needed_f = actual_charge_kwh / charge_power_kw
         hours_needed = max(1, int(-(-hours_needed_f // 1)))  # ceil

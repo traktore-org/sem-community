@@ -1117,6 +1117,33 @@ def _battery_room_kwh(coordinator: Any, dec: Any, scheduler: BatteryChargeSchedu
     return max(0.0, target - soc) / 100.0 * cap if cap > 0 else None
 
 
+def _battery_grid_charge_running(coordinator: Any) -> bool:
+    """(#1575) Does a grid charge SEM started run now on any battery?
+
+    Started and not seen to stop (``forced_ops``), and not the keep-full
+    hold (#1439: it keeps the level, it buys nothing). The scheduler lets a
+    running charge go on to its target and starts no new one smaller than
+    Min deficit. SEM sends nothing while it only watches, so then none
+    runs. Reads only; an unknown flag, or no battery list, is no charge.
+
+    Left open (LOW): the first cycle after a restart evaluates before the
+    battery loop adopts a charge SEM left running (#1181), so a charge with
+    less than Min deficit left then reads as none and stops that short."""
+    if bool(getattr(coordinator, "_observer_mode", False)):
+        return False
+    live = getattr(coordinator, "_live_battery_adapters", None)
+    if not callable(live):
+        return False
+    from .decide_battery import forced_ops
+    try:
+        adapters = list(live())
+    except Exception:  # noqa: BLE001 — a stand-in coordinator in tests
+        return False
+    return any(forced_ops(ad)[0] is True
+               and _forced_charge_is_hold(ad) is not True
+               for _bid, ad in adapters)
+
+
 def energy_size_awaited(coordinator: Any) -> bool:
     """(#1518) Is the battery's size from the Energy settings still awaited?
 
@@ -10848,6 +10875,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
             floor_soc=_floor_soc,
             bridge_slots=_bridge,
             bridge_rate=bridge_rate,
+            charge_running=_battery_grid_charge_running(self),   # (#1575)
         )
 
         # (#638 G3) SHADOW: the joint energy plan, computed + logged next
@@ -10961,6 +10989,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
             floor_soc=_battery_floor_for(self)[0],
             bridge_slots=rows,
             day_deadline=end,
+            charge_running=_battery_grid_charge_running(self),   # (#1575)
         )
         self._shadow_energy_plan(scheduler, energy, power)
 

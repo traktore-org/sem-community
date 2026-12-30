@@ -689,7 +689,7 @@ def _stub_provider(fingerprint=1, cheapest=None, slot_hours=None):
 class TestTargetSocAnchor:
     """#485 F1: re-evaluations must not ratchet the target with charge progress."""
 
-    def _evaluate(self, scheduler, now, soc, provider=None):
+    def _evaluate(self, scheduler, now, soc, provider=None, running=False):
         with patch(SCHED_DT_PATH) as mock_dt:
             mock_dt.now.return_value = now
             return scheduler.evaluate(
@@ -699,6 +699,7 @@ class TestTargetSocAnchor:
                 off_peak_rate=0.10,
                 peak_rate=0.30,
                 tariff_provider=provider,
+                charge_running=running,
             )
 
     def test_replan_keeps_anchor_target(self, scheduler_config):
@@ -708,8 +709,10 @@ class TestTargetSocAnchor:
         target_first = first.target_soc
 
         # 30 min later the battery has charged 50% → 60%; the target
-        # must NOT grow by the charge progress.
-        second = self._evaluate(scheduler, _local(21, 35), soc=60.0)
+        # must NOT grow by the charge progress. (#1575) The charge runs:
+        # the 1.6 kWh left is under Min deficit, and it still goes on.
+        second = self._evaluate(scheduler, _local(21, 35), soc=60.0,
+                                running=True)
         assert second.state == SchedulerState.SCHEDULED
         assert second.target_soc == pytest.approx(target_first, abs=0.01)
 
