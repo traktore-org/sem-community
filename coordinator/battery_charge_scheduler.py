@@ -30,6 +30,7 @@ from collections.abc import Sequence
 from homeassistant.core import HomeAssistant
 from homeassistant.util import dt as dt_util
 
+from ..consts.core import BATTERY_SOC_STEP_CONFIRM_READS
 from .home_battery_size import saved_home_size
 from ..tariff.value_layer import export_not_worth
 
@@ -364,6 +365,13 @@ class BatteryChargeScheduler:
         # target ratchets toward max_target_soc.
         self._window_anchor_soc: Optional[float] = None
         self._window_anchor_at: Optional[datetime] = None
+        # (#1575, class 159) The window's grid charge is a job: open from
+        # the first SCHEDULED verdict of the window until the pack is seen
+        # at its target (``note_level``). While it is open it goes on to
+        # its target, between blocks too; after it, no new charge smaller
+        # than ``min_deficit_kwh`` starts. The key is the window it is for.
+        self._job_window: Optional[datetime] = None
+        self._job_done_reads: int = 0
 
     @property
     def enabled(self) -> bool:
@@ -417,7 +425,6 @@ class BatteryChargeScheduler:
         bridge_slots: Optional[List[Tuple[Optional[float], float]]] = None,
         day_deadline: Optional[datetime] = None,
         bridge_rate: Optional[float] = None,
-        charge_running: bool = False,
     ) -> SchedulerDecision:
         """Run the daily charge evaluation.
 
@@ -443,10 +450,6 @@ class BatteryChargeScheduler:
                 at; None = ``off_peak_rate``. The night passes the mean of
                 its cheapest 4 h here, while ``off_peak_rate`` is its single
                 cheapest step: one cheap hour does not hold the whole bridge.
-            charge_running: (#1575) a grid charge SEM started runs now. A
-                charge that would start puts in at least ``min_deficit_kwh``
-                from the live level, or it does not start; a running one is
-                not stopped by that threshold and goes on to its target.
 
         Returns:
             SchedulerDecision with the charge plan
@@ -471,6 +474,8 @@ class BatteryChargeScheduler:
                 self._window_anchor_soc = current_soc
                 self._window_anchor_at = window_start
             anchor_soc = self._window_anchor_soc
+        job_key = self._job_key(now, day_deadline is not None)
+        job_open = self._job_window == job_key
 
         # Capture the price-series fingerprint so should_replan() can
         # detect day-ahead price updates that arrive after this plan.
@@ -516,6 +521,7 @@ class BatteryChargeScheduler:
                 evaluated_at=now,
             )
             self._planned_soc = current_soc
+            self._open_job(job_key)
             return self._decision
 
         # Forecast fallback: 3-tier strategy
@@ -568,6 +574,7 @@ class BatteryChargeScheduler:
 
         # No deficit — solar covers consumption
         if deficit_kwh <= 0:
+            self._job_window = None      # (#1575) nothing left to do
             self._decision = SchedulerDecision(
                 state=SchedulerState.NOT_NEEDED,
                 deficit_kwh=0.0,
@@ -576,11 +583,12 @@ class BatteryChargeScheduler:
             )
             return self._decision
 
-        # Below minimum threshold. (#1575) Not for a charge that runs: the
-        # day plan counts its need from the live level, so the need shrinks
-        # as the charge goes on, and this stopped every day charge short of
-        # its target by up to the threshold. The target below ends it.
-        if deficit_kwh < self._config.min_deficit_kwh and not charge_running:
+        # Below minimum threshold. (#1575) Not while the window's charge is
+        # open: the day plan counts its need from the live level, so the
+        # need shrinks as the charge goes on, and this stopped every day
+        # charge short of its target by up to the threshold. The target
+        # below ends it.
+        if deficit_kwh < self._config.min_deficit_kwh and not job_open:
             self._decision = SchedulerDecision(
                 state=SchedulerState.NOT_NEEDED,
                 deficit_kwh=deficit_kwh,
@@ -643,6 +651,7 @@ class BatteryChargeScheduler:
 
         # Already at or above target
         if current_soc >= target_soc - 1.0:  # 1% tolerance
+            self._job_window = None      # (#1575) the job is done
             self._decision = SchedulerDecision(
                 state=SchedulerState.NOT_NEEDED,
                 target_soc=target_soc,
@@ -666,16 +675,16 @@ class BatteryChargeScheduler:
         # (#1575) The threshold is for the charge SEM would start NOW. The
         # night's need above is counted from the window's first level, so
         # after the charge filled the pack it still read 13.6 kWh, and each
-        # re-plan started a 0.3 kWh top-up once the house took 1 %. A charge
-        # that runs goes on to its target.
+        # re-plan started a 0.3 kWh top-up once the house took 1 %. The
+        # window's open charge goes on to its target.
         if (actual_charge_kwh < self._config.min_deficit_kwh
-                and not charge_running):
+                and not job_open):
             self._decision = SchedulerDecision(
                 state=SchedulerState.NOT_NEEDED,
                 target_soc=target_soc,
                 deficit_kwh=deficit_kwh,
                 # CAUSE: the branch tests `actual_charge_kwh` (the target
-                # less the live level) under the threshold, no charge running.
+                # less the live level) under the threshold, no job open.
                 reason=(f"Charge {actual_charge_kwh:.1f} kWh "
                         f"({current_soc:.0f}% → {target_soc:.0f}%) below "
                         f"threshold {self._config.min_deficit_kwh:.1f} kWh"),
@@ -686,6 +695,7 @@ class BatteryChargeScheduler:
         hours_needed_f = actual_charge_kwh / charge_power_kw
         hours_needed = max(1, int(-(-hours_needed_f // 1)))  # ceil
         self._planned_soc = current_soc
+        self._open_job(job_key)
 
         # (#638 one-gate C4) The window pick is GONE — this used to call
         # find_cheapest_hours + _plan_night_schedule here, the second
@@ -965,6 +975,53 @@ class BatteryChargeScheduler:
         self._price_fingerprint = None
         self._window_anchor_soc = None
         self._window_anchor_at = None
+        self._job_window = None
+        self._job_done_reads = 0
+
+    def _job_key(self, now: datetime, day: bool) -> datetime:
+        """(#1575) The window a charge planned at ``now`` belongs to."""
+        return self._day_window_start(now) if day else self._window_start(now)
+
+    def _open_job(self, key: datetime) -> None:
+        """(#1575) A SCHEDULED verdict: the window's charge is open."""
+        if self._job_window != key:
+            self._job_done_reads = 0
+        self._job_window = key
+
+    def note_level(self, current_soc: Any, now: Optional[datetime] = None) -> None:
+        """(#1575, class 159) Every cycle, not only at a re-plan: the
+        window's charge is done once the pack reads its target (the 1 %
+        tolerance of ``evaluate``) ``BATTERY_SOC_STEP_CONFIRM_READS`` reads
+        in a row. A re-plan sees the level every 30 minutes only, and the
+        house can take 1 % in less: 95 % reached at 00:45 read 93.8 % at
+        01:00. A level that is no number counts nothing."""
+        if self._job_window is None:
+            return
+        dec = self._decision
+        if dec.state is not SchedulerState.SCHEDULED:
+            return
+        if now is None:
+            now = dt_util.now()
+        if self._job_window != self._job_key(
+                now, isinstance(dec.day_deadline, datetime)):
+            return
+        try:
+            soc = float(current_soc)
+        except (TypeError, ValueError):
+            return
+        if soc != soc or dec.target_soc <= 0:
+            return
+        if soc < dec.target_soc - 1.0:
+            self._job_done_reads = 0
+            return
+        self._job_done_reads += 1
+        if self._job_done_reads >= BATTERY_SOC_STEP_CONFIRM_READS:
+            self._job_window = None
+            self._job_done_reads = 0
+            _LOGGER.info(
+                "Battery scheduler: the charge reached %.0f%% — no new charge "
+                "under %.1f kWh this window (#1575)",
+                dec.target_soc, self._config.min_deficit_kwh)
 
     def _window_start(self, now: datetime) -> datetime:
         """Start of the current (or most recent) planning window."""
@@ -999,6 +1056,7 @@ class BatteryChargeScheduler:
         state, so a running day charge stops on the next cycle and the
         adapters put the user's settings back."""
         self._last_evaluation_date = now
+        self._job_window = None          # (#1575) the day charge is over
         if switched_off:
             # CAUSE: the caller read the day switch (or the scheduler) off
             # while a day verdict stood — that is all this states.
@@ -1344,3 +1402,9 @@ def restore_battery_verdict(scheduler: Any, payload: Any) -> None:
         )
     except (TypeError, ValueError):
         return
+    # (#1575) The charge it was for is still open: after a restart it goes
+    # on to its target, as before, and is not stopped under Min deficit.
+    _key = getattr(scheduler, "_job_key", None)
+    if callable(_key) and isinstance(scheduler, BatteryChargeScheduler):
+        scheduler._open_job(_key(evaluated_at or dt_util.now(),
+                                 day_deadline is not None))

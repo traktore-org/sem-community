@@ -7,10 +7,14 @@ mode twice for a few minutes each time.
 
 Cause: each re-plan compared Min deficit with the night's whole need
 (13.6 kWh, counted from the window's first level), never with the charge it
-would start (the target less the live level). Now a charge that would start
-puts in at least Min deficit, or it does not start; a charge SEM runs goes
-on to its target (``charge_running``, read from what SEM's own command
-did, not from the plan).
+would start (the target less the live level). The night's charge was kept
+as a standing state: once done, the next drift started it again (class 159).
+
+Now the window's charge is a job. It is open from its first SCHEDULED
+verdict until the pack is seen at its target (``note_level``, every cycle,
+three reads in a row); while open it goes on to its target, between blocks
+too. A charge that would start outside an open job puts in at least Min
+deficit, or it does not start.
 
 Sibling (same function): the day window counts its need from the live
 level, so the need shrank as the charge ran and the old threshold stopped
@@ -22,7 +26,6 @@ import ast
 import inspect
 import textwrap
 from datetime import timedelta
-from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -32,10 +35,11 @@ from custom_components.solar_energy_management.coordinator.battery_charge_schedu
     BatteryChargeScheduler,
     SchedulerConfig,
     SchedulerState,
+    restore_battery_verdict,
+    serialize_battery_verdict,
 )
 from custom_components.solar_energy_management.coordinator.coordinator import (
     SEMCoordinator,
-    _battery_grid_charge_running,
 )
 
 from .test_battery_scheduler_rolling_horizon import (
@@ -65,36 +69,39 @@ def _scheduler(min_deficit=2.0, max_target=95.0):
         trigger_hour=21, planning_window_hours=9, replan_interval_min=30))
 
 
-def _night(s, now, soc, running=False, need=NEED):
+def _night(s, now, soc, need=NEED):
     with patch(SCHED_DT) as mock_dt:
         mock_dt.now.return_value = now
         return s.evaluate(
             current_soc=soc, forecast_tomorrow_kwh=0.0,
             expected_consumption_kwh=need, off_peak_rate=0.10,
-            peak_rate=0.40, forecast_available=False,
-            charge_running=running)
+            peak_rate=0.40, forecast_available=False)
+
+
+def _seen(s, soc, now, reads=3):
+    for _ in range(reads):
+        s.note_level(soc, now)
+
+
+def _charged_and_full():
+    """The reporter's night up to 00:45: planned at 22:00, full at 00:45."""
+    s = _scheduler()
+    first = _night(s, _at(22), 42.0)
+    assert first.state == SchedulerState.SCHEDULED
+    assert first.target_soc == pytest.approx(95.0)
+    _seen(s, 95.0, _at(0, 45, 1))
+    return s
 
 
 # ── 1. the reporter's night ────────────────────────────────────────────────
 class TestTheReportersNight:
-
-    def test_the_charge_runs_to_its_target(self):
-        s = _scheduler()
-        first = _night(s, _at(22), 42.0)
-        assert first.state == SchedulerState.SCHEDULED
-        assert first.target_soc == pytest.approx(95.0)
-        # the charge runs; 1 kWh is left, under the 2 kWh threshold
-        d = _night(s, _at(0, 30, 1), 91.0, running=True)
-        assert d.state == SchedulerState.SCHEDULED
-        assert d.target_soc == pytest.approx(95.0)
 
     @pytest.mark.parametrize("now, soc", [
         (_at(1, 0, 1), 93.8),     # 01:00, 0.3 kWh
         (_at(4, 11, 1), 93.5),    # 04:11, 0.4 kWh
     ])
     def test_no_top_up_after_the_charge_ended(self, now, soc):
-        s = _scheduler()
-        assert _night(s, _at(22), 42.0).state == SchedulerState.SCHEDULED
+        s = _charged_and_full()
         d = _night(s, now, soc)
         assert d.state == SchedulerState.NOT_NEEDED
         assert not d.should_charge
@@ -102,159 +109,228 @@ class TestTheReportersNight:
         assert d.target_soc == pytest.approx(95.0)
         assert "below threshold 2.0 kWh" in d.reason
 
-    def test_a_top_up_of_min_deficit_or_more_starts(self):
-        """The house took 2.25 kWh by 04:00: at least Min deficit is short,
-        so SEM charges, as the setting says."""
+    def test_both_re_plans_stay_quiet(self):
+        s = _charged_and_full()
+        assert _night(s, _at(1, 0, 1), 93.8).state == SchedulerState.NOT_NEEDED
+        assert _night(s, _at(4, 11, 1), 93.5).state == SchedulerState.NOT_NEEDED
+
+    def test_the_charge_runs_to_its_target(self):
+        """Not yet at the target: 1 kWh left, under 2 kWh, goes on."""
         s = _scheduler()
         _night(s, _at(22), 42.0)
+        _seen(s, 91.0, _at(0, 30, 1))
+        d = _night(s, _at(0, 30, 1), 91.0)
+        assert d.state == SchedulerState.SCHEDULED
+        assert d.target_soc == pytest.approx(95.0)
+
+    def test_a_top_up_of_min_deficit_or_more_starts(self):
+        """The house took 2.25 kWh by 04:00: at least Min deficit is short,
+        so SEM charges, as the setting says; that charge is a new job."""
+        s = _charged_and_full()
         d = _night(s, _at(4, 0, 1), 86.0)
         assert d.state == SchedulerState.SCHEDULED
         assert d.target_soc == pytest.approx(95.0)
+        assert _night(s, _at(4, 30, 1), 93.0).state == SchedulerState.SCHEDULED
 
     def test_a_smaller_min_deficit_allows_the_top_up(self):
         s = _scheduler(min_deficit=0.25)
         _night(s, _at(22), 42.0)
+        _seen(s, 95.0, _at(0, 45, 1))
         assert _night(s, _at(1, 0, 1), 93.8).state == SchedulerState.SCHEDULED
 
 
-# ── 2. the first plan of the night ─────────────────────────────────────────
+# ── 2. when the job is done ────────────────────────────────────────────────
+class TestTheJobEnds:
+
+    def test_two_reads_are_not_enough(self):
+        s = _scheduler()
+        _night(s, _at(22), 42.0)
+        _seen(s, 95.0, _at(0, 45, 1), reads=2)
+        assert _night(s, _at(1, 0, 1), 93.8).state == SchedulerState.SCHEDULED
+
+    def test_a_read_below_starts_the_count_again(self):
+        s = _scheduler()
+        _night(s, _at(22), 42.0)
+        now = _at(0, 45, 1)
+        for soc in (95.0, 95.0, 92.0, 95.0, 95.0):
+            s.note_level(soc, now)
+        assert _night(s, _at(1, 0, 1), 93.8).state == SchedulerState.SCHEDULED
+
+    @pytest.mark.parametrize("bad", [None, "unknown", float("nan")])
+    def test_a_level_that_is_no_number_counts_nothing(self, bad):
+        s = _scheduler()
+        _night(s, _at(22), 42.0)
+        now = _at(0, 45, 1)
+        s.note_level(95.0, now)
+        s.note_level(95.0, now)
+        s.note_level(bad, now)
+        assert _night(s, _at(1, 0, 1), 93.8).state == SchedulerState.SCHEDULED
+
+    def test_a_split_charge_runs_its_second_block(self):
+        """The plan packs the cheapest hours, not one run: 02-04 and 05.
+        Between them the pack waits at 90 %, 1 kWh short — the job is not
+        done, so the 05:00 block still charges it."""
+        s = _scheduler()
+        assert _night(s, _at(21, 5), 50.0, need=11.0).target_soc \
+            == pytest.approx(94.0)
+        _seen(s, 90.0, _at(4, 10, 1))
+        d = _night(s, _at(4, 30, 1), 90.0, need=11.0)
+        assert d.state == SchedulerState.SCHEDULED
+        assert d.target_soc == pytest.approx(94.0)
+
+    def test_already_at_target_ends_it(self):
+        s = _scheduler()
+        _night(s, _at(22), 42.0)
+        assert _night(s, _at(0, 45, 1), 94.5).state == SchedulerState.NOT_NEEDED
+        assert _night(s, _at(1, 15, 1), 93.8).state == SchedulerState.NOT_NEEDED
+
+    def test_tomorrow_night_is_a_new_window(self):
+        """Last night's open job does not carry over: tonight's first plan
+        with 1.25 kWh of room starts nothing."""
+        s = _scheduler()
+        _night(s, _at(22), 42.0)            # open, never seen full
+        d = _night(s, _at(21, 5, 1), 90.0, need=5.0)
+        assert d.state == SchedulerState.NOT_NEEDED
+
+    def test_a_paid_charge_is_a_job_too(self):
+        """A negative-price charge runs at 01:00; at 02:00 the price is
+        back above 0 with the pack at 90 %. The charge goes on to the
+        night's target, as before: it was started, not a new 1.25 kWh one."""
+        s = _scheduler()
+        with patch(SCHED_DT) as mock_dt:
+            mock_dt.now.return_value = _at(1, 0, 1)
+            paid = s.evaluate(current_soc=60.0, forecast_tomorrow_kwh=0.0,
+                              expected_consumption_kwh=5.0,
+                              off_peak_rate=0.10, peak_rate=0.40,
+                              forecast_available=False, current_price=-0.01)
+        assert paid.price_forced
+        d = _night(s, _at(2, 0, 1), 90.0, need=20.0)
+        assert d.state == SchedulerState.SCHEDULED
+        assert not d.price_forced
+
+    def test_reset_ends_it(self):
+        s = _scheduler()
+        _night(s, _at(22), 42.0)
+        s.reset()
+        assert _night(s, _at(1, 0, 1), 93.8).state == SchedulerState.NOT_NEEDED
+
+
+# ── 3. the first plan of the night ─────────────────────────────────────────
 class TestTheFirstPlan:
 
     def test_little_room_to_the_target_is_no_charge(self):
         """90 % with a 95 % cap: the charge is 1.25 kWh, under 2 kWh,
         though the night's need is 5 kWh."""
-        s = _scheduler()
-        d = _night(s, _at(21, 5), 90.0, need=5.0)
+        d = _night(_scheduler(), _at(21, 5), 90.0, need=5.0)
         assert d.state == SchedulerState.NOT_NEEDED
         assert "Charge 1.2 kWh (90% → 95%)" in d.reason
 
     def test_enough_room_charges_as_before(self):
-        s = _scheduler()
-        d = _night(s, _at(21, 5), 50.0, need=5.0)
+        d = _night(_scheduler(), _at(21, 5), 50.0, need=5.0)
         assert d.state == SchedulerState.SCHEDULED
         assert d.target_soc == pytest.approx(70.0)
 
     def test_a_small_need_is_still_no_charge(self):
         """The night's whole need under the threshold: no charge, as
         before — however low the pack is."""
-        s = _scheduler()
-        d = _night(s, _at(21, 5), 10.0, need=1.5)
+        d = _night(_scheduler(), _at(21, 5), 10.0, need=1.5)
         assert d.state == SchedulerState.NOT_NEEDED
         assert "Deficit 1.5 kWh below threshold" in d.reason
 
 
-# ── 3. the day window: a running charge is not cut short ──────────────────
-def _day(s, soc, running):
+# ── 4. after a restart ─────────────────────────────────────────────────────
+class TestAfterARestart:
+
+    def _restored(self, saved_at):
+        before = _scheduler()
+        _night(before, saved_at, 42.0)
+        payload = serialize_battery_verdict(before.decision)
+        after = _scheduler()
+        restore_battery_verdict(after, payload)
+        return after
+
+    def test_a_restored_charge_goes_on(self):
+        s = self._restored(_at(22))
+        assert _night(s, _at(0, 30, 1), 91.0).state == SchedulerState.SCHEDULED
+
+    def test_yesterdays_verdict_opens_nothing(self):
+        s = self._restored(_at(22, 0, -1))
+        assert _night(s, _at(0, 30, 1), 91.0).state == SchedulerState.NOT_NEEDED
+
+
+# ── 5. the day window: a running charge is not cut short ──────────────────
+def _day(s, soc):
     """A day plan: 6 kWh of dear evening hours, charged before 15:00."""
-    return s.evaluate(
-        current_soc=soc, forecast_tomorrow_kwh=0.0,
-        expected_consumption_kwh=0.0, off_peak_rate=0.10, peak_rate=0.50,
-        forecast_available=True, floor_soc=0.0,
-        bridge_slots=[(0.50, 6.0)], day_deadline=_at(15),
-        charge_running=running)
+    with patch(SCHED_DT) as mock_dt:
+        mock_dt.now.return_value = _at(12, 30)
+        return s.evaluate(
+            current_soc=soc, forecast_tomorrow_kwh=0.0,
+            expected_consumption_kwh=0.0, off_peak_rate=0.10,
+            peak_rate=0.50, forecast_available=True, floor_soc=0.0,
+            bridge_slots=[(0.50, 6.0)], day_deadline=_at(15))
 
 
 class TestTheDayCharge:
 
     def test_the_target_holds_as_the_need_shrinks(self):
         s = _scheduler()
-        assert _day(s, 0.0, False).target_soc == pytest.approx(24.0)
+        assert _day(s, 0.0).target_soc == pytest.approx(24.0)
         # 1.5 kWh left, under the 2 kWh threshold: the charge goes on
-        d = _day(s, 18.0, True)
+        d = _day(s, 18.0)
         assert d.state == SchedulerState.SCHEDULED
         assert d.target_soc == pytest.approx(24.0)
 
     def test_no_new_day_charge_under_the_threshold(self):
-        d = _day(_scheduler(), 18.0, False)
-        assert d.state == SchedulerState.NOT_NEEDED
+        assert _day(_scheduler(), 18.0).state == SchedulerState.NOT_NEEDED
 
-    def test_a_running_charge_ends_at_its_target(self):
-        d = _day(_scheduler(), 24.0, True)
-        assert d.state == SchedulerState.NOT_NEEDED
+    def test_a_day_charge_ends_at_its_target(self):
+        s = _scheduler()
+        _day(s, 0.0)
+        assert _day(s, 24.0).state == SchedulerState.NOT_NEEDED
 
-
-# ── 4. what "a charge runs" reads ──────────────────────────────────────────
-def _coord(adapters, observer=False):
-    with patch.object(SEMCoordinator, "__init__", return_value=None):
-        c = SEMCoordinator.__new__(SEMCoordinator)
-    c._battery_adapters = adapters
-    c._observer_mode = observer
-    return c
+    def test_the_end_of_the_day_window_ends_it(self):
+        s = _scheduler()
+        _day(s, 0.0)
+        s.no_day_window(_at(13))
+        assert _day(s, 18.0).state == SchedulerState.NOT_NEEDED
 
 
-def _ad(charge=None, hold=None, **kw):
-    return SimpleNamespace(_sem_forced_charge=charge, _charge_is_hold=hold,
-                           **kw)
-
-
-class TestChargeRunning:
-
-    @pytest.mark.parametrize("adapters, running", [
-        ({"b1": _ad(True, False)}, True),          # the night block
-        ({"b1": _ad(True, None)}, True),           # kind not known yet
-        ({"b1": _ad(True, True)}, False),          # the keep-full hold
-        ({"b1": _ad(False)}, False),               # stopped
-        ({"b1": _ad(None)}, False),                # never started
-        ({"b1": _ad(None, _forcible_charging=True)}, True),   # Huawei
-        ({"b1": _ad(False), "b2": _ad(True, False)}, True),   # second pack
-        ({}, False),
-    ])
-    def test_the_flag(self, adapters, running):
-        assert _battery_grid_charge_running(_coord(adapters)) is running
-
-    def test_observer_runs_none(self):
-        c = _coord({"b1": _ad(True, False)}, observer=True)
-        assert _battery_grid_charge_running(c) is False
-
-    def test_a_stand_in_without_batteries_runs_none(self):
-        assert _battery_grid_charge_running(SimpleNamespace()) is False
-
-    def test_a_removed_battery_is_not_read(self):
-        c = _coord({"b1": _ad(True, False), "b2": _ad(False)})
-        c._live_battery_ids = {"b2"}
-        assert _battery_grid_charge_running(c) is False
-
-
-# ── 5. the coordinator hands it over ───────────────────────────────────────
+# ── 6. the coordinator tells the scheduler the level every cycle ───────────
 class TestTheCoordinatorPassesIt:
 
     @pytest.mark.asyncio
-    @pytest.mark.parametrize("charge, expected", [(True, True), (False, False)])
-    async def test_the_night_evaluation(self, charge, expected):
-        now = _at(1, 0)
+    async def test_three_cycles_at_target_end_the_job(self):
+        """Between two re-plans (no evaluation due): only the per-cycle
+        read can see the pack full."""
         provider = MagicMock()
-        provider.get_charge_window_rate = MagicMock(return_value=0.10)
-        provider.get_next_daytime_rate = MagicMock(return_value=0.40)
-        provider.get_price_at = MagicMock(return_value=0.10)
         provider.price_series_fingerprint = MagicMock(return_value=1)
-        coord, scheduler = _build_rate_coordinator(provider, now)
-        coord._battery_adapters = {"b1": _ad(charge, False)}
-        coord._shadow_energy_plan = MagicMock()
-        with patch(COORD_DT_PATH) as mock_dt:
-            mock_dt.now.return_value = now
-            await coord._maybe_run_scheduler_evaluation(
-                MagicMock(battery_soc=93.8))
-        assert scheduler.evaluate.call_args.kwargs["charge_running"] is expected
+        coord, _ = _build_rate_coordinator(provider, _at(0, 45, 1))
+        s = _scheduler()
+        _night(s, _at(22), 42.0)
+        s._last_evaluation_date = _at(0, 40, 1)      # no re-plan due
+        s._planned_soc = 95.0                        # no SOC-drift re-plan
+        coord._battery_charge_scheduler = s
+        for i in range(3):
+            now = _at(0, 45, 1) + timedelta(seconds=10 * i)
+            with patch(COORD_DT_PATH) as mock_dt:
+                mock_dt.now.return_value = now
+                await coord._maybe_run_scheduler_evaluation(
+                    MagicMock(battery_soc=95.0, ev_connected=False))
+        assert s.decision.state == SchedulerState.SCHEDULED   # no re-plan ran
+        assert _night(s, _at(1, 0, 1), 93.8).state == SchedulerState.NOT_NEEDED
 
-    def test_every_evaluate_call_passes_it(self):
-        """Both windows, the night and the day, call ``evaluate`` with the
-        live flag: a call without it reads "no charge runs" and stops a
-        running charge under the threshold."""
-        calls = []
-        for fn in (SEMCoordinator._maybe_run_scheduler_evaluation,
-                   SEMCoordinator._evaluate_day_window):
-            tree = ast.parse(textwrap.dedent(inspect.getsource(fn)))
-            for node in ast.walk(tree):
-                if (isinstance(node, ast.Call)
-                        and isinstance(node.func, ast.Attribute)
-                        and node.func.attr == "evaluate"):
-                    calls.append(node)
-                    kws = {k.arg: k.value for k in node.keywords}
-                    assert "charge_running" in kws, fn.__name__
-                    v = kws["charge_running"]
-                    assert (isinstance(v, ast.Call)
-                            and isinstance(v.func, ast.Name)
-                            and v.func.id == "_battery_grid_charge_running"
-                            and isinstance(v.args[0], ast.Name)
-                            and v.args[0].id == "self")
-        assert len(calls) == 2
+    def test_the_read_comes_before_the_re_plan_check(self):
+        """Every cycle with a level, not only the ones that re-plan."""
+        src = textwrap.dedent(inspect.getsource(
+            SEMCoordinator._maybe_run_scheduler_evaluation))
+        note = trigger = None
+        for node in ast.walk(ast.parse(src)):
+            if (isinstance(node, ast.Call)
+                    and isinstance(node.func, ast.Attribute)):
+                if node.func.attr == "note_level" and note is None:
+                    note = node.lineno
+                if (node.func.attr == "should_trigger_evaluation"
+                        and trigger is None):
+                    trigger = node.lineno
+        assert note is not None and trigger is not None
+        assert note < trigger

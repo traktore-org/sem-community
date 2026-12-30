@@ -133,15 +133,13 @@ async def _rates_at(provider, now, night_end=None, night_start=None):
     return scheduler.evaluate.call_args.kwargs
 
 
-def _verdict(sched, now, kwargs, soc, running=False):
-    """``running``: (#1575) SEM's charge runs, so it is not stopped under
-    Min deficit; a new charge that small does not start."""
+def _verdict(sched, now, kwargs, soc):
     with _now(now):
         return sched.evaluate(
             current_soc=soc, forecast_tomorrow_kwh=1.8,
             expected_consumption_kwh=12.0,
             off_peak_rate=kwargs["off_peak_rate"],
-            peak_rate=kwargs["peak_rate"], charge_running=running)
+            peak_rate=kwargs["peak_rate"])
 
 
 @pytest.mark.unit
@@ -167,7 +165,12 @@ class TestTheReportersNight:
                                                              running):
         kwargs = await _rates_at(_reporters_tariff(), now)
         sched = _reporters_scheduler()
-        dec = _verdict(sched, now, kwargs, soc, running)
+        if running:
+            # (#1575) the night's charge, planned at 21:00, is the job that
+            # runs: 1 kWh left at 80 % is under Min deficit and goes on
+            assert _verdict(sched, _at(28, 21), kwargs, 35.0).state \
+                is SchedulerState.SCHEDULED
+        dec = _verdict(sched, now, kwargs, soc)
         assert dec.state is SchedulerState.SCHEDULED, dec.reason
         assert dec.target_soc > soc
 
