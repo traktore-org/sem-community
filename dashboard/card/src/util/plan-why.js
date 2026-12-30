@@ -176,6 +176,35 @@ export function arbReason(arb, t) {
 }
 
 /**
+ * (#1566) The battery reasons that mean "SEM keeps the battery, the house buys".
+ * The last two also cover the part of the house that the peak limit does not let it buy.
+ */
+export const KEPT_CODES = ['battery_peak_hold', 'battery_house_held', 'battery_keep_full',
+    'battery_kept_for_dear', 'battery_saved_for_dearer', 'battery_peak_hold_cover', 'battery_house_held_peak'];
+const COVER_CODES = ['battery_peak_hold_cover', 'battery_house_held_peak'];
+
+/**
+ * (#1566) Why the battery is kept NOW, in the user's language: the sentence of the battery's
+ * live reason (the battery status sensor's `per_battery_last_decision`) when that reason is
+ * one of `KEPT_CODES` and this cycle's house verdict says the battery is held, else ''. A battery that helps under the peak limit is named first:
+ * its power is what the user sees. `t` reads a key.
+ */
+export function keptNowReason(states, t) {
+    // (review) the cycle's own house verdict first: a battery record is written when the command
+    // changes, so its reason can outlive the hold while the next command looks the same
+    const house = states?.['sensor.sem_charging_state']?.attributes?.sink_verdicts?.house;
+    if (!house || house.state !== 'held') return '';
+    const log = states?.['sensor.sem_battery_status']?.attributes?.per_battery_last_decision;
+    const recs = Object.values(log && typeof log === 'object' ? log : {})
+        .filter((r) => r && KEPT_CODES.includes(r.reason_code));
+    const rec = recs.find((r) => COVER_CODES.includes(r.reason_code)) || recs[0];
+    if (!rec) return '';
+    const key = 'why_reason_' + rec.reason_code;
+    const text = t(key);
+    return text && text !== key ? String(text) : '';
+}
+
+/**
  * The battery the plan expects at its end: `{pct, kwh, at}` from the
  * engine's `battery_end`, or null. `pct` must be a real 0–100 number.
  */

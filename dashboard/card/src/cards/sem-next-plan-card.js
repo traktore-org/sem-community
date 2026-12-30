@@ -18,7 +18,7 @@ import { noAskKey } from '../util/plan-no-ask.js';
 import { batteryFacts, batteryNeedText } from '../util/next-battery-line.js';
 import { reviewRows } from '../util/next-review.js';
 import { planNoteText } from '../util/plan-notes.js';
-import { whyLines, batteryEnd, arbReason } from '../util/plan-why.js';
+import { whyLines, batteryEnd, arbReason, keptNowReason } from '../util/plan-why.js';
 import { effectivePlan, planRuns, runsText, shortfalls, dayOffset, kwhAhead, battHouseRuns } from '../util/plan-facts.js';
 import { trustPct } from '../util/forecast-evidence.js';
 import { keptForDear, savedForDearer, tariffKind } from '../util/price-level.js';
@@ -483,7 +483,8 @@ class SEMNextPlanCard extends SEMNextBase {
         if (why) return why;
         if (kind === 'battery_in') return this._whyCodes(plan) || this._tf('next_reason_battery_charge', { kw });
         if (kind === 'battery_out') return this._t('next_reason_battery_house');
-        if (kind === 'grid') return this._t('next_reason_house_grid');
+        // (#1566) the running block names why the battery is kept: a kept battery still helps under the peak limit
+        if (kind === 'grid') return (fb.run && keptNowReason(this._hass?.states, (k) => this._t(k))) || this._t('next_reason_house_grid');
         const demands = Array.isArray(plan.demands) ? plan.demands : [];
         const d = demands.find((x) => x.id === fb.row.key);
         if (d?.note || d?.notes) return this._noteText(d) || '';
