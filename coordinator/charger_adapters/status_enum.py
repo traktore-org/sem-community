@@ -61,6 +61,10 @@ _NOT_CHARGING = frozenset({
     # go-e (cathiele car_status strings)
     "charger ready, no vehicle", "waiting for vehicle",
     "charging finished, vehicle still connected",
+    # go-e (syssi goecharger_mqtt "Car state", #1577): a car is plugged in.
+    # Its "idle" (no car) stays unknown: too common a word to mean "no
+    # car" on every box, and a go-e's plug sensor says it.
+    "wait_for_car", "complete",
     # Ohme (models.py ChargerStatus)
     "plugged_in", "plugged in", "finished", "unplugged",
     # Peblar (HA core peblar/const.py PEBLAR_CP_STATE_TO_HOME_ASSISTANT):
@@ -146,6 +150,8 @@ _FAULT = frozenset({
     "faulted",
     # Peblar (core cp_state)
     "fault",
+    # go-e (syssi goecharger_mqtt "Car state", #1577)
+    "unknown_error",
 })
 
 
