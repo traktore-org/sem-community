@@ -10648,7 +10648,8 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
         now = dt_util.now()
         # (#1362) The day switch writes the running config in place; the
         # scheduler's copy (built once at setup) follows it every cycle.
-        from .battery_charge_scheduler import SchedulerConfig as _SC
+        from .battery_charge_scheduler import (
+            BatteryChargeScheduler as _BCS, SchedulerConfig as _SC)
         _scfg = getattr(scheduler, "_config", None)
         if isinstance(_scfg, _SC):
             _scfg.day_charge_enabled = bool(
@@ -10673,6 +10674,11 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
             return
         log_on_change(_LOGGER, "scheduler:soc_wait", logging.DEBUG,
                       "Battery scheduler: battery SOC read")
+        # (#1575) Every cycle: the window's charge is done once the pack is
+        # seen at its target, also between two re-plans. Only the real
+        # scheduler: a stand-in answers anything with a mock.
+        if isinstance(scheduler, _BCS):
+            scheduler.note_level(power.battery_soc, now)
 
         if not scheduler.should_trigger_evaluation(now):
             # (#1503) The plan in force counted no sun because there was no

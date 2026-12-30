@@ -155,15 +155,21 @@ class TestTheReportersNight:
             / 13)
 
     @pytest.mark.asyncio
-    @pytest.mark.parametrize("now, soc", [
-        (_at(28, 21), 35.0),       # the evening's first plan
-        (_at(29, 3, 36), 50.0),    # the charge runs
-        (_at(29, 4, 6), 57.0),     # where it stopped
-        (_at(29, 5, 30), 80.0),    # 05:00 at 0.174 still pays
+    @pytest.mark.parametrize("now, soc, running", [
+        (_at(28, 21), 35.0, False),      # the evening's first plan
+        (_at(29, 3, 36), 50.0, True),    # the charge runs
+        (_at(29, 4, 6), 57.0, True),     # where it stopped
+        (_at(29, 5, 30), 80.0, True),    # 05:00 at 0.174 still pays
     ])
-    async def test_the_charge_pays_until_its_cheap_hours_end(self, now, soc):
+    async def test_the_charge_pays_until_its_cheap_hours_end(self, now, soc,
+                                                             running):
         kwargs = await _rates_at(_reporters_tariff(), now)
         sched = _reporters_scheduler()
+        if running:
+            # (#1575) the night's charge, planned at 21:00, is the job that
+            # runs: 1 kWh left at 80 % is under Min deficit and goes on
+            assert _verdict(sched, _at(28, 21), kwargs, 35.0).state \
+                is SchedulerState.SCHEDULED
         dec = _verdict(sched, now, kwargs, soc)
         assert dec.state is SchedulerState.SCHEDULED, dec.reason
         assert dec.target_soc > soc
