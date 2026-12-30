@@ -854,6 +854,8 @@ class SensorReader:
         self._last_cycle_mono: Optional[float] = None
         self._last_solar_dark: bool = False
         self._solar_dark_s_today: float = 0.0
+        # (#1569) the local date the seconds above belong to
+        self._solar_dark_day: Optional[str] = None
         # Per-entity flag — was the Repair already raised this outage?
         # Avoids re-raising every cycle past the threshold.
         self._sensor_repair_raised: set[str] = set()
@@ -1314,8 +1316,12 @@ class SensorReader:
         self._unit_terms = {}                 # (#1186) per-cycle
         self._unit_sign = {"grid": 1.0, "battery": 1.0}
         self._unsourced_power = None          # (#1188) per-cycle
-        # (#1022) the previous cycle's dark solar verdict has just ended
-        self._accrue_solar_downtime(time.monotonic())
+        # (#1022) the previous cycle's dark solar verdict has just ended.
+        # (#1569) The count belongs to today's local date: a new date
+        # starts at 0 here, before anything reads it.
+        from homeassistant.util import dt as dt_util
+        self._accrue_solar_downtime(time.monotonic(),
+                                    dt_util.now().date().isoformat())
         # (#1192) Which source THIS cycle read: each branch that reads the
         # grid names it. When none does, the last name is kept for the saved
         # lock (#1103), as before; a tap is bound to this cycle's read only.
@@ -1359,6 +1365,7 @@ class SensorReader:
         self._last_solar_dark = bool(readings.solar_power_unavailable)
         readings.solar_downtime_min_today = round(
             getattr(self, "_solar_dark_s_today", 0.0) / 60.0, 1)
+        readings.solar_downtime_day = getattr(self, "_solar_dark_day", None)
         # (#925 audit) BOTH shapes of grid meter — a combined sensor tags
         # "grid", a split pair tags "grid_import"/"grid_export" and never
         # "grid", so asking about one category answered False forever for
@@ -3863,21 +3870,28 @@ class SensorReader:
 
         return self._battery_sign_inverted[bid]
 
-    def _accrue_solar_downtime(self, now_mono: float) -> None:
+    def _accrue_solar_downtime(self, now_mono: float, day: str | None = None) -> None:
         """(#1022) Add the time since the last cycle to today's solar
-        downtime when that cycle's solar reads were ALL dark. The day is
-        the coordinator's clock: it calls ``reset_solar_downtime`` when its
-        date rolls. Tolerates a reader built without ``__init__``."""
+        downtime when that cycle's solar reads were ALL dark.
+
+        (#1569) ``day`` is the local date of this read. A new date starts
+        the count at 0 HERE, at the top of the read. The coordinator used to
+        reset it at its own day roll, which runs after the analytics: so
+        the first cycle of a day settled the forecast ledger with
+        yesterday's minutes, and a day after a dark day was marked dark
+        too, for good. The interval that crosses midnight is dropped: it
+        belongs to the night. Tolerates a reader built without
+        ``__init__``."""
         last = getattr(self, "_last_cycle_mono", None)
         self._last_cycle_mono = now_mono
         self._solar_dark_s_today = getattr(self, "_solar_dark_s_today", 0.0)
+        if day is not None and day != getattr(self, "_solar_dark_day", None):
+            self._solar_dark_day = day
+            self._solar_dark_s_today = 0.0
+            return
         if last is not None and getattr(self, "_last_solar_dark", False):
             self._solar_dark_s_today = (
                 getattr(self, "_solar_dark_s_today", 0.0) + max(0.0, now_mono - last))
-
-    def reset_solar_downtime(self) -> None:
-        """(#1022) A new day starts from zero."""
-        self._solar_dark_s_today = 0.0
 
     def _all_dark_any(self, *names: str) -> bool:
         """(#925 audit) ``_all_dark`` across SEVERAL contributing categories.

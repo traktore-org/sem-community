@@ -285,6 +285,10 @@ class PowerReadings:
     #: health sensor's downtime figure. Adds up in the reader, resets at
     #: midnight.
     solar_downtime_min_today: float = 0.0
+    #: (#1569) the local date (ISO) those minutes belong to. The reader
+    #: starts a new count when the date changes, and a day's learner takes
+    #: the minutes only when this is its own day (``dark_minutes_on``).
+    solar_downtime_day: str | None = None
     grid_power_unavailable: bool = False
     battery_power_all_unavailable: bool = False
     #: (#1047) The home figure SEM SHOWS this cycle, when it is not
