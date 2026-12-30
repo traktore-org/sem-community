@@ -2639,8 +2639,8 @@ def _holds_a_link_as_charging(hass: HomeAssistant, charger: dict[str, Any]) -> b
     that the box is online: what setup picked for a Zaptec before #1142.
     The forms ask for both sensors, so only SEM's own save looks like this.
 
-    (#1577) Or only that a car is plugged in: what setup picked for a go-e
-    on syssi's integration before #1577 ("Car connected")."""
+    (#1577) Or only that a car is plugged in: a "Car connected" sensor
+    that setup took for the charge before #1577."""
     eid = str(charger.get("ev_charging_sensor") or "")
     if charger.get("ev_connected_sensor") or not eid:
         return False
