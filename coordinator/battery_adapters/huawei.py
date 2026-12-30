@@ -663,6 +663,9 @@ class HuaweiBatteryAdapter(BatteryControlAdapter):
         # lifetime). Guards the startup orphan-clear from wrongly stopping a
         # charge that SEM itself issued this run (#589 Part C).
         self._forcible_charging = False
+        # (#1509 review) the device's stop count when SEM's charge went out:
+        # a stop sent since (by any pack) ended it, so it goes out again
+        self._charge_epoch: Any = None
         # Stop-retry budget. Huawei Modbus writes are queued and can be
         # dropped / reordered under a flaky connection — a single
         # stop_forcible_charge sometimes doesn't land, leaving the battery
@@ -795,6 +798,7 @@ class HuaweiBatteryAdapter(BatteryControlAdapter):
             self._last_force_discharge_w = watts
             self._sale_epoch = record["epoch"]
             record["sellers"].add(id(self))
+            self._forget_charge()    # (#1509 review) the sale replaced it
             self._sale_sent = True   # (#1178)
             _LOGGER.info(
                 "Huawei battery: forcible discharge %.0f W to SOC %d%% "
@@ -854,6 +858,19 @@ class HuaweiBatteryAdapter(BatteryControlAdapter):
             return False
         return bool(self._device_sale_record()["sellers"] - {id(self)})
 
+    def _device_epoch(self) -> Any:
+        """(#1509 review) How many stops went to this device; None: none."""
+        if not self._inverter_device_id:
+            return None
+        return self._device_sale_record()["epoch"]
+
+    def _forget_charge(self) -> None:
+        """(#1509 review) The device does not run SEM's last charge now."""
+        self._forcible_charging = False
+        forget = getattr(self._charge_adapter, "forget_sent", None)
+        if callable(forget):
+            forget()
+
     #: (#1509) the lowest target the forcible ``*_soc`` services take
     SOC_SERVICE_MIN = 12
 
@@ -902,6 +919,7 @@ class HuaweiBatteryAdapter(BatteryControlAdapter):
                 record = self._device_sale_record()
                 record["epoch"] += 1     # the device sells for no pack now
                 record["sellers"].clear()
+                self._forget_charge()    # (#1509 review) nor charges
                 _LOGGER.info("Huawei battery: stopped forcible discharge")
                 return True
             except Exception as e:  # noqa: BLE001
@@ -922,9 +940,18 @@ class HuaweiBatteryAdapter(BatteryControlAdapter):
         sends one only with a battery device (#1509: the one found here);
         then the shared discharge limit is not written right after it."""
         found = getattr(self._charge_adapter, "device_id", None)
-        if callable(found) and found():
+        sends = callable(found) and bool(found())
+        if sends:
             self._sent_stop = True
-        return await self._charge_adapter.stop_forced_charge()
+        status = await self._charge_adapter.stop_forced_charge()
+        from .force_charge import ChargeCommandStatus
+        if sends and getattr(status, "status", None) is ChargeCommandStatus.IDLE:
+            # (#1509 review) the stop went to the device: it ends any sale
+            # on it too (#1275), so the record counts it
+            record = self._device_sale_record()
+            record["epoch"] += 1
+            record["sellers"].clear()
+        return status
 
     def _forcible_status_reading(self) -> str:
         """Classify the ``huawei_solar`` "Forcible charge/discharge" status
@@ -1129,12 +1156,16 @@ class HuaweiBatteryAdapter(BatteryControlAdapter):
                 charge_power_w, "storage_maximum_charging_power"),
             duration_minutes=duration_min,
         )
+        epoch = self._device_epoch()
+        if epoch != self._charge_epoch:
+            self._forget_charge()          # (#1509 review) a stop went out since
         status = await self._charge_adapter.start_forced_charge(cmd)
         if status.status is ChargeCommandStatus.FAILED:
             self._last_error = f"start_forced_charge failed: {status.message}"
             # _last_intent intentionally NOT updated — retry next cycle (#589)
         else:
             self._forcible_charging = True  # guard orphan-clear from stopping us
+            self._charge_epoch = epoch
             self._last_error = None
             self._last_intent = BatteryIntent.FORCE_CHARGE
 

@@ -566,6 +566,12 @@ class HuaweiChargeAdapter(BatteryChargeAdapter):
                 and sent is not None and sent[0] == target
                 and abs(sent[1] - power) < self.RESEND_W)
 
+    def forget_sent(self) -> None:
+        """(#1509 review) Another command reached the device (a sale, a
+        stop): SEM's last charge no longer runs, so the next one goes out."""
+        self._active, self._target_soc, self._sent = False, 0.0, None
+        self._start_late = False
+
     async def start_forced_charge(self, command: ChargeCommand) -> ChargeStatus:
         """Start forced charge via huawei_solar.forcible_charge_soc."""
         device_id = self.device_id()

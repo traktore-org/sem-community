@@ -19,7 +19,7 @@ Pinned:
 
 * zero settings, the combined battery device: the plan's charge reaches the
   LUNA, and the stop after it reaches the same device;
-* zero settings, a per-battery device only: the same;
+* the combined device is the one taken beside ``Battery 1``;
 * a set device id still wins;
 * the LUNA says no: FAILED names the device's answer;
 * no Huawei battery device at all: SEM says it has no charge control (the
@@ -220,9 +220,11 @@ class TestThePlanChargeReachesTheLuna:
         assert [c for c, _ in luna.calls] == [
             "forcible_charge_soc", "stop_forcible_charge"]
 
-    async def test_a_per_battery_device_only(self, hass):
-        devs = _huawei_home(hass, "HV1", "HV1/battery_1")
-        luna = Luna(hass, devs["HV1/battery_1"])
+    async def test_the_combined_device_beside_a_battery_device(self, hass):
+        """PROD's registry: ``Battery 1`` and the combined device both
+        exist. huawei_solar 2.0 takes only the combined one."""
+        devs = _huawei_home(hass, "HV1", "HV1/battery_1", BATT)
+        luna = Luna(hass, devs[BATT])
         ad = adapter_for(hass, {})
 
         await actuate_battery(_plan_charge(), ad, controller=_sc())
@@ -336,6 +338,34 @@ class TestTheCallTheServiceTakes:
         await actuate_battery(_plan_charge(), ad, controller=_sc())
         assert luna.charging
         assert len(luna.sent("forcible_charge_soc")) == 2
+
+    async def test_charge_sale_charge(self, hass):
+        """(review) A sale replaces SEM's charge on the device. The next
+        charge with the same numbers must go out, not read as standing."""
+        luna, ad = _luna_home(hass)
+        await ad.command_force_charge(100.0, 2250.0, 60)
+        await ad.command_force_discharge(2000.0, 20.0)
+        assert luna.mode == "discharge"
+        for _ in range(3):                 # the sale's stop, then the charge
+            await ad.command_force_charge(100.0, 2250.0, 60)
+        assert luna.mode == "charge", "SEM said charging, the LUNA was idle"
+        assert ad.last_intent is BatteryIntent.FORCE_CHARGE
+
+    async def test_a_stop_by_the_other_pack_ends_the_charge(self, hass):
+        """(review) Two packs on one device: a stop sent by the other pack
+        ends this pack's charge too, so it goes out again."""
+        devs = _huawei_home(hass, "HV1", BATT)
+        luna = Luna(hass, devs[BATT])
+        shared: dict = {}
+        a = HuaweiBatteryAdapter(hass, {"device_sales": shared})
+        b = HuaweiBatteryAdapter(hass, {"device_sales": shared})
+        a._startup_orphan_checked = b._startup_orphan_checked = True
+        await a.command_force_charge(100.0, 2250.0, 60)
+        await b.command_force_discharge(2000.0, 20.0)
+        await b.command_stop_force_discharge()
+        assert luna.mode == "stopped"
+        await a.command_force_charge(100.0, 2250.0, 60)
+        assert luna.mode == "charge"
 
     async def test_a_refused_start_is_sent_again_later(self, hass, monkeypatch):
         luna, ad = _luna_home(hass, refuse="battery busy")
