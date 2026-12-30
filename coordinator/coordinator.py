@@ -10449,7 +10449,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
             return
         # (#1576) the first charger's own sensor before the old top-level
         # key: the setup wizard wrote that once, so a card detection fixed
-        # later (a go-e saved with the home battery's power) kept teaching
+        # later (a charger saved with the home battery's power) kept teaching
         # the detector from the wrong history
         first = next((c for c in (self.config.get("ev_chargers") or [])
                       if isinstance(c, dict)

@@ -278,7 +278,7 @@ def apply_legacy_edit(refs: List[dict[str, Any]], legacy: List[dict[str, Any]],
         # (#1576) what the writers copied: the answer the ref gave at the
         # last start, not today's. Compared with today's, a slider moved
         # before an update took detection's OLD pick for the user's, and
-        # kept it for good — a go-e saved with the home battery's power.
+        # kept it for good — a charger saved with the home battery's power.
         was = resolve(ref)
         upd = {**ref, "overrides": dict(ref.get("overrides") or {}),
                "cleared": list(ref.get("cleared") or []),

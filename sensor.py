@@ -2615,7 +2615,7 @@ def ev_power_upstreams(config: Dict[str, Any]) -> list[str]:
 
     The top-level key came first for one charger. The setup wizard writes
     it beside the card and never again, so once detection fixed the card
-    (a go-e saved with the home battery's power, #1576) the push between
+    (a charger saved with the home battery's power, #1576) the push between
     cycles still showed the old sensor."""
     chargers = [c for c in (config.get("ev_chargers") or [])
                 if isinstance(c, dict)]
