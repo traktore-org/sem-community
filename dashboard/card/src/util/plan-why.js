@@ -186,10 +186,14 @@ const COVER_CODES = ['battery_peak_hold_cover', 'battery_house_held_peak'];
 /**
  * (#1566) Why the battery is kept NOW, in the user's language: the sentence of the battery's
  * live reason (the battery status sensor's `per_battery_last_decision`) when that reason is
- * one of `KEPT_CODES`, else ''. A battery that helps under the peak limit is named first:
+ * one of `KEPT_CODES` and this cycle's house verdict says the battery is held, else ''. A battery that helps under the peak limit is named first:
  * its power is what the user sees. `t` reads a key.
  */
 export function keptNowReason(states, t) {
+    // (review) the cycle's own house verdict first: a battery record is written when the command
+    // changes, so its reason can outlive the hold while the next command looks the same
+    const house = states?.['sensor.sem_charging_state']?.attributes?.sink_verdicts?.house;
+    if (!house || house.state !== 'held') return '';
     const log = states?.['sensor.sem_battery_status']?.attributes?.per_battery_last_decision;
     const recs = Object.values(log && typeof log === 'object' ? log : {})
         .filter((r) => r && KEPT_CODES.includes(r.reason_code));

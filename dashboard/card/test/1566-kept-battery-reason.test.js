@@ -9,13 +9,18 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { keptNowReason, KEPT_CODES } from '../src/util/plan-why.js';
+import { focusBlock } from '../src/util/next-plan-chart.js';
 import { mount, S } from './card-harness.js';
 
 const tr = JSON.parse(readFileSync(new URL('../../translations.json', import.meta.url), 'utf8'));
 const EN = tr.en;
 const en = (k) => (k in EN ? EN[k] : k);
-const batt = (...codes) => ({ 'sensor.sem_battery_status': S('discharging', {
+const HELD = { 'sensor.sem_charging_state': S('idle', { sink_verdicts: { house: { sink: 'house', state: 'held', reason: 'kept for the peak limit' } } }) };
+const OPEN = { 'sensor.sem_charging_state': S('idle', { sink_verdicts: { house: { sink: 'house', state: 'open', reason: 'expensive hour' } } }) };
+const record = (...codes) => ({ 'sensor.sem_battery_status': S('discharging', {
     per_battery_last_decision: Object.fromEntries(codes.map((c, i) => ['b' + (i + 1), { reason_code: c, params: {} }])) }) });
+// the battery is held this cycle, and its record says why
+const batt = (...codes) => ({ ...HELD, ...record(...codes) });
 
 test('the report: kept for the peak limit, the battery helps — the card says that', () => {
     assert.equal(keptNowReason(batt('battery_peak_hold_cover'), en), EN.why_reason_battery_peak_hold_cover);
@@ -38,6 +43,16 @@ test('every kept reason has its sentence; any other reason gives nothing', () =>
     assert.equal(keptNowReason(batt('battery_peak_hold'), (k) => k), '');
 });
 
+test('review: a record that outlived the hold says nothing', () => {
+    // the hold ended and the next command looked the same, so no new record was written
+    assert.equal(keptNowReason({ ...OPEN, ...record('battery_peak_hold_cover') }, en), '');
+    // no verdict this cycle is not a hold either
+    assert.equal(keptNowReason(record('battery_peak_hold_cover'), en), '');
+    assert.equal(keptNowReason({ 'sensor.sem_charging_state': S('idle', {}), ...record('battery_peak_hold') }, en), '');
+    // held, but the battery does something else (a car charges): the old words
+    assert.equal(keptNowReason({ ...HELD, ...record('battery_normal') }, en), '');
+});
+
 test('two batteries: the one that helps is named first', () => {
     assert.equal(keptNowReason(batt('battery_peak_hold', 'battery_peak_hold_cover'), en), EN.why_reason_battery_peak_hold_cover);
     assert.equal(keptNowReason(batt('battery_normal', 'battery_house_held'), en), EN.why_reason_battery_house_held);
@@ -57,8 +72,24 @@ test('the Plan card: the running "From grid" block says the live reason', () => 
     assert.equal(el._focusReason(block(false), el._plan()), EN.next_reason_house_grid);
 });
 
+test('the Plan card: the block the chart hands over keeps its running mark', () => {
+    const now = Date.parse('2026-12-30T12:42:00+01:00');
+    const rows = [{ key: 'grid', kind: 'grid', blocks: [
+        { s: now - 16 * 6e4, e: now + 78 * 6e4, kwh: 0.3, run: true },
+        { s: now + 7 * 3.6e6, e: now + 11 * 3.6e6, kwh: 3.9, run: false }] }];
+    const el = card(batt('battery_peak_hold_cover'));
+    const running = focusBlock(rows, now, null);
+    assert.equal(running.run, true);
+    assert.equal(el._focusReason(running, el._plan()), EN.why_reason_battery_peak_hold_cover);
+    // the user picked the evening block: the live reason is not about that hour
+    const picked = focusBlock(rows, now, 'grid:' + rows[0].blocks[1].s);
+    assert.equal(picked.run, false);
+    assert.equal(el._focusReason(picked, el._plan()), EN.next_reason_house_grid);
+});
+
 test('the Plan card: no kept reason, the old words', () => {
     assert.equal(card(batt('battery_normal'))._focusReason(block(true), {}), EN.next_reason_house_grid);
+    assert.equal(card({ ...OPEN, ...record('battery_peak_hold_cover') })._focusReason(block(true), {}), EN.next_reason_house_grid);
     assert.equal(card({})._focusReason(block(true), {}), EN.next_reason_house_grid);
 });
 
