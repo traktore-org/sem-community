@@ -399,10 +399,14 @@ def _forecast_ledger_view(coordinator: Any) -> dict[str, Any]:
 
 
 def _ledger_view(coordinator: Any) -> dict[str, Any]:
+    from homeassistant.util import dt as dt_util
+
     led = getattr(coordinator, "_forecast_ledger", None)
     days: list[dict[str, Any]] = []
     if led is not None:
-        for day in led.days()[-7:]:
+        # the ledger also holds tomorrow and the day after (forecast only)
+        today = dt_util.now().date().isoformat()
+        for day in [d for d in led.days() if d <= today][-7:]:
             days.append({
                 "date": day,
                 "today_kwh": led.forecast_for(day, 0),

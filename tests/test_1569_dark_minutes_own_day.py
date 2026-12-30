@@ -201,6 +201,9 @@ class TestLedgerAcrossMidnight:
         late = SimpleNamespace(solar_downtime_min_today=380.0, solar_downtime_day=D1)
         _cycle(c, FIRST_D2, late, 0.0)
         assert not c._forecast_ledger.is_dark(D2)
+        assert c._forecast_ledger.actual_for(D2) == 0.0      # it did settle
+        assert not c._source_ledgers["solcast"].is_dark(D2)
+        assert c._source_ledgers["solcast"].actual_for(D2) == 0.0
 
     def test_twin_the_new_day_dark_on_its_own_is_still_dark(self):
         c = _coord()
@@ -271,7 +274,11 @@ def _uses(path: pathlib.Path):
 
 def test_every_learner_takes_the_minutes_through_dark_minutes_on():
     bad = []
-    for path in sorted((ROOT / "coordinator").rglob("*.py")):
+    paths = set()
+    for glob in ("*.py", "coordinator/**/*.py", "features/**/*.py",
+                 "devices/**/*.py", "analytics/**/*.py", "utils/**/*.py"):
+        paths.update(ROOT.glob(glob))
+    for path in sorted(paths):
         rel = path.relative_to(ROOT).as_posix()
         for func in _uses(path):
             if (rel, None) in _ALLOWED or (rel, func) in _ALLOWED:
@@ -302,9 +309,11 @@ def test_diagnostics_show_the_ledger_by_day():
     led.settle_day(D1, 0.0, 380.0)
     led.settle_day(D2, 1.6, 0.0)
     c._forecast_ledger = led
+    led.record("2026-12-29", 1, 2.2)                 # tomorrow: not shown
     c._sensor_reader = SimpleNamespace(_solar_dark_s_today=600.0,
                                        _solar_dark_day=D2)
-    view = _forecast_ledger_view(c)
+    with patch("homeassistant.util.dt.now", return_value=NOON_D2):
+        view = _forecast_ledger_view(c)
     assert [d["date"] for d in view["days"]] == [D1, D2]
     assert view["days"][0]["dark"] is True and view["days"][0]["actual_kwh"] is None
     assert view["days"][1] == {"date": D2, "today_kwh": None, "tomorrow_kwh": 2.0,
