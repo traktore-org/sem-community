@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 # [Unreleased]
 
+- 🐛 **The Plan card says why a kept battery still gives power** (#1566). It helps when the house is near the peak limit. Thanks to ViperRNMC.
 - 🐛 **The forecast day count moves again after a day with a solar gap** (#1569). The next day was skipped too. Thanks to bjasiewicz.
 - 📝 **Cycle cost: the docs said to set double** (#1574). The value is the wear each way. Its row now has a help text.
 - 🐛 **No grid charge smaller than Min deficit** (#1575). A full battery was charged again at night for 0.3 kWh. Thanks to bjasiewicz.
