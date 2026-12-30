@@ -1132,6 +1132,28 @@ absent-key case (the live shape) explicitly, plus fleet fallback, per-charger ov
 config-below-hardware, config-above-hardware, and no-information-at-all. Refs #678 #665 #536.
 **Watch:** a fixture that is hand-built rather than captured from a real entry. When adding a
 per-unit config read, add the absent-key test *first* — it is the case production runs.
+**Round 2 (#1509 r4, @bekovan, also #1578): no Huawei grid charge ever ran.** The plan charged the
+LUNA from 21:00; at 21:04 the log said `start_forced_charge failed: No inverter_device_id
+configured`. `HuaweiBatteryAdapter` finds the battery device in the registry by itself; its grid
+charge part (`HuaweiChargeAdapter`, built from the raw settings) read `inverter_device_id` from
+the settings only, which no install has and every test handed in. Behind it a second fault the
+fakes hid: the call also sent `duration`, a field of `forcible_charge`, and the real
+`forcible_charge_soc` schema refuses any field it does not list. **Closure:** the part asks its
+owner (`device_lookup` → `device_id()`), so the charge, its stop and the sale take one device;
+the call sends only `device_id`/`target_soc`/`power`, the target in the service's 12-100 % range,
+the power at most the battery's own maximum (the range of `huawei_solar`'s
+`<serial>_storage_maximum_charging_power` number — the sale the same with `..._discharging_...`,
+and its reserve raised to 12 %); a standing charge is not sent again (four register writes per
+cycle). `supports_forced_charge` now says what the start needs: Huawei without a battery device
+and GoodWe without its work mode select (another key setup never writes) say no, so the plan
+plans no charge they cannot run. A stop for nothing is not sent while another pack sells on
+the device (#1275). The grid charge stays opt-in: the scheduler plans none until it is switched
+on. **Guard:** `tests/test_1509_huawei_charge_device.py` — a LUNA stand-in that refuses what
+`huawei_solar` 2.0 refuses (another device, an unlisted field, power above its maximum), driven
+through `adapter_for` with zero settings; red on develop with the reporter's own error. **Sweep
+question added:** a fake service that takes any payload is a fixture written from the reader's
+side too — register the stand-in with the integration's own schema. **Left open:** GoodWe's work
+mode select is never found by setup, and its option names are not checked on hardware.
 
 ### 27. Seeded default makes the safe state unreachable (opt-out that is opt-in) — GUARDED
 **Symptom:** a documented default never happens. The code has a correct gate — "no floor set →
@@ -5898,12 +5920,9 @@ a fake that always succeeded, which is why they could not see this. **Sweep ques
 the answer is "a config change" or "a different device mode", the retry is a permanent per-cycle
 write and the error message will name the symptom, never the cause. Report the two apart: a
 refusal by hardware is FAILED; an absent actuator is nothing to do.
-**Open residuals.** (1) `HuaweiChargeAdapter.start_forced_charge` answers the SAME
-permanent gap with FAILED, retried every in-window cycle — and nothing in production ever writes
-`inverter_device_id` into the config the delegate holds (`HuaweiBatteryAdapter` autodetects it into
-its own `_inverter_device_id` and does not pass it down), so on Huawei that is every install and
-grid charging cannot work at all. Closing it switches grid charging ON for every Huawei install at
-once, which is a call, not a sweep. (2) a setpoint that the device refuses while the strategy READS
+**Open residuals.** (1) CLOSED by #1509 (class 26 round 2): `HuaweiChargeAdapter` now takes
+the device its owner found, so its start and stop reach the battery; the grid charge is still
+the user's choice (the scheduler is off until switched on). (2) a setpoint that the device refuses while the strategy READS
 active is
 still honest-retried for ever by `command_stop_force_charge`'s `if not ok: return` — #840 throttles
 the wire to one silent probe per 600 s and raises the Repair, but the intent is never recorded and

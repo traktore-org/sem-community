@@ -644,6 +644,10 @@ class HuaweiBatteryAdapter(BatteryControlAdapter):
         # inverter device.
         if not self._inverter_device_id:
             self._inverter_device_id = self._autodetect_battery_device() or ""
+        # (#1509, class 26) The grid charge part takes the device found
+        # here. It read only the settings, where no install has it, so
+        # every Huawei grid charge failed with "no device".
+        self._charge_adapter.device_lookup = lambda: self._inverter_device_id
         # Target SOC (reserve floor) for the in-flight forced discharge.
         self._fd_floor_soc = 0.0
         # Whether a forcible discharge is currently active. The LUNA2000
@@ -701,7 +705,10 @@ class HuaweiBatteryAdapter(BatteryControlAdapter):
 
     @property
     def supports_forced_charge(self) -> bool:
-        return True
+        # (#1509) The charge is a service on the battery device and there is
+        # no other charge control: no device, no charge. The plan asks the
+        # same (``charge_command_configured``), so it plans none it can't run.
+        return bool(self._inverter_device_id)
 
     @property
     def supports_forced_discharge(self) -> bool:
@@ -756,6 +763,13 @@ class HuaweiBatteryAdapter(BatteryControlAdapter):
             await self._send_sale(power_w)
             self._forcible_discharging = bool(self._force_discharge_entity)
             return
+        # (#1509) what forcible_discharge_soc takes: no more than the
+        # battery's own maximum, a target of 12-100 % (a lower reserve was
+        # refused on every try)
+        watts = self._within_device_max(
+            watts, "storage_maximum_discharging_power")
+        floor_soc = float(max(self.SOC_SERVICE_MIN, int(floor_soc)))
+        self._fd_floor_soc = floor_soc
         record = self._device_sale_record()
         if (self._forcible_discharging
                 and abs(watts - self._last_force_discharge_w) < 100.0  # type: ignore[operator]  # set together with _forcible_discharging
@@ -840,6 +854,42 @@ class HuaweiBatteryAdapter(BatteryControlAdapter):
             return False
         return bool(self._device_sale_record()["sellers"] - {id(self)})
 
+    #: (#1509) the lowest target the forcible ``*_soc`` services take
+    SOC_SERVICE_MIN = 12
+
+    def _within_device_max(self, watts: float, key: str) -> float:
+        """(#1509) ``watts``, at most the battery's own maximum for ``key``.
+
+        The forcible services refuse a power above the battery's maximum
+        charge or discharge power ("Power cannot be more than … W").
+        ``huawei_solar`` shows that maximum as the range of its number
+        ``<inverter serial>_<key>``, so it is read there. Not found or not a
+        number: ``watts`` as asked, and the device answers."""
+        from ..units import finite_float
+        watts = max(0.0, float(watts))
+        try:
+            from homeassistant.helpers import device_registry as dr
+            from homeassistant.helpers import entity_registry as er
+            dev = dr.async_get(self._hass).async_get(self._inverter_device_id)
+            ents = er.async_get(self._hass)
+            idents = _huawei_identifiers(dev)
+        except Exception:  # noqa: BLE001 — a lookup never costs the command
+            return watts
+        for ident in idents:
+            try:
+                entity_id = ents.async_get_entity_id(
+                    "number", "huawei_solar",
+                    f"{ident.split('/', 1)[0]}_{key}")
+                state = self._hass.states.get(entity_id) if entity_id else None
+                if state is None:
+                    continue
+                top = finite_float(state.attributes.get("max"))
+            except Exception:  # noqa: BLE001 — not a number: not this one
+                continue
+            if top > 0:
+                return min(watts, top)
+        return watts
+
     async def _issue_stop(self) -> bool:
         """Raw stop (service or number-entity). True on success."""
         self._sent_stop = True       # (#1178) no shared limit write after it
@@ -869,10 +919,10 @@ class HuaweiBatteryAdapter(BatteryControlAdapter):
 
     async def _stop_forced_charge(self) -> ChargeStatus:
         """The forced charge's stop, through the charge adapter. (#1178) It
-        sends one only with a device id in its own config; then the shared
-        discharge limit is not written right after it."""
-        if (getattr(self._charge_adapter, "config", None) or {}).get(
-                "inverter_device_id"):
+        sends one only with a battery device (#1509: the one found here);
+        then the shared discharge limit is not written right after it."""
+        found = getattr(self._charge_adapter, "device_id", None)
+        if callable(found) and found():
             self._sent_stop = True
         return await self._charge_adapter.stop_forced_charge()
 
@@ -1072,9 +1122,11 @@ class HuaweiBatteryAdapter(BatteryControlAdapter):
             self._last_intent = BatteryIntent.FORCE_CHARGE
             return
         from .force_charge import ChargeCommand, ChargeCommandStatus
+        # (#1509) the service refuses more than the battery's own maximum
         cmd = ChargeCommand(
             target_soc=target_soc,
-            max_power_w=charge_power_w,
+            max_power_w=self._within_device_max(
+                charge_power_w, "storage_maximum_charging_power"),
             duration_minutes=duration_min,
         )
         status = await self._charge_adapter.start_forced_charge(cmd)
@@ -1110,6 +1162,12 @@ class HuaweiBatteryAdapter(BatteryControlAdapter):
         # a stop that landed, so a dropped Modbus write is retried next
         # cycle instead of being remembered as a success.
         if self._force_charge_already_stopped():
+            return
+        if not self._forcible_charging and self._sibling_sells():
+            # (#1509) no charge of this pack runs, and the device's one stop
+            # would end another pack's sale (#1275): nothing to send
+            self._last_error = None
+            self._last_intent = BatteryIntent.STOP_FORCE_CHARGE
             return
         from .force_charge import ChargeCommandStatus
         status = await self._stop_forced_charge()
