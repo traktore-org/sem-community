@@ -8275,10 +8275,10 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
                 self._today_surplus_hours = [False] * 24
                 self._today_ev_hours = [False] * 24
                 self._tracker_date = today_date
-                # (#1022) the solar downtime figure is per day — same clock
-                _rdr = getattr(self, "_sensor_reader", None)
-                if _rdr is not None and hasattr(_rdr, "reset_solar_downtime"):
-                    _rdr.reset_solar_downtime()
+                # (#1569) The solar downtime figure is per day, and the
+                # reader starts each date's count itself, at the top of
+                # the read. A reset here came after the analytics had
+                # settled the new day with yesterday's minutes.
             # (#645) Decay is checked against its OWN persisted date, NOT the
             # in-memory tracker above — a restart re-initialises the tracker to
             # today and would swallow the rollover.
@@ -14739,16 +14739,18 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
     def _solar_day_counts(self, power: PowerReadings) -> bool:
         """(#1022) Does today still count for the learners? Same rule as
         the ledgers: dark minutes over the limit, or a persisted dark mark
-        from before a restart, and it does not."""
-        from .forecast_ledger import DARK_DAY_MAX_MIN
+        from before a restart, and it does not.
 
-        try:
-            dark = float(getattr(power, "solar_downtime_min_today", 0.0) or 0.0)
-        except (TypeError, ValueError):
-            dark = 0.0
+        (#1569) The minutes and the mark are of ONE day: the reading's own
+        date, the date the tracker files today under. SEM's day clock
+        (#645) answers only for a reading that names no date; on the first
+        cycle after midnight that clock still names yesterday."""
+        from .forecast_ledger import DARK_DAY_MAX_MIN, dark_minutes_on
+
         led = getattr(self, "_forecast_ledger", None)
-        # (#645) SEM's own day clock, not a second one
-        _day = getattr(self, "_tracker_date", None)
+        _day = (getattr(power, "solar_downtime_day", None)
+                or getattr(self, "_tracker_date", None))
+        dark = dark_minutes_on(power, "" if _day is None else str(_day))
         marked = led is not None and _day is not None and led.is_dark(str(_day))
         return dark <= DARK_DAY_MAX_MIN and not marked
 

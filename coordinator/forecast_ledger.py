@@ -59,6 +59,25 @@ DEFAULT_MAX_DAYS: int = 120
 DARK_DAY_MAX_MIN: float = 30.0
 
 
+def dark_minutes_on(power: Any, day: str) -> float:
+    """(#1569) The solar dark minutes of ``day``, from this cycle's reading.
+
+    The reading says which local date its minutes belong to
+    (``solar_downtime_day``). Minutes of another date are none of this
+    day's: on the first cycle after midnight they were yesterday's, and
+    ``settle_day`` marked the new day dark for good. A reading that names
+    no date (an older stand-in) keeps its minutes, as before. Never raises.
+    """
+    try:
+        minutes = float(getattr(power, "solar_downtime_min_today", 0.0) or 0.0)
+    except (TypeError, ValueError):
+        return 0.0
+    own = getattr(power, "solar_downtime_day", None)
+    if own is not None and str(own) != str(day):
+        return 0.0
+    return minutes
+
+
 @dataclass(frozen=True)
 class HorizonAccuracy:
     """How a given horizon has actually performed."""

@@ -1229,7 +1229,7 @@ class AnalyticsCycleMixin(_TypedHost):
         """
         from datetime import timedelta
 
-        from .forecast_ledger import ForecastLedger
+        from .forecast_ledger import ForecastLedger, dark_minutes_on
 
         led = getattr(self, "_forecast_ledger", None)
         if led is None:
@@ -1247,8 +1247,9 @@ class AnalyticsCycleMixin(_TypedHost):
 
         # Settle today with what has actually arrived (idempotent). (#1022)
         # A day the solar input was dark for is marked, not settled.
+        # (#1569) …by its OWN dark minutes, never the day before's.
         actual = getattr(energy, "daily_solar", None)
-        dark_min = getattr(power, "solar_downtime_min_today", 0.0)
+        dark_min = dark_minutes_on(power, today_s)
         if actual is not None and led.settle_day(today_s, actual, dark_min):
             self._persist_forecast_ledger(led)
 

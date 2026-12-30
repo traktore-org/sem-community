@@ -382,6 +382,47 @@ def _safe(fn: Callable[[], dict[str, dict[str, int]]] | Callable[[], list[dict[s
         return f"unavailable ({e})"
 
 
+def _forecast_ledger_view(coordinator: Any) -> dict[str, Any]:
+    """(#1569) Why the forecast's "N of 7 days" stands where it does.
+
+    The last 7 days of the active forecast ledger, by date: the forecast
+    kept for each horizon, the day's solar kWh, and whether the day was
+    left out because the solar reading was missing in daylight. Beside
+    them, the reader's dark minutes and the date they belong to. Dates
+    and numbers only, no entity ids. Never raises: the download is the
+    debugging tool.
+    """
+    try:
+        return _ledger_view(coordinator)
+    except Exception as e:  # noqa: BLE001
+        return {"error": f"unavailable ({e})"}
+
+
+def _ledger_view(coordinator: Any) -> dict[str, Any]:
+    led = getattr(coordinator, "_forecast_ledger", None)
+    days: list[dict[str, Any]] = []
+    if led is not None:
+        for day in led.days()[-7:]:
+            days.append({
+                "date": day,
+                "today_kwh": led.forecast_for(day, 0),
+                "tomorrow_kwh": led.forecast_for(day, 1),
+                "d2_kwh": led.forecast_for(day, 2),
+                "actual_kwh": led.actual_for(day),
+                "dark": led.is_dark(day),
+            })
+    reader = getattr(coordinator, "_sensor_reader", None)
+    dark_s = getattr(reader, "_solar_dark_s_today", None)
+    return {
+        "days": days,
+        "days_d1": None if led is None else led.settled_samples(1),
+        "days_d2": None if led is None else led.settled_samples(2),
+        "solar_dark_min_today": (None if dark_s is None
+                                 else round(float(dark_s) / 60.0, 1)),
+        "solar_dark_day": getattr(reader, "_solar_dark_day", None),
+    }
+
+
 async def async_get_config_entry_diagnostics(
     hass: HomeAssistant, entry: SEMConfigEntry
 ) -> dict[str, Any]:
@@ -1002,6 +1043,8 @@ async def async_get_config_entry_diagnostics(
             "corrected_floor": data.get("forecast_corrected_floor"),
             "intraday_forecast": bool((getattr(coordinator, "config", None) or {})
                                       .get("intraday_forecast", False)),
+            # (#1569) the ledger behind "N of 7 days", day by day
+            "ledger": _forecast_ledger_view(coordinator),
         },
         # (#1088) grid CO2 intensity for the CO2 books: where it comes from
         # (configured / detected / none — never the id), the value, whether
