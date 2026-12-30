@@ -15,7 +15,7 @@ import time
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from enum import Enum
-from typing import Any, cast
+from typing import Any, Callable, cast
 
 from homeassistant.core import HomeAssistant
 
@@ -528,56 +528,102 @@ class HuaweiChargeAdapter(BatteryChargeAdapter):
     """Huawei SUN2000 + LUNA2000 forced charge via huawei_solar integration.
 
     Uses the `huawei_solar.forcible_charge_soc` service which sets:
-    - Target SOC
-    - Charge power (limited by AC coupling, typically 2.5-5 kW)
-    - Duration (max 1440 min)
+    - Target SOC (12-100 %)
+    - Charge power (at most the battery's own maximum, checked by the service)
+    It runs until the target or a stop: the SOC service has no duration.
     """
+
+    #: (#1509, class 26) Where the battery device comes from. Nothing in
+    #: setup writes ``inverter_device_id``: ``HuaweiBatteryAdapter`` finds
+    #: the device in the registry and hands its own lookup here, so the
+    #: charge, its stop and the sale take one device. Built alone (no
+    #: owner), the part reads its settings.
+    device_lookup: "Callable[[], str] | None" = None
+
+    def device_id(self) -> str:
+        """The battery device the forcible services take; "" = none."""
+        lookup = self.device_lookup
+        if lookup is None:
+            return str(self.config.get("inverter_device_id", "") or "")
+        try:
+            return str(lookup() or "")
+        except Exception:  # noqa: BLE001 — an owner that cannot say: none
+            return ""
+
+    #: (#1509) the target range ``forcible_charge_soc`` takes (its schema)
+    SOC_RANGE = (12, 100)
+    #: (#1509) a standing charge is not sent again for a smaller change
+    RESEND_W = 100.0
+    #: (#1509) the (target %, power W) of SEM's last send
+    _sent: "tuple[int, int] | None" = None
+
+    def _stands(self, target: int, power: int) -> bool:
+        """(#1509) SEM's charge runs with these numbers: nothing to send. A
+        re-send writes four registers on every cycle, which the LUNA2000
+        does not take (the sale's rule, #523)."""
+        sent = self._sent
+        return (self._active and not self._start_late and not self._start_fails
+                and sent is not None and sent[0] == target
+                and abs(sent[1] - power) < self.RESEND_W)
+
+    def forget_sent(self) -> None:
+        """(#1509 review) Another command reached the device (a sale, a
+        stop): SEM's last charge no longer runs, so the next one goes out."""
+        self._active, self._target_soc, self._sent = False, 0.0, None
+        self._start_late = False
 
     async def start_forced_charge(self, command: ChargeCommand) -> ChargeStatus:
         """Start forced charge via huawei_solar.forcible_charge_soc."""
-        device_id = self.config.get("inverter_device_id", "")
+        device_id = self.device_id()
         if not device_id:
             return ChargeStatus(
                 status=ChargeCommandStatus.FAILED,
-                message="No inverter_device_id configured",
+                message="no Huawei battery device found (inverter_device_id)",
             )
+        # (#1509) only the fields the service lists: it refuses any other
+        # (a ``duration`` was sent, and it belongs to ``forcible_charge``)
+        lo, hi = self.SOC_RANGE
+        target = min(hi, max(lo, int(command.target_soc)))
+        power = max(0, int(command.max_power_w))
 
         waits = (self._start_write_out(device_id)
                  or await self._late_start_no(device_id)   # (review 2)
                  or self._start_call_waits())
         if waits is not None:                       # (#1516)
             return waits
+        if self._stands(target, power):
+            return ChargeStatus(
+                status=ChargeCommandStatus.CHARGING,
+                target_soc=self._target_soc,
+                charge_power_w=float(self._sent[1]) if self._sent else 0.0,
+                message="Forced charge active",
+            )
         try:
             # (#1516) it waits for the answer: a "no" reaches the except
             await async_call_answered(
                 self.hass,
                 "huawei_solar",
                 "forcible_charge_soc",
-                {
-                    "device_id": device_id,
-                    "target_soc": int(command.target_soc),
-                    "power": int(command.max_power_w),
-                    "duration": command.duration_minutes,
-                },
+                {"device_id": device_id, "target_soc": target, "power": power},
             )
             self._start_call_ok()
             self._active = True
             self._target_soc = command.target_soc
+            self._sent = (target, power)
             _LOGGER.info(
-                "Huawei forced charge started: target=%d%%, power=%dW, duration=%dmin",
-                command.target_soc,
-                command.max_power_w,
-                command.duration_minutes,
+                "Huawei forced charge started: target=%d%%, power=%dW",
+                target, power,
             )
             return ChargeStatus(
                 status=ChargeCommandStatus.CHARGING,
                 target_soc=command.target_soc,
-                charge_power_w=command.max_power_w,
+                charge_power_w=float(power),
                 message="Forced charge active",
             )
         except AnswerLate:
             # (#1516) the write goes on and may land: SEM's, as before
             self._active, self._target_soc = True, command.target_soc
+            self._sent = (target, power)
             self._start_late = True                 # (review 2) read later
             return ChargeStatus(
                 status=ChargeCommandStatus.CHARGING,
@@ -608,21 +654,18 @@ class HuaweiChargeAdapter(BatteryChargeAdapter):
         here was retried every cycle for the life of the install and left
         "stop_forced_charge failed" standing in diagnostics as the last word.
 
-        Read the review note on the START side before touching this: nothing
-        in production ever writes ``inverter_device_id`` into the config this
-        object holds — ``HuaweiBatteryAdapter`` autodetects it into its OWN
-        ``_inverter_device_id`` and does not pass it down — so on Huawei this
-        branch is the only branch, and ``start_forced_charge`` above answers
-        the same permanent gap with FAILED. That is this very class on the
-        paired command, and closing it would switch grid charging ON for
-        every Huawei install at once, so it needs a decision, not a sweep.
+        (#1509) The device comes from ``device_id()``: the one the owner
+        found, the same one the start used. Before, this part read only its
+        settings, which no install has, so no Huawei grid charge ever ran.
+        The grid charge stays the user's choice: the scheduler plans none
+        unless it is switched on (``battery_charge_scheduler_enabled``).
         """
-        device_id = self.config.get("inverter_device_id", "")
+        device_id = self.device_id()
         if not device_id:
             self._active = False
             self._target_soc = 0.0
             return _say_nothing_to_stop(
-                self, "no inverter_device_id configured")
+                self, "no Huawei battery device found")
 
         waits = self._stop_write_out(device_id) or self._stop_waits()
         if waits is not None:                       # (#1362, #1516)

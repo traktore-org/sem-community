@@ -124,10 +124,20 @@ class TestTheAdapters:
             fake = SimpleNamespace(supports_forced_charge=ok)
             assert BatteryControlAdapter.charge_command_configured.fget(fake) is ok
 
-    def test_huawei_and_goodwe_never_say_no(self):
+    def test_huawei_and_goodwe_answer_from_their_setup(self):
+        """(#1509) No live gate: Huawei says no only without a battery
+        device (found once, in the registry), GoodWe only without its work
+        mode select. Before, both said yes and the start then refused."""
         from custom_components.solar_energy_management.coordinator.battery_adapters import (
             goodwe, huawei,
         )
         for cls in (huawei.HuaweiBatteryAdapter, goodwe.GoodWeBatteryAdapter):
             assert "charge_command_configured" not in cls.__dict__
-            assert cls.supports_forced_charge.fget(SimpleNamespace()) is True
+        hw = huawei.HuaweiBatteryAdapter.supports_forced_charge.fget
+        assert hw(SimpleNamespace(_inverter_device_id="dev1")) is True
+        assert hw(SimpleNamespace(_inverter_device_id="")) is False
+        gw = goodwe.GoodWeBatteryAdapter.supports_forced_charge.fget
+        part = SimpleNamespace(charge_actuator=lambda: "select.gw_work_mode")
+        assert gw(SimpleNamespace(_charge_adapter=part)) is True
+        part = SimpleNamespace(charge_actuator=lambda: "")
+        assert gw(SimpleNamespace(_charge_adapter=part)) is False

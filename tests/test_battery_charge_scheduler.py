@@ -157,7 +157,9 @@ class TestHuaweiAdapter:
         mock_hass.services.async_call.assert_called_once_with(
             "huawei_solar",
             "forcible_charge_soc",
-            {"device_id": "abc123", "target_soc": 80, "power": 3000, "duration": 240},
+            # (#1509) the fields forcible_charge_soc lists, no "duration":
+            # the real service refuses any other (this mock took it)
+            {"device_id": "abc123", "target_soc": 80, "power": 3000},
             blocking=True,      # (#1516) a "no" must reach SEM
         )
 
@@ -169,7 +171,7 @@ class TestHuaweiAdapter:
         status = await adapter.start_forced_charge(cmd)
 
         assert status.status == ChargeCommandStatus.FAILED
-        assert "No inverter_device_id" in status.message
+        assert "no Huawei battery device found" in status.message
 
     @pytest.mark.asyncio
     async def test_start_forced_charge_service_error(self, mock_hass, huawei_config):

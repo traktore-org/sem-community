@@ -407,15 +407,16 @@ class TestWhatStays:
 # 3b. A battery counts by what its command will really write
 # ─────────────────────────────────────────────────────────────────
 
-def _huawei(hass, *, id_in_config=True):
+def _huawei(hass, *, id_in_config=True, device=True):
     """``id_in_config=False`` is production's shape: the device id is found
-    by the battery adapter and never reaches its charge adapter's config."""
+    by the battery adapter, and (#1509) its charge part takes that one.
+    ``device=False``: no battery device was found at all."""
     cfg = {"battery_discharge_control_entity": LIMIT,
            "battery_max_discharge_power": MAX_W}
-    if id_in_config:
+    if id_in_config and device:
         cfg["inverter_device_id"] = "luna"
     a = HuaweiBatteryAdapter(hass, cfg)
-    a._inverter_device_id = "luna"
+    a._inverter_device_id = "luna" if device else ""
     a._startup_orphan_checked = True
     return a
 
@@ -526,16 +527,34 @@ class TestWhatTheCommandWillWrite:
 
     async def test_a_charge_stop_that_sends_nothing_leaves_no_quiet_cycle(
             self, monkeypatch):
-        """The charge adapter has no device id of its own, so its stop
-        sends nothing: the hold beside it lands that cycle."""
+        """No battery device was found, so the charge stop sends nothing:
+        the hold beside it lands that cycle. (#1509: before, production's
+        shape sent nothing either, because the charge part never got the
+        device — which is why no Huawei grid charge ever ran.)"""
         hass = _Hass()
-        b1, b2 = _huawei(hass), _huawei(hass, id_in_config=False)
+        b1, b2 = _huawei(hass), _huawei(hass, device=False)
         stub = _stub(hass, {"b1": b1, "b2": b2})
         stop = BatteryDecision(battery_id="b2",
                                intent=BatteryIntent.STOP_FORCE_CHARGE, reason="stop")
         await _cycle(monkeypatch, stub, {"b1": _hold("b1"), "b2": stop})
         assert [c for c in hass.calls if c[1] == "stop_forcible_charge"] == []
         assert hass.value(LIMIT) == 0.0
+
+    async def test_production_shape_sends_the_stop_and_waits(self, monkeypatch):
+        """(#1509) The device found by the battery adapter: the charge
+        stop goes out to it, and the hold waits for the next cycle."""
+        hass = _Hass()
+        b1, b2 = _huawei(hass), _huawei(hass, id_in_config=False)
+        stub = _stub(hass, {"b1": b1, "b2": b2})
+        stop = BatteryDecision(battery_id="b2",
+                               intent=BatteryIntent.STOP_FORCE_CHARGE, reason="stop")
+        start = len(hass.calls)
+        await _cycle(monkeypatch, stub, {"b1": _hold("b1"), "b2": stop})
+        calls = _calls_of(hass, start)
+        assert [c[2] for c in calls if c[1] == "stop_forcible_charge"] == [
+            {"device_id": "luna"}]
+        assert not [c for c in calls if c[2].get("entity_id") == LIMIT], \
+            "a write right after a stop"
 
     async def test_a_sale_that_stops_going_out_gives_the_hold_back(self, monkeypatch):
         """b2 sold, then its sale was withdrawn after refusals (#840). Its

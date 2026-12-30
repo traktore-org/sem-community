@@ -44,7 +44,10 @@ class GoodWeBatteryAdapter(BatteryControlAdapter):
 
     @property
     def supports_forced_charge(self) -> bool:
-        return True
+        # (#1509, class 26) The charge sets the work mode select and refuses
+        # without it, and setup never writes that setting: no select, no
+        # charge. The plan asks the same, so it plans none it can't run.
+        return bool(self._charge_adapter.charge_actuator())
 
     async def command_normal(self) -> None:
         # (#1181) Off and the unload hand-back come here: only the stop sets
