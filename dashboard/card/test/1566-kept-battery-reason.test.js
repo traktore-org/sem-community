@@ -9,8 +9,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { keptNowReason, KEPT_CODES } from '../src/util/plan-why.js';
-import { focusBlock } from '../src/util/next-plan-chart.js';
-import { mount, S } from './card-harness.js';
+import { focusBlock, planRows, chartWindow } from '../src/util/next-plan-chart.js';
+import { mount, S, TZ } from './card-harness.js';
 
 const tr = JSON.parse(readFileSync(new URL('../../translations.json', import.meta.url), 'utf8'));
 const EN = tr.en;
@@ -72,19 +72,27 @@ test('the Plan card: the running "From grid" block says the live reason', () => 
     assert.equal(el._focusReason(block(false), el._plan()), EN.next_reason_house_grid);
 });
 
-test('the Plan card: the block the chart hands over keeps its running mark', () => {
+test('the Plan card: the plan of the report, through the chart, at 12:42', () => {
+    // the house buys 12:26 – 14:00 and again from 20:00; the battery feeds it in between
     const now = Date.parse('2026-12-30T12:42:00+01:00');
-    const rows = [{ key: 'grid', kind: 'grid', blocks: [
-        { s: now - 16 * 6e4, e: now + 78 * 6e4, kwh: 0.3, run: true },
-        { s: now + 7 * 3.6e6, e: now + 11 * 3.6e6, kwh: 3.9, run: false }] }];
+    const slot = (from, to, w) => ({ start: '2026-12-30T' + from + ':00+01:00', end: '2026-12-30T' + to + ':00+01:00', home_grid_w: w });
+    const plan = { computed_at: '2026-12-30T12:26:00+01:00', blocks: [], demands: [], slots: [
+        slot('12:26', '13:00', 190), slot('13:00', '14:00', 190), slot('14:00', '20:00', 0), slot('20:00', '23:00', 1300)] };
+    const rows = planRows({ win: chartWindow(now, 'today', TZ), nowMs: now, plan });
+    const grid = rows.find((r) => r.kind === 'grid');
+    assert.equal(grid.blocks.length, 2);
     const el = card(batt('battery_peak_hold_cover'));
     const running = focusBlock(rows, now, null);
-    assert.equal(running.run, true);
-    assert.equal(el._focusReason(running, el._plan()), EN.why_reason_battery_peak_hold_cover);
+    assert.equal(running.row.kind, 'grid');
+    assert.equal(running.run, true, 'the chart marks the block over now');
+    assert.equal(el._focusReason(running, plan), EN.why_reason_battery_peak_hold_cover);
     // the user picked the evening block: the live reason is not about that hour
-    const picked = focusBlock(rows, now, 'grid:' + rows[0].blocks[1].s);
+    const picked = focusBlock(rows, now, 'grid:' + grid.blocks[1].s);
     assert.equal(picked.run, false);
-    assert.equal(el._focusReason(picked, el._plan()), EN.next_reason_house_grid);
+    assert.equal(el._focusReason(picked, plan), EN.next_reason_house_grid);
+    // an hour later the first block is over: nothing runs on the grid row
+    const later = planRows({ win: chartWindow(now, 'today', TZ), nowMs: now + 2 * 3.6e6, plan });
+    assert.ok(!later.find((r) => r.kind === 'grid').blocks.some((x) => x.run));
 });
 
 test('the Plan card: no kept reason, the old words', () => {
