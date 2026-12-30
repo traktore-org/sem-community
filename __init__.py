@@ -2637,14 +2637,17 @@ from .charger_refs import STATE_MUST_MATCH as _STATE_HEAL_MUST_MATCH  # noqa: E4
 def _holds_a_link_as_charging(hass: HomeAssistant, charger: dict[str, Any]) -> bool:
     """(#1142) A save with no plug sensor whose charging sensor says only
     that the box is online: what setup picked for a Zaptec before #1142.
-    The forms ask for both sensors, so only SEM's own save looks like this."""
+    The forms ask for both sensors, so only SEM's own save looks like this.
+
+    (#1577) Or only that a car is plugged in: a "Car connected" sensor
+    that setup took for the charge before #1577."""
     eid = str(charger.get("ev_charging_sensor") or "")
     if charger.get("ev_connected_sensor") or not eid:
         return False
     from homeassistant.helpers import entity_registry as er
-    from .hardware_detection import says_a_link
+    from .hardware_detection import never_says_charging
     entry = er.async_get(hass).async_get(eid)
-    return entry is not None and says_a_link(entry)
+    return entry is not None and never_says_charging(entry)
 
 
 def _own_saves(hass: HomeAssistant) -> Dict[str, Dict[str, Any]]:
@@ -2720,8 +2723,9 @@ def _fill_state_sensors_of_own_save(hass: HomeAssistant, chargers: Any) -> list[
                     {k: c.get(k) for k in swap})
             if link:
                 _LOGGER.warning(
-                    "Saved EV charger %s: %s says the charger is online, not "
-                    "that a car charges; no longer read as charging (#1142).",
+                    "Saved EV charger %s: %s says the charger is online or a "
+                    "car is plugged in, not that a car charges; no longer "
+                    "read as charging (#1142, #1577).",
                     c.get("id"), c.get("ev_charging_sensor"))
             c = {**c, **swap, **add}
             if link and "ev_charging_sensor" not in add:

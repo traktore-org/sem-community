@@ -630,8 +630,9 @@ def drop_refused(refs: List[dict[str, Any]], live_by_device: Dict[str, Dict[str,
 
 
 def _log_refused(where: str, gone: Dict[str, Any]) -> None:
-    """Say what a start took out of a save, and why. Only the link rule
-    (#1143) refuses a state role; every other refused key is a site limit."""
+    """Say what a start took out of a save, and why. Only the link and plug
+    rules (#1143, #1577) refuse a state role; every other refused key is a
+    site limit."""
     link = {k: v for k, v in gone.items() if k in STATE_ROLES}
     site = {k: v for k, v in gone.items() if k not in STATE_ROLES}
     if site:
@@ -640,8 +641,9 @@ def _log_refused(where: str, gone: Dict[str, Any]) -> None:
             "SEM no longer writes it (#804, #1144).", where, site)
     if link:
         _LOGGER.warning(
-            "%s: %s says the charger is online, not that a car charges; SEM "
-            "no longer reads it as charging (#1142, #1143).", where, link)
+            "%s: %s says the charger is online or a car is plugged in, not "
+            "that a car charges; SEM no longer reads it as charging (#1142, "
+            "#1143, #1577).", where, link)
 
 
 def hold_new_state(refs: List[dict[str, Any]], ran: Dict[str, dict[str, Any]],
@@ -983,6 +985,7 @@ def async_reconcile(hass: HomeAssistant, entry: ConfigEntry) -> Optional[List[di
 
     from .hardware_detection import (
         link_as_charging,
+        plug_as_charging,
         service_fields,
         site_limit_controls,
     )
@@ -992,7 +995,9 @@ def async_reconcile(hass: HomeAssistant, entry: ConfigEntry) -> Optional[List[di
         # can be read now (a save with no field name)
         return (site_limit_controls(card, ereg.async_get,
                                     lambda svc: service_fields(hass, svc))
-                + link_as_charging(card, ereg.async_get))
+                + (link_as_charging(card, ereg.async_get)
+                   # (#1577) a plug never says a car charges either
+                   or plug_as_charging(card, ereg.async_get)))
 
     # (#1144) the primary charger's old flat keys are read when its card
     # has none: a site limit there would come back the moment the card's

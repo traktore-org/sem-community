@@ -104,7 +104,7 @@ class EVChargerDetector:
                 if knows_status(state.state) or state.state in ("0", "1"):
                     return True
                 options = (getattr(state, "attributes", None) or {}).get(
-                    "options")
+                    "options") or self._unlisted_states(entity_id)
                 return _options_answer_both_ways(options, sensor_type)
 
             else:
@@ -112,6 +112,20 @@ class EVChargerDetector:
 
         except (ValueError, TypeError):
             return False
+
+    def _unlisted_states(self, entity_id: str) -> Optional[Tuple[str, ...]]:
+        """(#1577) The states of a status sensor that lists none: syssi's
+        go-e "Car state" (an ``enum`` with no options). Without them the
+        wizard refused the sensor SEM prefilled whenever no car was in."""
+        from .coordinator.charger_adapters.status_enum import GOE_CAR_STATES
+        try:
+            entry = self._entity_registry.async_get(entity_id)
+        except Exception:  # noqa: BLE001 — no registry answer: no states
+            return None
+        if entry is not None and getattr(entry, "platform", None) in \
+                _GOE_PLATFORMS and _goe_car_state(entry):
+            return GOE_CAR_STATES
+        return None
 
     def validate_ev_configuration(self, config: Dict[str, str]) -> Dict[str, str]:
         """Validate EV charger configuration.
@@ -357,6 +371,36 @@ def says_a_link(entry: RegistryEntry) -> bool:
             and _declared_dc(entry) == "connectivity")
 
 
+#: (#1577) The two go-e integrations that build "Car connected" from
+#: go-e's ``car`` key: syssi's MQTT one and marq24's HTTP one.
+_GOE_PLATFORMS = ("goecharger_mqtt", "goecharger_api2")
+
+
+def says_a_plug(entry: RegistryEntry) -> bool:
+    """(#1577) Is this a binary sensor that says a car is plugged in?
+
+    Home Assistant's class ``plug`` says so in every language. go-e's "Car
+    connected" says so too, on both go-e integrations: it is on for every
+    car state above Idle (charging, waiting for the car, complete, error).
+    syssi's sets no class, so its go-e key is read (``car`` with index 1;
+    marq24: index 0), never the name. A plug never says a car charges: SEM
+    read a full car that drew nothing as charging."""
+    if not str(getattr(entry, "entity_id", "")).startswith("binary_sensor."):
+        return False
+    if _declared_dc(entry) == "plug":
+        return True
+    return (getattr(entry, "platform", None) in _GOE_PLATFORMS
+            and any(k[-2:] in (("car", "0"), ("car", "1"))
+                    for k in _goe_keys(entry)))
+
+
+def never_says_charging(entry: RegistryEntry) -> bool:
+    """(#1142, #1577) A binary sensor that is never "a car charges": a link
+    (the box is online) or a plug (a car is plugged in). Every name rule
+    for the charging sensor skips one."""
+    return says_a_link(entry) or says_a_plug(entry)
+
+
 def says_a_site_limit(entity_id: str, entry: RegistryEntry | None = None) -> bool:
     """(#1144) Is this number the current limit of a whole site?
 
@@ -460,6 +504,19 @@ def link_as_charging(charger: Any, entry_of: Callable[[Any], None] | Callable[[s
     eid = charger.get("ev_charging_sensor")
     entry = entry_of(str(eid)) if eid else None
     return ("ev_charging_sensor",) if entry is not None and says_a_link(entry) else ()
+
+
+def plug_as_charging(charger: Any, entry_of: Callable[[Any], None] | Callable[[str], RegistryEntry | None] = lambda eid: None) -> Tuple[str, ...]:
+    """(#1577) ``("ev_charging_sensor",)`` when a charger config reads a
+    plug sensor as "a car charges" — go-e's "Car connected", which setup
+    took for the charge before #1577 by the word "car" in its name. It
+    never says a car charges, whoever saved it. ``entry_of`` as in
+    :func:`link_as_charging`; without an entry, nothing is said."""
+    if not isinstance(charger, dict):
+        return ()
+    eid = charger.get("ev_charging_sensor")
+    entry = entry_of(str(eid)) if eid else None
+    return ("ev_charging_sensor",) if entry is not None and says_a_plug(entry) else ()
 
 
 def _pauses_the_charge(entry: Any) -> bool:
@@ -951,6 +1008,26 @@ def _reject_link_as_charging(result: Dict[str, str], entities: list[Any]) -> Non
         result.pop("ev_charging_sensor", None)
 
 
+def _reject_plug_as_charging(result: Dict[str, str], entities: list[Any]) -> None:
+    """(#1577, bug class 42) Never read a plug sensor as "a car charges".
+
+    go-e's "Car connected" is on while a car is plugged in: full, waiting
+    or charging. A name rule that took it for the charge saw a charge with
+    0 W. Dropped, not swapped, as for a link sensor (#1142): with no
+    charging sensor SEM reads the charge from the power. The plug role
+    keeps it."""
+    eid = str(result.get("ev_charging_sensor") or "")
+    if not eid:
+        return
+    entry = next((e for e in entities or ()
+                  if str(getattr(e, "entity_id", "")) == eid), None)
+    if entry is not None and says_a_plug(entry):
+        _LOGGER.info(
+            "discovery: %s says a car is plugged in, not that it charges — "
+            "not adopting it as ev_charging_sensor (#1577)", eid)
+        result.pop("ev_charging_sensor", None)
+
+
 def _reject_reboot_control(result: Dict[str, str], entities: list[Any] | None = None) -> None:
     """(#804) Drop a device-RESTART entity from any control role.
 
@@ -994,6 +1071,7 @@ def apply_charger_discovery_guards(result: Dict[str, str], entities: list[Any]) 
     _reject_capability_sensor(result, entities)
     _reject_reboot_control(result, entities)
     _reject_link_as_charging(result, entities)
+    _reject_plug_as_charging(result, entities)
     _reject_site_limit_control(result, entities)
 
 
@@ -4754,7 +4832,7 @@ def _discover_goecharger(entities: list[RegistryEntry]) -> Dict[str, str]:
         if eid.startswith("binary_sensor.") and dc == "plug":
             result["ev_connected_sensor"] = eid
         if (eid.startswith("binary_sensor.") and "charg" in name
-                and not says_a_link(entry)):  # (#1142) "Charger" online
+                and not never_says_charging(entry)):  # (#1142, #1577)
             result["ev_charging_sensor"] = eid
         if eid.startswith("sensor.") and dc == "power":
             result["ev_charging_power_sensor"] = eid
@@ -4780,7 +4858,7 @@ def _discover_wallbox(entities: list[RegistryEntry]) -> Dict[str, str]:
         if eid.startswith("binary_sensor.") and "plug" in name:
             result["ev_connected_sensor"] = eid
         if (eid.startswith("binary_sensor.") and "charg" in name
-                and not says_a_link(entry)):  # (#1142) "Charger" online
+                and not never_says_charging(entry)):  # (#1142, #1577)
             result["ev_charging_sensor"] = eid
         if eid.startswith("sensor.") and dc == "power":
             result["ev_charging_power_sensor"] = eid
@@ -4827,7 +4905,7 @@ def _discover_zaptec(entities: list[RegistryEntry]) -> Dict[str, str]:
         # on while the box is online
         if eid.startswith("binary_sensor.") and (
             _uid.endswith("_charging") or "charg" in name
-        ) and not says_a_link(entry):
+        ) and not never_says_charging(entry):
             result["ev_charging_sensor"] = eid
         # (#1142) "Charger mode" is the charger's state: disconnected,
         # connected_requesting, connected_charging, connected_finished. Read
@@ -5207,9 +5285,9 @@ def _discover_from_hints(entities: list[RegistryEntry], hints: List[_ROLE]) -> D
             # it — the word hints are what matched it before.
             if dc == REBOOT_DEVICE_CLASS and rule.get("device_class") != dc:
                 continue
-            # (#1142) a link sensor says the box is online, never that a
-            # car charges, whatever its name holds
-            if rule["role"] == "ev_charging_sensor" and says_a_link(entry):
+            # (#1142, #1577) a link or plug sensor never says a car
+            # charges, whatever its name holds
+            if rule["role"] == "ev_charging_sensor" and never_says_charging(entry):
                 continue
             names = rule.get("names")
             if names and not any(_name_hit(name, n) for n in names):
@@ -5286,12 +5364,33 @@ def _goe_total_power(entities: list[Any]) -> Optional[str]:
     return found.get("total") or found.get("mean")
 
 
+def _goe_car_state(entry: Any) -> bool:
+    """(#1577) Is this syssi's "Car state": go-e's ``car`` key as an
+    ``enum`` sensor, whose states are ``idle``, ``charging``,
+    ``wait_for_car``, ``complete`` and the errors?
+
+    Only the ``enum`` one: marq24's raw "Car state [CODE]" holds the
+    number (1 is Idle, and a number above 0 reads as "on"), and its
+    "Car state" holds a word in the install's language."""
+    if (not str(getattr(entry, "entity_id", "")).startswith("sensor.")
+            or _declared_dc(entry) != "enum"):
+        return False
+    return any(k[-1:] == ("car",) or k[-2:] == ("car", "car")
+               for k in _goe_keys(entry))
+
+
 def _discover_goecharger_mqtt(entities: list[RegistryEntry]) -> Dict[str, str]:
     """Discover EV charger config from go-eCharger MQTT integration.
 
     HACS: syssi/homeassistant-goecharger-mqtt
     Uses number entities for current control (amp, ama).
     Start/stop via select entity (frc: 0=neutral, 1=off, 2=on).
+
+    (#1577) "Car connected" is the plug, on both go-e integrations: it is
+    on for every car state above Idle. The rule took it for the charge by
+    the word "car" in its name, so a full car read as charging. The charge
+    is syssi's "Car state"; marq24's box has none SEM can read, so the
+    power says it.
     """
     result: Dict[str, str] = {}
     own = _own_names(entities)
@@ -5299,11 +5398,10 @@ def _discover_goecharger_mqtt(entities: list[RegistryEntry]) -> Dict[str, str]:
         eid = entry.entity_id
         name = own.get(str(eid), "")
         dc = entry.original_device_class
-        if eid.startswith("binary_sensor.") and dc == "plug":
+        if eid.startswith("binary_sensor.") and says_a_plug(entry):
             result["ev_connected_sensor"] = eid
-        if (eid.startswith("binary_sensor.") and "car" in name
-                and not says_a_link(entry)):  # (#1142)
-            result.setdefault("ev_charging_sensor", eid)
+        if _goe_car_state(entry):
+            result["ev_charging_sensor"] = eid
         if eid.startswith("sensor.") and dc == "power":
             # a box with neither ``nrg`` 11 nor ``tpa`` keeps the old rule;
             # the guards still swap another circuit for the charge (#1576)
@@ -5339,7 +5437,7 @@ def _discover_openwb(entities: list[RegistryEntry]) -> Dict[str, str]:
         if eid.startswith("binary_sensor.") and ("plug" in name or "connect" in name):
             result["ev_connected_sensor"] = eid
         if (eid.startswith("binary_sensor.") and "charg" in name
-                and not says_a_link(entry)):  # (#1142) "Charger" online
+                and not never_says_charging(entry)):  # (#1142, #1577)
             result["ev_charging_sensor"] = eid
         if eid.startswith("sensor.") and dc == "power" and "charg" in name:
             result["ev_charging_power_sensor"] = eid
@@ -5490,7 +5588,7 @@ def _discover_v2c(entities: list[RegistryEntry]) -> Dict[str, str]:
         if eid.startswith("binary_sensor.") and "connect" in name:
             result["ev_connected_sensor"] = eid
         if (eid.startswith("binary_sensor.") and "charg" in name
-                and not says_a_link(entry)):  # (#1142) "Charger" online
+                and not never_says_charging(entry)):  # (#1142, #1577)
             result["ev_charging_sensor"] = eid
         if eid.startswith("sensor.") and dc == "power":
             result["ev_charging_power_sensor"] = eid
