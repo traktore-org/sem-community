@@ -244,6 +244,14 @@ class TestTheAdapter:
         assert adapter.actual_charging(_p(7000.0)) is True
 
 
+def _detector(registry):
+    detector = hd.EVChargerDetector.__new__(hd.EVChargerDetector)
+    detector.hass = MagicMock()
+    detector._entity_registry = MagicMock()
+    detector._entity_registry.async_get = registry.get
+    return detector
+
+
 class TestTheWords:
     def test_waiting_and_complete_say_a_car_in_and_no_charge(self):
         for word in ("wait_for_car", "complete"):
@@ -255,15 +263,31 @@ class TestTheWords:
         assert se.is_cable_present("idle") is None
 
     def test_the_setup_wizard_takes_car_state_in_any_state(self):
-        assert hd._options_answer_both_ways(SYSSI_STATES, "ev_charging")
+        """syssi's "Car state" lists no options: the wizard reads its states
+        from the source's list, so it takes the sensor at rest ("idle")."""
+        assert list(se.GOE_CAR_STATES) == SYSSI_STATES
         assert se.knows_status("unknown_error")
-        hass = MagicMock()
-        detector = hd.EVChargerDetector.__new__(hd.EVChargerDetector)
-        detector.hass = hass
+        assert not se.knows_status("idle")
+        entry = next(e for e in _syssi() if e.entity_id == S_STATE)
+        detector = _detector({S_STATE: entry})
         for state in SYSSI_STATES:
-            hass.states.get = lambda eid, s=state: SimpleNamespace(
-                state=s, attributes={"options": SYSSI_STATES})
+            detector.hass.states.get = lambda eid, s=state: SimpleNamespace(
+                state=s, attributes={})
             assert detector._validate_entity(S_STATE, "ev_charging"), state
+        # it is not a plug: "idle" and the errors say nothing about the cable
+        detector.hass.states.get = lambda eid: SimpleNamespace(
+            state="idle", attributes={})
+        assert not detector._validate_entity(S_STATE, "ev_connected")
+
+    def test_another_sensor_at_idle_is_still_refused(self):
+        other = _entry("sensor.box_state", "some_box", "u", "car", "enum",
+                       None)
+        for registry in ({"sensor.box_state": other}, {}):
+            detector = _detector(registry)
+            detector.hass.states.get = lambda eid: SimpleNamespace(
+                state="idle", attributes={})
+            assert not detector._validate_entity("sensor.box_state",
+                                                 "ev_charging")
 
     def test_no_word_says_two_things(self):
         for word in ("wait_for_car", "complete", "unknown_error"):
@@ -476,6 +500,37 @@ async def test_a_save_with_car_state_is_left_alone(hass):
 
 def _values(d):
     return json.dumps(d or {}, sort_keys=True, default=dict)
+
+
+async def test_syssi_own_save_heals_in_the_real_start_order(hass):
+    """At a start the refs step runs first, then the heal. Three starts:
+    the save ends with both sensors and stays there."""
+    from custom_components.solar_energy_management.const import DOMAIN
+    from custom_components.solar_energy_management.tests.ha_plugin import (
+        MockConfigEntry,
+    )
+    await _goe(hass)
+    saved = _own_save(hass, ev_connected_sensor=None,
+                      ev_charging_sensor=S_PLUG)
+    entry = MockConfigEntry(domain=DOMAIN, data={cr.LEGACY_KEY: saved})
+    entry.add_to_hass(hass)
+    cards = []
+    for _start in range(3):
+        cr.async_reconcile(hass, entry)
+        for name in ("data", "options"):
+            store = dict(getattr(entry, name) or {})
+            healed = _heal(hass, store.get(cr.LEGACY_KEY))
+            if healed is not None:
+                store[cr.LEGACY_KEY] = healed
+                hass.config_entries.async_update_entry(entry, **{name: store})
+        merged = {**entry.data, **entry.options}
+        (card,) = merged[cr.LEGACY_KEY]
+        cards.append(card)
+    assert cards[-1]["ev_connected_sensor"] == S_PLUG
+    assert cards[-1]["ev_charging_sensor"] == S_STATE
+    assert cards[-1] == cards[-2]
+    assert S_PLUG not in _values({k: v for k, v in cards[-1].items()
+                                  if k != "ev_connected_sensor"})
 
 
 def _wizard_entry(hass, card, flat):

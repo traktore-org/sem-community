@@ -155,6 +155,15 @@ _FAULT = frozenset({
 })
 
 
+# ── STATES A SENSOR DOES NOT LIST ──────────────────────────────────────
+# (#1577) syssi's go-e "Car state" is an ``enum`` sensor with no options
+# list (its ``_CODE_STATES["car"]``). The setup wizard reads these instead,
+# so it takes the sensor at rest ("idle", which SEM cannot map for every
+# box: the reader falls back to the power there).
+GOE_CAR_STATES = ("unknown_error", "idle", "charging", "wait_for_car",
+                  "complete", "error")
+
+
 # ── IEC 61851 PILOT CODES, as a box may report them bare ("C2") ────────
 # The wizard's old copy took these (for Blue Current, whose core
 # integration stores words instead); ABL eMH1 (#808) may store them. SEM

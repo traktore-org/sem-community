@@ -104,7 +104,7 @@ class EVChargerDetector:
                 if knows_status(state.state) or state.state in ("0", "1"):
                     return True
                 options = (getattr(state, "attributes", None) or {}).get(
-                    "options")
+                    "options") or self._unlisted_states(entity_id)
                 return _options_answer_both_ways(options, sensor_type)
 
             else:
@@ -112,6 +112,20 @@ class EVChargerDetector:
 
         except (ValueError, TypeError):
             return False
+
+    def _unlisted_states(self, entity_id: str) -> Optional[Tuple[str, ...]]:
+        """(#1577) The states of a status sensor that lists none: syssi's
+        go-e "Car state" (an ``enum`` with no options). Without them the
+        wizard refused the sensor SEM prefilled whenever no car was in."""
+        from .coordinator.charger_adapters.status_enum import GOE_CAR_STATES
+        try:
+            entry = self._entity_registry.async_get(entity_id)
+        except Exception:  # noqa: BLE001 — no registry answer: no states
+            return None
+        if entry is not None and getattr(entry, "platform", None) in \
+                _GOE_PLATFORMS and _goe_car_state(entry):
+            return GOE_CAR_STATES
+        return None
 
     def validate_ev_configuration(self, config: Dict[str, str]) -> Dict[str, str]:
         """Validate EV charger configuration.
