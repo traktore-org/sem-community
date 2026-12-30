@@ -25,7 +25,7 @@ from __future__ import annotations
 import ast
 import inspect
 import textwrap
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -192,21 +192,50 @@ class TestTheJobEnds:
         d = _night(s, _at(21, 5, 1), 90.0, need=5.0)
         assert d.state == SchedulerState.NOT_NEEDED
 
-    def test_a_paid_charge_is_a_job_too(self):
-        """A negative-price charge runs at 01:00; at 02:00 the price is
-        back above 0 with the pack at 90 %. The charge goes on to the
-        night's target, as before: it was started, not a new 1.25 kWh one."""
-        s = _scheduler()
+    def _paid(self, s, soc=60.0):
         with patch(SCHED_DT) as mock_dt:
             mock_dt.now.return_value = _at(1, 0, 1)
-            paid = s.evaluate(current_soc=60.0, forecast_tomorrow_kwh=0.0,
-                              expected_consumption_kwh=5.0,
+            paid = s.evaluate(current_soc=soc, forecast_tomorrow_kwh=0.0,
+                              expected_consumption_kwh=1.5,
                               off_peak_rate=0.10, peak_rate=0.40,
                               forecast_available=False, current_price=-0.01)
         assert paid.price_forced
-        d = _night(s, _at(2, 0, 1), 90.0, need=20.0)
-        assert d.state == SchedulerState.SCHEDULED
-        assert not d.price_forced
+        return paid
+
+    def test_a_paid_charge_is_not_the_nights_job(self):
+        """The night needs 1.5 kWh, under Min deficit: no charge, as before.
+        A negative price at 01:00 charges anyway; at 01:15 the price is
+        back above 0 and the night's small need still buys nothing."""
+        s = _scheduler()
+        self._paid(s)
+        d = _night(s, _at(1, 15, 1), 62.0, need=1.5)
+        assert d.state == SchedulerState.NOT_NEEDED
+
+    def test_after_a_paid_charge_a_small_rest_is_not_bought(self):
+        s = _scheduler()
+        self._paid(s, soc=90.0)
+        d = _night(s, _at(1, 15, 1), 93.8, need=20.0)
+        assert d.state == SchedulerState.NOT_NEEDED
+
+    def test_reads_count_while_the_verdict_says_not_profitable(self):
+        s = _scheduler()
+        _night(s, _at(22), 42.0)
+        with patch(SCHED_DT) as mock_dt:
+            mock_dt.now.return_value = _at(0, 30, 1)
+            dear = s.evaluate(current_soc=80.0, forecast_tomorrow_kwh=0.0,
+                              expected_consumption_kwh=NEED,
+                              off_peak_rate=0.90, peak_rate=0.40,
+                              forecast_available=False)
+        assert dear.state == SchedulerState.NOT_PROFITABLE
+        _seen(s, 95.0, _at(0, 45, 1))
+        assert _night(s, _at(1, 0, 1), 93.8).state == SchedulerState.NOT_NEEDED
+
+    def test_done_asks_for_a_new_plan_at_once(self):
+        """The SCHEDULED verdict, and the blocks the plan booked for it,
+        must not run on to the next half hour."""
+        s = _charged_and_full()
+        assert s._last_evaluation_date is None
+        assert s.should_trigger_evaluation(_at(0, 46, 1))
 
     def test_reset_ends_it(self):
         s = _scheduler()
@@ -257,6 +286,20 @@ class TestAfterARestart:
         s = self._restored(_at(22, 0, -1))
         assert _night(s, _at(0, 30, 1), 91.0).state == SchedulerState.NOT_NEEDED
 
+    def test_a_saved_offset_names_tonights_window(self):
+        """A verdict saved with another offset than the local one (a clock
+        change since) is still tonight's: the key is taken in local time."""
+        before = _scheduler()
+        _night(before, _at(22), 42.0)
+        payload = serialize_battery_verdict(before.decision)
+        other = timezone(timedelta(hours=5))
+        payload["evaluated_at"] = datetime.fromisoformat(
+            payload["evaluated_at"]).astimezone(other).isoformat()
+        after = _scheduler()
+        restore_battery_verdict(after, payload)
+        assert _night(after, _at(0, 30, 1), 91.0).state \
+            == SchedulerState.SCHEDULED
+
 
 # ── 5. the day window: a running charge is not cut short ──────────────────
 def _day(s, soc):
@@ -304,19 +347,31 @@ class TestTheCoordinatorPassesIt:
         read can see the pack full."""
         provider = MagicMock()
         provider.price_series_fingerprint = MagicMock(return_value=1)
+        provider.get_charge_window_rate = MagicMock(return_value=0.10)
+        provider.get_next_daytime_rate = MagicMock(return_value=0.40)
+        provider.get_current_import_rate = MagicMock(return_value=0.10)
+        provider.get_price_at = MagicMock(return_value=0.10)
         coord, _ = _build_rate_coordinator(provider, _at(0, 45, 1))
         s = _scheduler()
         _night(s, _at(22), 42.0)
         s._last_evaluation_date = _at(0, 40, 1)      # no re-plan due
         s._planned_soc = 95.0                        # no SOC-drift re-plan
         coord._battery_charge_scheduler = s
-        for i in range(3):
+        coord._shadow_energy_plan = MagicMock()
+        for i in range(2):
             now = _at(0, 45, 1) + timedelta(seconds=10 * i)
             with patch(COORD_DT_PATH) as mock_dt:
                 mock_dt.now.return_value = now
                 await coord._maybe_run_scheduler_evaluation(
                     MagicMock(battery_soc=95.0, ev_connected=False))
         assert s.decision.state == SchedulerState.SCHEDULED   # no re-plan ran
+        assert s._last_evaluation_date is not None
+        with patch(COORD_DT_PATH) as mock_dt:
+            mock_dt.now.return_value = _at(0, 45, 1) + timedelta(seconds=20)
+            await coord._maybe_run_scheduler_evaluation(
+                MagicMock(battery_soc=95.0, ev_connected=False))
+        # the third read ends the job and plans again in the same cycle
+        assert s.decision.state == SchedulerState.NOT_NEEDED
         assert _night(s, _at(1, 0, 1), 93.8).state == SchedulerState.NOT_NEEDED
 
     def test_the_read_comes_before_the_re_plan_check(self):
