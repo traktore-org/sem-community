@@ -2622,7 +2622,7 @@ def ev_power_upstreams(config: Dict[str, Any]) -> list[str]:
     own = [str(c["ev_charging_power_sensor"]) for c in chargers
            if c.get("ev_charging_power_sensor")]
     if own:
-        return list(dict.fromkeys(own))
+        return own      # one per charger, as the reader sums them
     single = (config.get("ev_power_sensor")
               or config.get("ev_charging_power_sensor"))
     return [str(single)] if single else []

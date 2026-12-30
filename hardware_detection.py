@@ -5305,8 +5305,8 @@ def _discover_goecharger_mqtt(entities: list[RegistryEntry]) -> Dict[str, str]:
                 and not says_a_link(entry)):  # (#1142)
             result.setdefault("ev_charging_sensor", eid)
         if eid.startswith("sensor.") and dc == "power":
-            # an install without ``nrg`` 11 keeps the old rule; the guards
-            # still swap another circuit for the charge (#1576)
+            # a box with neither ``nrg`` 11 nor ``tpa`` keeps the old rule;
+            # the guards still swap another circuit for the charge (#1576)
             result["ev_charging_power_sensor"] = eid
         if eid.startswith("sensor.") and dc == "energy" and "total" in name:
             result["ev_total_energy_sensor"] = eid

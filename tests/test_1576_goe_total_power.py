@@ -300,10 +300,10 @@ class TestASavedBoxHeals:
     detection found apart from what the user set, and take detection's new
     answer at the next start."""
 
-    def _two_starts(self, edit):
+    def _two_starts(self, edit, **more):
         """Start 1 before the fix, a writer's edit, start 2 after it."""
         old = {k: v for k, v in self._card(SYSSI_PAKKU).items() if k != "id"}
-        new = {**old, "ev_charging_power_sensor": SYSSI_TOTAL}
+        new = {**old, "ev_charging_power_sensor": SYSSI_TOTAL, **more}
         ref1, out1 = refs.reconcile(
             data_list=None, legacy=[self._card(SYSSI_PAKKU)], refs=None,
             sig=None, device_of=_device_of, live_by_device={"dev-goe": old})
@@ -325,6 +325,11 @@ class TestASavedBoxHeals:
         card = self._two_starts(lambda c: {**c, "ev_target_soc": 80})
         assert card["ev_charging_power_sensor"] == SYSSI_TOTAL
         assert card["ev_target_soc"] == 80
+
+    def test_a_role_detection_adds_is_not_taken_as_cleared(self):
+        card = self._two_starts(lambda c: {**c, "ev_target_soc": 80},
+                                ev_total_energy_sensor=_S + "eto")
+        assert card["ev_total_energy_sensor"] == _S + "eto"
 
     def test_a_sensor_picked_by_hand_before_the_update_stays(self):
         card = self._two_starts(
@@ -376,6 +381,9 @@ class TestEveryReaderFollowsTheCard:
                                {"id": "b"},
                                {"ev_charging_power_sensor": "sensor.b"}]}
         assert ev_power_upstreams(cfg) == ["sensor.a", "sensor.b"]
+        same = {"ev_chargers": [{"ev_charging_power_sensor": "sensor.a"},
+                                {"ev_charging_power_sensor": "sensor.a"}]}
+        assert ev_power_upstreams(same) == ["sensor.a", "sensor.a"]
 
     def test_the_history_seed(self):
         detector = MagicMock(_soc_anchored=False, _last_full_timestamp=None)
@@ -384,6 +392,22 @@ class TestEveryReaderFollowsTheCard:
             _storage=MagicMock(), config=self._CONFIG, hass=MagicMock(),
             _sensor_reader=SimpleNamespace(
                 config=SimpleNamespace(ev_power_sensor=SYSSI_PAKKU)),
+            _energy_dashboard_config=None, _ev_taper_detector=detector)
+        asyncio.run(SEMCoordinator._seed_ev_intelligence_from_history(fake))
+        assert detector.async_seed_from_history.await_args.args[1] == \
+            SYSSI_TOTAL
+
+    def test_the_history_seed_never_takes_the_second_charger(self):
+        """The detector it teaches is the first charger's."""
+        detector = MagicMock(_soc_anchored=False, _last_full_timestamp=None)
+        detector.async_seed_from_history = AsyncMock(return_value=None)
+        cfg = {"ev_charging_power_sensor": SYSSI_TOTAL,
+               "ev_chargers": [{"id": "a"},
+                               {"id": "b", "ev_charging_power_sensor": "sensor.b"}]}
+        fake = SimpleNamespace(
+            _storage=MagicMock(), config=cfg, hass=MagicMock(),
+            _sensor_reader=SimpleNamespace(
+                config=SimpleNamespace(ev_power_sensor=SYSSI_TOTAL)),
             _energy_dashboard_config=None, _ev_taper_detector=detector)
         asyncio.run(SEMCoordinator._seed_ev_intelligence_from_history(fake))
         assert detector.async_seed_from_history.await_args.args[1] == \
