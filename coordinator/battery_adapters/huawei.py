@@ -20,7 +20,7 @@ from typing import Any, TYPE_CHECKING, cast
 
 from ..charger_types import BatteryIntent, ExportIntent, ExportNotNow
 from ..power_control import async_write_power_setpoint_verbose
-from .base import BatteryControlAdapter
+from .base import BatteryControlAdapter, state_read_at
 
 from ...utils.answered_call import SLOW_ANSWER_TIMEOUT_S, async_call_answered
 from ...utils.log_gate import log_on_change
@@ -70,16 +70,9 @@ def _forcible_word(state: Any) -> str | None:
 
 
 def _read_at(st: Any) -> float | None:
-    """(#1579) When Home Assistant last took a reading of ``st`` (wall clock,
-    s): ``last_reported`` moves on every read, ``last_updated`` only on a
-    change."""
-    stamp = getattr(st, "last_reported", None) or getattr(st, "last_updated", None)
-    if stamp is None:
-        return None
-    try:
-        return float(stamp.timestamp())
-    except Exception:  # noqa: BLE001 — no time: not known
-        return None
+    """(#1579) When Home Assistant last took a reading of ``st``: the one
+    reader, ``base.state_read_at``."""
+    return state_read_at(st)
 
 
 def _huawei_solar_devices(hass: HomeAssistant, reg: DeviceRegistry) -> list[Any]:
@@ -1026,6 +1019,7 @@ class HuaweiBatteryAdapter(BatteryControlAdapter):
             return False
         self._last_error = ("the battery ended SEM's sale — SEM sends it "
                             f"again in {self._sale_ends.wait_s():.0f} s")
+        self._forced_waits = self._last_error   # (#1581) not "selling"
         return True
 
     #: (#1509) the lowest target the forcible ``*_soc`` services take

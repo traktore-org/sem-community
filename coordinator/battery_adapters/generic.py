@@ -797,8 +797,10 @@ class GenericBatteryAdapter(BatteryControlAdapter):
                 self._last_error = None
                 self._last_intent = BatteryIntent.FORCE_CHARGE
             else:
-                # (#1571) a charge the sign setting cut keeps its own text
+                # (#1571) a charge the sign setting cut keeps its own text;
+                # (#1581) so does one that waits
                 self._last_error = (self._sign_cut_refused
+                                    or self._forced_waits
                                     or "bidirectional charge write failed")
                 # _last_intent intentionally NOT updated — retry next cycle (#589)
             return
