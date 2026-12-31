@@ -2145,6 +2145,10 @@
       "title": "Handlinger, du bruger, bliver fjernet",
       "description": "Disse SEM-handlinger bliver fjernet i SEM {version}. Du kalder dem stadig i en automatisering, et script eller et dashboard:\n\n{uses}\n\nHar du stadig brug for en af dem, så skriv det til os i et issue på GitHub inden da."
     },
+    "settings_going_away": {
+      "title": "Indstillinger, du har ændret, bliver fjernet",
+      "description": "Disse SEM-indstillinger er ændret i hånden her, med handlingen set_option. Ingen skærm viser dem, og SEM {version} fjerner dem:\n\n{uses}\n\nSEM bruger derefter sin egen værdi, vist i parentes. Har du stadig brug for en af dem, så skriv det til os i et issue på GitHub inden da."
+    },
     "battery_charge_limit_not_put_back": {
       "title": "Batteriets ladegrænse blev ikke sat tilbage",
       "description": "SEM bremser ikke længere opladningen af batteriet. Funktionen havde sænket ladegrænsen **{entity}**, og SEM kunne ikke sætte den tilbage: entiteten kan ikke læses eller tog ikke imod værdien. Den sidst kendte værdi er {current} W. Sæt den selv til {target} W eller til den værdi, du ønsker. SEM bliver ved med at prøve. Forsvinder, når grænsen er tilbage."

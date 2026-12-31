@@ -2145,6 +2145,10 @@
       "title": "Actions you use will be removed",
       "description": "These SEM actions will be removed in SEM {version}. You still call them in an automation, a script or a dashboard:\n\n{uses}\n\nIf you still need one, tell us in an issue on GitHub before then."
     },
+    "settings_going_away": {
+      "title": "Settings you changed will be removed",
+      "description": "These SEM settings were changed by hand here, with the set_option action. No screen shows them, and SEM {version} removes them:\n\n{uses}\n\nSEM then uses its own value, shown in brackets. If you still need one, tell us in an issue on GitHub before then."
+    },
     "battery_charge_limit_not_put_back": {
       "title": "The battery's charge limit was not put back",
       "description": "SEM no longer slows battery charging. That feature had lowered the charge limit **{entity}**, and SEM could not put it back: the entity cannot be read or did not take the value. Its last known value is {current} W. Set it by hand to {target} W, or to the value you want. SEM keeps trying. Clears when the limit is back."

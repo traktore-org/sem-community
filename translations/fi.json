@@ -2145,6 +2145,10 @@
       "title": "Käyttämiäsi toimintoja poistetaan",
       "description": "Nämä SEM-toiminnot poistetaan SEM-versiossa {version}. Kutsut niitä vielä automaatiossa, skriptissä tai näkymässä:\n\n{uses}\n\nJos tarvitset jotakin niistä yhä, kerro siitä meille GitHubin issuessa ennen sitä."
     },
+    "settings_going_away": {
+      "title": "Muuttamiasi asetuksia poistetaan",
+      "description": "Näitä SEM-asetuksia on muutettu täällä käsin, set_option-toiminnolla. Mikään näkymä ei näytä niitä, ja SEM {version} poistaa ne:\n\n{uses}\n\nSen jälkeen SEM käyttää omaa arvoaan, joka näkyy suluissa. Jos tarvitset jotakin niistä yhä, kerro siitä meille GitHubin issuessa ennen sitä."
+    },
     "battery_charge_limit_not_put_back": {
       "title": "Akun latausrajaa ei palautettu",
       "description": "SEM ei enää hidasta akun latausta. Toiminto oli laskenut latausrajaa **{entity}**, eikä SEM voinut palauttaa sitä: entiteettiä ei voi lukea tai se ei hyväksynyt arvoa. Viimeisin tunnettu arvo on {current} W. Aseta se käsin arvoon {target} W tai haluamaasi arvoon. SEM yrittää edelleen. Poistuu, kun raja on palautettu."
