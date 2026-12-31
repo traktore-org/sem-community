@@ -13907,8 +13907,9 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
         cycle's own circuit breaker.
         """
         allowed = None
+        remaining_s: Optional[float] = None
         try:
-            from .peak_guard import slot_allowed_import_w, tracker_from_state
+            from .peak_guard import SLOT_S, slot_allowed_import_w, tracker_from_state
             import homeassistant.util.dt as _dt
             _now = _dt.now()
             _store = getattr(self, "_storage", None)
@@ -13950,6 +13951,10 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
                 )
                 if allowed is not None and _shed_w is not None:
                     allowed = min(float(allowed), _shed_w)
+                # (#1568) how long the slot still runs: with the allowance
+                # it says whether a pause can be waited out
+                remaining_s = max(
+                    0.0, SLOT_S - float(self._peak_slot_tracker.elapsed_s))
         except (AttributeError, TypeError, ValueError,
                 ZeroDivisionError, ImportError):
             _LOGGER.warning(
@@ -13960,7 +13965,9 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
                 "covering it (#864/#1003).", exc_info=True,
             )
             allowed = None
+            remaining_s = None
         self._peak_slot_allowed_w = allowed
+        self._peak_slot_remaining_s = remaining_s
 
     def _slot_ceiling_kw(self) -> Optional[float]:
         """(#1021) The limit the 15-minute slot allowance defends, or None.
@@ -14227,6 +14234,9 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
             config=self.config,
             peak_state=_peak_state,
             peak_slot_allowed_w=self._peak_slot_allowed_w,
+            peak_slot_remaining_s=(
+                getattr(self, "_peak_slot_remaining_s", None)
+                if self._peak_slot_allowed_w is not None else None),
             battery_forced_grid_w=self._battery_forced_grid_w(power),
             is_night=self.time_manager.is_night_mode(),
             tariff_level=tariff_level,

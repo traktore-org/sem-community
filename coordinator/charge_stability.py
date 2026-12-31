@@ -1176,6 +1176,10 @@ class ChargeStability:
             # re-entered from idle on the next cycle — the self-sustaining
             # burst loop.
             self._sem_session.discard(cid)
+            if stop_for_short and peak:
+                # (#1568) a peak pause the slot had no room to wait out: the
+                # decision already says so, in the limit's own words
+                return decision
             if stop_for_short:
                 # Re-stamp so the strategy sensor shows SEM CHOSE to stop;
                 # decision.reason already carries the structural cause.
@@ -1212,7 +1216,10 @@ class ChargeStability:
                 f"stability: deficit {held:.0f}s/{disable_delay_s:.0f}s — "
                 f"holding {hold}A before stop — {decision.reason}"
             ),
-            reason_code=RC.CHARGER_DIP_HOLD, reason_params={},
+            # (#1568) under a peak pause the cause is the house's limit, not
+            # the sun: the car charges more slowly before it pauses
+            reason_code=(RC.CHARGER_PEAK_SLOW if peak else RC.CHARGER_DIP_HOLD),
+            reason_params={},
         ))
 
     def _adjust(

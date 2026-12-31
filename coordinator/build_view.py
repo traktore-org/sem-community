@@ -251,6 +251,7 @@ def build_charger_view(
         peak_state=getattr(fleet_state, "peak_state", "normal"),
         # (#864) so does the slot-budget allowance.
         peak_slot_allowed_w=getattr(fleet_state, "peak_slot_allowed_w", None),
+        peak_slot_remaining_s=getattr(fleet_state, "peak_slot_remaining_s", None),
         # (#1069) SEM's own forced battery charge yields to the car.
         battery_forced_grid_w=float(
             getattr(fleet_state, "battery_forced_grid_w", 0.0) or 0.0),

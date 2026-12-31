@@ -351,7 +351,7 @@ Three layers can hold a charger command back. Each guards its own thing:
 
 | Layer | Guards | Applies to |
 |---|---|---|
-| `charge_stability.filter` | the DECISION against sun flicker: median over 5 cycles, 2 A steps at most every 30 s, start after 60 s of surplus, stop after 180 s of deficit (45 s when the sun is gone) | the sun modes by day; a peak pause in every mode |
+| `charge_stability.filter` | the DECISION against sun flicker: median over 5 cycles, 2 A steps at most every 30 s, start after 60 s of surplus, stop after 180 s of deficit (45 s when the sun is gone, or when a peak pause has no room left in its 15-minute slot) | the sun modes by day; a peak pause in every mode |
 | `charger_reconciler.reconcile` | the COMMAND: 4 idle cycles before a stop, a stop said again at most every 60 s, a relay 120 s closed and 300 s open | every mode; the relay times only a charger with an on/off surface |
 | `CurrentControlDevice._set_current` | the WRITE: the same value is not written twice inside the keep-alive time | every write; it never holds a new value |
 

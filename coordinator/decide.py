@@ -43,6 +43,7 @@ from ..consts.core import DEFAULT_MAX_CHARGING_CURRENT, DEFAULT_PEAK_HYSTERESIS
 from ..consts.states import ChargingState as _CS
 from . import reason_codes as RC
 from .watts_per_amp import amps_that_fit, predict_watts
+from .peak_guard import PEAK_ROOM_MIN_S, room_for_minimum_s
 from .charger_types import (
     assist_gate_open,
     ChargerDecision,
@@ -1733,13 +1734,23 @@ def clamp_to_peak_slot(result: ChargerDecision, view: ChargerView) -> Any:
     _hyst_w = 0.0 if _drawing else 1000.0 * float(
         view.config.get("peak_hysteresis", DEFAULT_PEAK_HYSTERESIS) or 0.0)
     if _ev_allow_w < _min_w + _hyst_w:
+        # (#1568) A pause is waited out (the user's disable delay) only
+        # while the slot still has room for the car's minimum. Without that
+        # room every second of the wait goes over the limit, and a house
+        # load that switches on and off started the wait again each time.
+        _room_s = room_for_minimum_s(
+            _ev_allow_w, _min_w,
+            getattr(view.fleet, "peak_slot_remaining_s", None))
+        _no_room = _room_s is not None and _room_s < PEAK_ROOM_MIN_S
         return rewrite(
             result, intent=ChargerIntent.IDLE, commanded_amps=0,
             budget_w=0.0, capped_by_limit=True, peak_paused=True,
-            bridgeable=True,
+            bridgeable=not _no_room,
             reason=(f"{result.reason} [peak slot guard: "
                     f"{_ev_allow_w:.0f}W room, {_min_a}A needs "
-                    f"{_min_w + _hyst_w:.0f}W — pausing]"),
+                    f"{_min_w + _hyst_w:.0f}W — pausing"
+                    + (f", room for {_room_s:.0f}s — no wait]" if _no_room
+                       else "]")),
             reason_code=RC.CHARGER_PEAK_PAUSE, reason_params={},
         )
     _cap_a = max(_min_a, amps_that_fit(
