@@ -7,17 +7,12 @@
  * direction is wrong. A sensor that is out reads as missing, never as 0.
  */
 
+import { powerW } from './units.js';
+
 const QUIET_W = 50;
 
-function watts(stateObj) {
-    if (!stateObj) return null;
-    const s = stateObj.state;
-    if (s === undefined || s === null || s === '' || s === 'unavailable' || s === 'unknown') return null;
-    const v = parseFloat(s);
-    if (Number.isNaN(v)) return null;
-    const unit = String((stateObj.attributes || {}).unit_of_measurement || '').toLowerCase();
-    return unit === 'kw' ? v * 1000 : v;
-}
+// (#1584) one unit rule for every card: util/units.js
+const watts = (stateObj) => powerW(stateObj);
 
 /** Net of two one-way sensors: + for the first, − for the second. */
 function net(a, b) {

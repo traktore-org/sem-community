@@ -35,6 +35,7 @@
 import { bucketsFor, bucketIndex } from './next-history.js';
 import { zonedDate, zonedDayStart, zonedYmd } from './time-zone.js';
 import { MAX_AGE_MS, readDays, writeDays } from './energy-days.js';
+import { ENERGY_TO_KWH, energyFactor } from './units.js';
 
 export const HOUR = 3600e3;
 const CACHE_MS = 5 * 60e3;
@@ -162,20 +163,20 @@ export function priceIds(src) {
 
 // ── units ──
 
-const ENERGY_UNITS = { wh: 0.001, kwh: 1, mwh: 1000, gwh: 1e6, j: 1 / 3.6e6, kj: 1 / 3600, mj: 1 / 3.6, gj: 1000 / 3.6 };
+// (#1584) one energy table for the cards, the backend's: util/units.js
 
 /** A counter's state in kWh, by its unit; NaN when it is no number. kWh when no unit is given. */
 export function toKwh(value, unit) {
     const v = num(value);
     if (!Number.isFinite(v)) return NaN;
-    const f = ENERGY_UNITS[String(unit || 'kwh').trim().toLowerCase()];
-    return v * (f === undefined ? 1 : f);
+    return v * energyFactor(unit);
 }
 
 /** What multiplies a price to make it per kWh: "EUR/MWh" → 0.001, "EUR/Wh" → 1000. */
 export function priceFactor(unit) {
     const m = /\/\s*([a-z]+)\s*$/i.exec(String(unit || ''));
-    const f = m ? ENERGY_UNITS[m[1].toLowerCase()] : undefined;
+    const k = m ? m[1].toLowerCase() : '';
+    const f = k && Object.prototype.hasOwnProperty.call(ENERGY_TO_KWH, k) ? ENERGY_TO_KWH[k] : undefined;
     return f ? 1 / f : 1;
 }
 

@@ -16,6 +16,7 @@
  */
 
 import { hhmmIn } from './next-time.js';
+import { powerW } from './units.js';
 
 /** Length of a billing slot in minutes — the utility bills :00/:15/:30/:45. */
 export const SLOT_MIN = 15;
@@ -106,6 +107,6 @@ export function isUncapped(stateObj) {
  */
 export function peakLimitText(stateObj, uncappedWord) {
     if (isUncapped(stateObj)) return uncappedWord;
-    const kw = parseFloat(stateObj?.state);
-    return Number.isFinite(kw) ? `${kw.toFixed(1)} kW` : '—';
+    const w = powerW(stateObj, 1000);   // (#1584) kW by its unit
+    return w === null ? '—' : `${(w / 1000).toFixed(1)} kW`;
 }

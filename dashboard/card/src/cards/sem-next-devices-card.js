@@ -21,6 +21,7 @@ import { SEMNextBase, html, css, nothing, nextCss, NEXT_COLORS as C } from '../b
 import { haDefined, ensureHaElements } from '../util/ha-elements.js';
 import { PEAK_KW, PEAK_TEXT, peakQuestion, peakWrites } from '../util/peak-questions.js';
 import { semDefineCard } from '../base/sem-shared.js';
+import { powerW } from '../util/units.js';
 import { repeat } from 'lit/directives/repeat.js';
 import { moveToIndex, computeDropIndex } from '../util/drag-reorder.js';
 import { slotStatus, isUncapped } from '../util/peak-slot.js';
@@ -719,12 +720,8 @@ class SEMNextDevicesCard extends SEMNextBase {
     }
 
     // ── Surplus and peak ──
-    /** The peak sensors publish kW; the formatters take W. A sensor that says W stays W. */
-    _kwSensorW(id) {
-        const v = this._num(id);
-        if (v === null) return null;
-        return (this._unitOf(id) || '').toLowerCase() === 'w' ? v : v * 1000;
-    }
+    /** The peak sensors publish kW; the formatters take W. A sensor shown in W stays W (#1584: util/units.js). */
+    _kwSensorW(id) { return powerW(this._hass?.states[id], 1000); }
 
     /** Measured watts of the running devices, capped at the house; see surplusInUse. */
     _inUse(rows, surplusW = null) {
@@ -734,8 +731,8 @@ class SEMNextDevicesCard extends SEMNextBase {
     _surplus(rows) {
         const t = (k) => this._t(k);
         const peakE = this._hass.states['sensor.sem_target_peak_limit'];
-        const total = this._num('sensor.sem_surplus_total_w');
-        const given = this._num('sensor.sem_surplus_allocated_w'), free = this._num('sensor.sem_surplus_unallocated_w');
+        const total = this._powerW('sensor.sem_surplus_total_w');
+        const given = this._powerW('sensor.sem_surplus_allocated_w'), free = this._powerW('sensor.sem_surplus_unallocated_w');
         const active = this._num('sensor.sem_surplus_active_devices'), totalN = this._num('sensor.sem_surplus_total_devices');
         const peakW = this._kwSensorW('sensor.sem_consecutive_peak_15min');
         const limitW = this._kwSensorW('sensor.sem_target_peak_limit');

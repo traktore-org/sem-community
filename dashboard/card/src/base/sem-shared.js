@@ -4,6 +4,7 @@
  * Single source of truth for color palette, formatters, and thresholds
  * used across all SEM dashboard cards.
  */
+import { energyFactor, powerW } from '../util/units.js';
 
 /* ── Canonical color palette ── */
 export const SEM_COLORS = {
@@ -195,7 +196,7 @@ export function semDiscoverPVStrings(hass, prefix) {
         // from the registry (no integration provides it now, e.g. a string
         // that was removed) is not a string.
         if (!st || st.attributes?.restored === true) continue;
-        const raw = parseFloat(st.state);
+        const raw = powerW(st);   // (#1584) in watts by its unit; null when out
 
         // Sibling daily-energy sensor (v1.7.0). Always companions the
         // power sensor when the gate trips, so we surface it on the
@@ -205,11 +206,11 @@ export function semDiscoverPVStrings(hass, prefix) {
         // ``energyEntityId`` without a second hass-state walk.
         const eEid = `${pfx}pv_string_${slot}_daily_energy`;
         const eSt = hass.states[eEid];
-        const eKwh = eSt ? parseFloat(eSt.state) : NaN;
+        const eKwh = eSt ? parseFloat(eSt.state) * energyFactor(eSt.attributes?.unit_of_measurement) : NaN;   // (#1584) kWh by its unit
 
         found.push({
             slot,
-            watts: isNaN(raw) ? null : raw,
+            watts: raw,
             entityId: eid,
             energyKwh: isNaN(eKwh) ? null : eKwh,
             energyEntityId: eSt ? eEid : null,

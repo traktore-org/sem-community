@@ -16,6 +16,7 @@
 
 import { SEMLitBase, html, css, svg, nothing } from './sem-lit-base.js';
 import { readNumber } from '../util/missing-value.js';
+import { powerW } from '../util/units.js';
 import { fill } from '../util/next-lead.js';
 import { plainReason } from '../util/why-rows.js';
 import { batterySentence } from '../util/next-battery-line.js';
@@ -597,11 +598,10 @@ export class SEMNextBase extends SEMLitBase {
         const id = `${domain}.sem_charger_${cid}_${suffix}`;
         return this._hass?.states[id] ? id : null;
     }
-    _powerW(id) {
-        const v = this._num(id);
-        if (v === null) return null;
-        return (this._unitOf(id) || '').toLowerCase() === 'kw' ? v * 1000 : v;
-    }
+    /** (#1584) A power sensor in watts by its unit (util/units.js), or null. */
+    _powerW(id) { return powerW(this._hass?.states[id]); }
+    /** (#1584) One of SEM's kW sensors (peak, limit) in kW, by its unit: a sensor shown in W reads right. */
+    _powerKw(id) { const w = powerW(this._hass?.states[id], 1000); return w === null ? null : w / 1000; }
     _currency() {
         const c = this._hass?.config?.currency;
         return c || 'CHF';

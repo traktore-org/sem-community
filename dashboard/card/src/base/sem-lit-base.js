@@ -13,6 +13,7 @@ import { LitElement, html, css, svg, nothing } from 'lit';
 import { semTheme } from './sem-shared.js';
 import { stateLabel } from '../util/state-label.js';
 import { allOut, readNumber } from '../util/missing-value.js';
+import { powerW } from '../util/units.js';
 
 export { html, css, svg, nothing };
 
@@ -196,6 +197,12 @@ export class SEMLitBase extends LitElement {
         const frozen = this._frozenEntities[entityId];
         if (frozen) return frozen.value;
         return readNumber(this._hass?.states[entityId]) ?? fallback;
+    }
+
+    // (#1584) A power sensor in watts by its unit (util/units.js), or the
+    // fallback when it gives no number. A sensor in kW is not read as W.
+    _stateW(entityId, fallback = null) {
+        return powerW(this._hass?.states[entityId]) ?? fallback;
     }
 
     _stateStr(entityId) {

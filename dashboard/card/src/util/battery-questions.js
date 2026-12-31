@@ -12,6 +12,8 @@
  * still only with enough spare sun.
  */
 
+import { powerW } from './units.js';
+
 const finite = (v) => (v === null || v === undefined || v === '' || !Number.isFinite(Number(v)) ? null : Number(v));
 
 /** The four bands of the zone bar, bottom up. `upTo` names the level that ends it. */
@@ -90,7 +92,7 @@ export function batterySays({ powerW, schedulerState, schedulerTarget, floorPct,
 export function batterySaysFromStates(states) {
     const s = (id) => states?.[id]?.state;
     return batterySays({
-        powerW: s('sensor.sem_battery_power'),
+        powerW: powerW(states?.['sensor.sem_battery_power']),   // (#1584) in watts by its unit
         schedulerState: s('sensor.sem_battery_scheduler_state'),
         schedulerTarget: s('sensor.sem_battery_scheduler_target_soc'),
         floorPct: s('sensor.sem_battery_dynamic_floor_pct'),
@@ -152,9 +154,7 @@ export function batteryUnits(states, bids) {
     const num = (id) => { const s = st[id]; const n = s ? Number(s.state) : NaN; return Number.isFinite(n) ? n : null; };
     return (Array.isArray(bids) ? bids : []).map((bid) => {
         const p = 'sensor.sem_battery_' + bid + '_';
-        const pw = st[p + 'power'];
-        const unit = pw && pw.attributes ? String(pw.attributes.unit_of_measurement || '').toLowerCase() : '';
-        const w = num(p + 'power');
-        return { bid, soc: num(p + 'soc'), powerW: w === null ? null : (unit === 'kw' ? w * 1000 : w), status: st[p + 'status'] ? String(st[p + 'status'].state) : '' };
+        // (#1584) one unit rule for every card: util/units.js
+        return { bid, soc: num(p + 'soc'), powerW: powerW(st[p + 'power']), status: st[p + 'status'] ? String(st[p + 'status'].state) : '' };
     }).filter((u) => u.soc !== null || u.powerW !== null);
 }
