@@ -11,7 +11,7 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { HOUR, MONEY_MAX_TIMES, hourTable, moneyFits, periodView, sourcesOf, usualPrice } from '../src/util/ha-energy.js';
+import { HOUR, MONEY_MAX_TIMES, dayMoneyFits, hourTable, moneyFits, periodView, sourcesOf, usualPrice } from '../src/util/ha-energy.js';
 import { zonedDayStart } from '../src/util/time-zone.js';
 
 const TZ = 'Europe/Warsaw';
@@ -43,22 +43,27 @@ const table = (data) => hourTable(data, {}, AUGUST - 1, { solar: true });
 const month = (t) => periodView(t, { start: JULY, end: AUGUST }, AUGUST - 1, { tz: TZ });
 const sum = (id, skip = []) => { let s = 0; for (let t = JULY; t < AUGUST; t += HOUR) if (!skip.includes(t)) s += hourOf(t)[id]; return s; };
 
-test('the usual price: the middle of money per kWh over rows that moved money and at least 0.1 kWh', () => {
-    near(usualPrice([[0.6, 1], [0.1, 0.5], [-0.4, 2], [5, 0.05], [0, 3]]), 0.2);     // 0.6, 0.2, 0.2: the small row and the row with no money say nothing
-    near(usualPrice([[1, 1], [2, 1], [3, 1], [40, 1]]), 2.5);
-    assert.equal(usualPrice([[1, 1], [2, 1]]), null);                                  // too few to tell
+test('the usual price: money per kWh over the rows that moved money and at least 0.1 kWh, without the steps that do not fit', () => {
+    near(usualPrice([[0.6, 1], [0.1, 0.5], [-0.4, 2], [5, 0.05], [0, 3]]), 1.1 / 3.5);   // the small row and the row with no money say nothing
+    near(usualPrice([[1, 1], [2, 1], [3, 1], [40, 1]]), 46 / 4);                          // 40 fits at 11.5
+    // a broken step does not lift the price it is judged by: 0.3 per kWh, not 18
+    const rows = Array.from({ length: 100 }, () => [0.3, 1]);
+    near(usualPrice([...rows, [-1806.91, 0.5]]), 0.3);
+    assert.equal(usualPrice([[1, 1], [2, 1]]), null);                                      // too few to tell
     assert.equal(usualPrice([]), null);
 });
 
-test('money fits when its kWh, at least one, can have cost it at the given times the usual price', () => {
-    assert.equal(moneyFits(-1806.91, 0.5, 0.125), false);
-    assert.equal(moneyFits(12.4, 0.2, 0.125), true);                  // up to 100 times on one kWh
-    assert.equal(moneyFits(12.6, 0.2, 0.125), false);
-    assert.equal(moneyFits(30, 3, 0.125), true);                       // 10 per kWh on 3 kWh: a spike stays
-    assert.equal(moneyFits(2, 3, 0.125, 10), true);
-    assert.equal(moneyFits(4, 3, 0.125, 10), false);
-    assert.equal(moneyFits(-1806.91, 0.5, null), true);                // no usual price: nothing is judged
+test('money fits when its kWh, at least one, can have cost it at 100 times the usual price', () => {
+    assert.equal(moneyFits(-1806.91, 0.5, 0.33), false);
+    assert.equal(moneyFits(32.9, 0.2, 0.33), true);                   // up to 100 times on one kWh
+    assert.equal(moneyFits(33.1, 0.2, 0.33), false);
+    assert.equal(moneyFits(-1806.91, 0.5, null), true);               // no usual price: nothing is judged
     assert.equal(MONEY_MAX_TIMES, 100);
+    // a day row is believed within one hour's bound of its kWh at the usual price
+    assert.equal(dayMoneyFits(30 * 0.33 + 32, 30, 0.33), true);
+    assert.equal(dayMoneyFits(30 * 0.33 + 34, 30, 0.33), false);
+    assert.equal(dayMoneyFits(30 * 0.33 - 34, 30, 0.33), false);
+    assert.equal(dayMoneyFits(-1806.91, 6, null), true);
 });
 
 test('July with a cost step no price explains: that hour has no cost, the rest of the month stands, its day is named', () => {
@@ -76,6 +81,8 @@ test('July with a cost step no price explains: that hour has no cost, the rest o
     assert.deepEqual(v.leftOut, ['2026-07-14']);
     near(v.total.income, sum('sensor.grid_income'));
     near(v.total.gridIn, sum('sensor.grid_in'));
+    // the price paid per kWh: that hour's money and its kWh both stay out
+    near(v.avgPaid, sum('sensor.grid_cost', [JUMP]) / (sum('sensor.grid_in') - 0.5));
 });
 
 test('the same for what the export earned', () => {
@@ -115,4 +122,21 @@ test('a counter that jumps still takes its hour\'s money with it', () => {
     const v = month(table(july((id, at, c) => (id === 'sensor.grid_in' && at === JUMP ? c + 4800 : c))));
     near(v.total.cost, sum('sensor.grid_cost', [JUMP]));
     assert.deepEqual(v.leftOut, ['2026-07-14']);
+});
+
+test('a spot tariff on windy weeks: dear hours that are rare stay', () => {
+    // most hours a few hundredths of a cent, two dear hours every third day at 150 times that
+    const rows = { 'sensor.grid_in': [], 'sensor.grid_cost': [], 'sensor.pv': [], 'sensor.grid_out': [], 'sensor.grid_income': [] };
+    let real = 0;
+    for (let t = JULY; t < AUGUST; t += HOUR) {
+        const h = hourOfDay(t), day = Math.floor((t - JULY) / (24 * HOUR));
+        let price = (h * 7 + day * 3) % 5 === 0 ? -0.0004 : 0.0006 + 0.0002 * ((h + day) % 4);
+        if ((h === 8 || h === 18) && day % 3 === 0) price = 0.12;
+        real += 1.2 * price;
+        rows['sensor.grid_in'].push({ t, c: 1.2, s: NaN }); rows['sensor.grid_cost'].push({ t, c: 1.2 * price, s: NaN });
+        for (const id of ['sensor.pv', 'sensor.grid_out', 'sensor.grid_income']) rows[id].push({ t, c: 0, s: NaN });
+    }
+    const v = month(table({ ...july(), rows }));
+    near(v.total.cost, real);
+    assert.deepEqual(v.leftOut, []);
 });

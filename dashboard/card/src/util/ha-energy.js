@@ -78,7 +78,8 @@ export const FLOWS = ['solar_home', 'solar_ev', 'solar_battery', 'solar_grid', '
 const KWH = ['solar', 'gridIn', 'gridOut', 'battIn', 'battOut', 'car'];
 /** The two figures of the self-use rate, over the hours whose balance is known. */
 const OK_KWH = ['solarOk', 'gridOutOk'];
-const SUMMED = [...KWH, ...OK_KWH, 'house', ...FLOWS, 'batteryBought', 'cost', 'income', 'saved', 'battSaved', 'wouldCost'];
+/** `paidKwh`: what was bought in the hours whose cost counts (#1591), for the price paid per kWh. */
+const SUMMED = [...KWH, ...OK_KWH, 'house', ...FLOWS, 'batteryBought', 'cost', 'income', 'saved', 'battSaved', 'wouldCost', 'paidKwh'];
 /** A kept day: the sums in this order, then the hours' recorded prices added up, how many hours had one, how many hours were left out, how many had no price at all, and how many bought at an unknown cost. */
 const PRICE_AT = SUMMED.length, PRICED_AT = PRICE_AT + 1, LEFT_AT = PRICE_AT + 2, UNPRICED_AT = PRICE_AT + 3, UNPAID_AT = PRICE_AT + 4;
 export const DAY_SIZE = SUMMED.length + 5;
@@ -357,38 +358,60 @@ export function paidPrice(cost, kwh) {
  * moment. A counter that dips and comes back inside one hour leaves the dip
  * times the change of price, and a cost counter that starts again from 0
  * without saying so books its whole sum as a minus. Its kWh look normal, so
- * HOUR_MAX_KWH cannot see it: one July hour read −1,806 PLN on about 190 kWh.
+ * HOUR_MAX_KWH cannot see it: one July read −1,806 PLN on about 190 kWh.
  * Prices differ by currency, so the bound is the statistic's own usual price:
  * an hour may cost up to MONEY_MAX_TIMES that price for each kWh it moved, and
  * at least for one kWh. A price spike stays far below that.
  */
 export const MONEY_MAX_TIMES = 100;
-/** A day's average price stays near the usual one: a day row above this many times it is read by the hour. */
-export const MONEY_DAY_TIMES = 10;
 /** The usual price is taken only from rows that moved at least this many kWh, */
 const USUAL_MIN_KWH = 0.1;
 /** and only from this many rows or more. With fewer, no money is judged. */
 const USUAL_MIN_ROWS = 3;
 
-/**
- * The usual price per kWh of a money statistic: the middle of |money| ÷ kWh
- * over its rows (`[money, kWh]` pairs) that moved money and at least 0.1 kWh.
- * A row that moved no money says nothing about the price (a cost sensor that
- * books once a day has many). null with fewer than three such rows.
- */
-export function usualPrice(pairs) {
-    const p = [];
-    for (const [money, kwh] of pairs || []) if (Number.isFinite(money) && money !== 0 && Number.isFinite(kwh) && kwh >= USUAL_MIN_KWH) p.push(Math.abs(money) / kwh);
-    if (p.length < USUAL_MIN_ROWS) return null;
-    p.sort((a, b) => a - b);
-    const k = p.length >> 1;
-    return p.length % 2 ? p[k] : (p[k - 1] + p[k]) / 2;
+/** Whether `money` can be what `kwh` cost at up to MONEY_MAX_TIMES the usual price, counting at least one kWh. True without a usual price. */
+export function moneyFits(money, kwh, usual) {
+    if (!Number.isFinite(money) || !(usual > 0)) return true;
+    return Math.abs(money) <= Math.max(Number.isFinite(kwh) ? kwh : 0, 1) * MONEY_MAX_TIMES * usual;
 }
 
-/** Whether `money` can be what `kwh` cost at up to `times` the usual price, counting at least one kWh. True without a usual price. */
-export function moneyFits(money, kwh, usual, times = MONEY_MAX_TIMES) {
+/**
+ * The usual price per kWh of a money statistic, from its rows (`[money, kWh]`
+ * pairs) that moved money and at least 0.1 kWh: what their money comes to per
+ * kWh. It starts without the largest steps (one in a hundred, at least one),
+ * so a broken step does not lift the price it is judged by. Then every row
+ * that fits at that price counts, and the price is worked out again until the
+ * rows that count stay the same: the dear hours of a spot tariff lift it. A row
+ * that moved no money says nothing about the price (a cost sensor that books
+ * once a day has many). null with fewer than three rows.
+ */
+export function usualPrice(pairs) {
+    const rows = [];
+    for (const [money, kwh] of pairs || []) if (Number.isFinite(money) && money !== 0 && Number.isFinite(kwh) && kwh >= USUAL_MIN_KWH) rows.push([money, kwh]);
+    if (rows.length < USUAL_MIN_ROWS) return null;
+    const per = (list) => { let money = 0, kwh = 0; for (const [m, k] of list) { money += Math.abs(m); kwh += k; } return money / kwh; };
+    const small = rows.slice().sort((a, b) => Math.abs(a[0]) - Math.abs(b[0]));
+    let count = rows.length - Math.max(1, Math.floor(rows.length / 100));
+    let usual = per(small.slice(0, count));
+    for (let i = 0; i < 20; i++) {
+        const fit = rows.filter(([m, k]) => moneyFits(m, k, usual));
+        if (fit.length < USUAL_MIN_ROWS) return usual;
+        usual = per(fit);
+        if (fit.length === count) return usual;
+        count = fit.length;
+    }
+    return usual;
+}
+
+/**
+ * Whether a day row's money can be believed without reading its hours: it is
+ * within one hour's bound of what its kWh cost at the usual price. A step the
+ * hour rule leaves out is more than that bound, so it cannot hide in the day.
+ * True without a usual price.
+ */
+export function dayMoneyFits(money, kwh, usual) {
     if (!Number.isFinite(money) || !(usual > 0)) return true;
-    return Math.abs(money) <= Math.max(Number.isFinite(kwh) ? kwh : 0, 1) * times * usual;
+    return Math.abs(money - (Number.isFinite(kwh) ? kwh : 0) * usual) <= MONEY_MAX_TIMES * usual;
 }
 
 /** The price of a day ('YYYY-MM-DD'), else of the nearest day of its month, the earlier one first; null without one. */
@@ -599,6 +622,7 @@ export function hourTable(data, states, nowMs, expect = {}) {
             if (h.out.has('gridIn')) h.cost = null;
             if (h.out.has('gridOut')) h.income = null;
         }
+        h.paidKwh = h.gridIn === null || (h.jump && h.jump.has('cost')) ? null : h.gridIn;
     }
     return { t0, hours, src, missing, devices, hasCost, hasIncome, hasPrice, hasPriceOut, hasCar: car.length > 0, solidMs: data.solidMs, wantsDays };
 }
@@ -768,7 +792,7 @@ export function periodView(table, period, nowMs, o = {}) {
     const none = (...names) => { for (const k of names) { total[k] = null; series[k] = null; } };
     // a source the Energy settings do not hold has no kWh; without one of the house's sources the balance says nothing
     if (!src.solar.length) none('solar');
-    if (!src.gridIn.length) none('gridIn');
+    if (!src.gridIn.length) none('gridIn', 'paidKwh');
     if (!src.gridOut.length) none('gridOut');
     if (!src.battIn.length && !src.battFromGrid.length && !src.battFromSolar.length) none('battIn');
     if (!src.battOut.length) none('battOut');
@@ -791,7 +815,9 @@ export function periodView(table, period, nowMs, o = {}) {
     const co2 = shares && total.solar !== null ? shares.solarUsed * factor : null;
     // what a bought kWh cost against the hours' own average (energy_calculator.py:5249-5262)
     const costFrom = total.cost === null ? '' : (pending ? (o.months && o.months.costFrom) || '' : costSince.from);
-    const avgPaid = total.cost !== null && !costFrom && total.gridIn > 0.05 ? total.cost / total.gridIn : null;
+    // (#1591) over the hours whose cost counts: an hour whose money was left out keeps its kWh
+    const paidKwh = total.paidKwh ?? total.gridIn;
+    const avgPaid = total.cost !== null && !costFrom && paidKwh > 0.05 ? total.cost / paidKwh : null;
     return { buckets: b, series, total, shares, co2, devices: dev, missing: table.missing,
              avgPaid, avgHours: priceHours && !pending ? priceSum / priceHours : null, pending, leftOut,
              savedFrom: !pending && total.saved !== null ? savedSince.from : '', costFrom,
@@ -1033,7 +1059,7 @@ async function dayPrices(hass, data, nowMs) {
     // (#1591) nor has a day whose cost its kWh cannot explain
     const usual = usualPrice([...cost].map(([d, c]) => [c, kwh.get(d)]));
     for (const [d, c] of cost) {
-        if (!moneyFits(c, kwh.get(d), usual, MONEY_DAY_TIMES)) continue;
+        if (!dayMoneyFits(c, kwh.get(d), usual)) continue;
         const p = paidPrice(c, kwh.get(d));
         if (p !== null) prices.set(d, p);
     }
@@ -1156,7 +1182,7 @@ async function loadMonths(hass, data, nowMs) {
         const usual = usualPrice([...money].map(([dayStart, c]) => [c, day(dayStart).kwh]));
         for (const [dayStart, c] of money) {
             const { kwh, before } = day(dayStart), m = monthOf(dayStart);
-            if (kwh !== null && moneyFits(c, kwh, usual, MONEY_DAY_TIMES)) sums[name][m] = (sums[name][m] || 0) + c;
+            if (kwh !== null && dayMoneyFits(c, kwh, usual)) sums[name][m] = (sums[name][m] || 0) + c;
             else checks.push({ name, side, t: dayStart, m, usual, before });
         }
     }
@@ -1208,9 +1234,11 @@ async function checkMonths(hass, data, got) {
         while (queue.length && queue[0].t <= dayEnd(run[run.length - 1].t)) run.push(queue.shift());
         const from = run[0].t, to = dayEnd(run[run.length - 1].t);
         const hours = await statRows(hass, run.flatMap((c) => (c.side ? [...src[c.side], ...moneyIds(c)] : [c.id])), from, to, ['change']);
+        // what the run adds is kept only once all of it was read: a refused call reads the run again later
+        const adds = [], named = [];
         for (const c of run) {
             const end = dayEnd(c.t);
-            const add = (name, v) => { got.sums[name][c.m] = (got.sums[name][c.m] || 0) + v; };
+            const add = (name, v) => { adds.push([name, c.m, v]); };
             let bad = false;
             if (c.side) {
                 // each hour's kWh of the side, null when one of its counters jumped
@@ -1231,10 +1259,10 @@ async function checkMonths(hass, data, got) {
                 add(c.name, rows.reduce((a, r) => a + (r.v || 0), 0));
                 bad = rows.some((r) => r.v === null);
             }
-            if (!bad) continue;
-            const ymd = zonedYmd(c.t + DAY / 2, data.tz);
-            if (!got.leftOut.includes(ymd)) got.leftOut.push(ymd);
+            if (bad) named.push(zonedYmd(c.t + DAY / 2, data.tz));
         }
+        for (const [name, m, v] of adds) got.sums[name][m] = (got.sums[name][m] || 0) + v;
+        for (const ymd of named) if (!got.leftOut.includes(ymd)) got.leftOut.push(ymd);
         got.checks = got.checks.filter((c) => !run.includes(c));
         openMonths(got);
     }

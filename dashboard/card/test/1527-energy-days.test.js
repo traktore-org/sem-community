@@ -659,3 +659,32 @@ test('(#1591) a day whose cost no price explains gives no price to the hours tha
     assert.ok(Math.abs(y.total.wouldCost - base.wouldCost) < 0.5, `${y.total.wouldCost} ${base.wouldCost}`);
     assert.deepEqual(y.leftOut, [zonedYmd(t, TZ)]);
 });
+
+test('(#1591) a smaller step inside a big day: the day rows and the hours agree, and the day gives no price', async () => {
+    // a winter day that bought about 20 kWh, a step of 45 in an hour that bought under half a kWh
+    let d0 = zonedDayStart(2026, 1, 1, TZ), small = null;
+    for (;; d0 += DAY) {
+        let kwh = 0; small = null;
+        for (let h = d0; h < d0 + DAY; h += HOUR) { const o = hourOf(h).out; kwh += o['sensor.grid_in']; if (small === null && o['sensor.grid_in'] > 0.1 && o['sensor.grid_in'] < 0.5) small = h; }
+        if (kwh > 18 && small !== null) break;
+    }
+    const edit = (id, row) => { if (id === 'sensor.grid_cost' && row.start === small && 'change' in row) row.change += 45; };
+    const near = (a, b) => assert.ok(Math.abs(a - b) < 1e-6, `${a} ${b}`);
+    const good = (await open(home())).feed.view('year', NOW).total;
+    kept.clear();
+    const all = (await open(home({ edit }))).feed.view('year', NOW);
+    near(all.total.cost, good.cost - hourOf(small).out['sensor.grid_cost']);
+    kept.clear();
+    const y = (await open(home({ edit }), { year: 'sources' })).feed.view('year', NOW);
+    near(y.total.cost, all.total.cost);
+    assert.deepEqual([all.leftOut, y.leftOut], [[zonedYmd(small, TZ)], [zonedYmd(small, TZ)]]);
+    // hours without a stored price: that day's price does not carry the step
+    kept.clear();
+    const skip = (id, h) => id === SEM_PRICE && h < PRICED;
+    const span = { start: d0, end: d0 + DAY };
+    const base = (await open(home({ skip }))).feed.view(span, NOW).total;
+    kept.clear();
+    const priced = (await open(home({ skip, edit: (id, row) => { if (id === 'sensor.grid_cost' && row.start === small && 'change' in row) row.change -= 45; } }))).feed.view(span, NOW).total;
+    assert.ok(Math.abs(priced.wouldCost - base.wouldCost) < 0.1 * base.wouldCost, `${priced.wouldCost} ${base.wouldCost}`);
+    assert.ok(Math.abs(priced.saved - base.saved) < 0.1 * base.saved + 0.05, `${priced.saved} ${base.saved}`);
+});
