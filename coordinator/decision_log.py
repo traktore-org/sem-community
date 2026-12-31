@@ -21,17 +21,25 @@ from __future__ import annotations
 
 from collections import deque
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import datetime, timedelta
 import logging
-from typing import Any, Deque, Dict, List, Mapping, Optional, Tuple
+from typing import Any, Deque, Dict, List, Mapping, Optional, Tuple, TYPE_CHECKING, cast
 
 from . import reason_codes as RC
+
+if TYPE_CHECKING:
+    from homeassistant.core import HomeAssistant
+    from .charger_types import ExportDecision, ChargerDecision
+    from .surplus_controller import SurplusController
+    from ..devices.base import ControllableDevice
 
 _LOGGER = logging.getLogger(__name__)
 
 EVENT_DECISION = "solar_energy_management_decision"
 
 DECISION_LOG_SIZE = 200
+# (#1472) a charger start this soon after the car day rolled over says "New car day"
+NEW_CAR_DAY_WINDOW = timedelta(minutes=30)
 
 KIND_CHARGER = "charger"
 KIND_BATTERY = "battery"
@@ -63,11 +71,20 @@ RESTING_VERBS = frozenset({"idle", "off", "normal", "release", "disable",
 
 #: (#1427) A battery asked to limit discharge that has no way to cap it: the
 #: decision is ``limit_discharge``, but SEM sends no limit. The row says
-#: that, so no screen reads "stops powering the car" for a pack that cannot.
+#: that, so no screen reads "discharge limited" for a pack that cannot.
 NO_LIMIT_VERB = "no_limit"
 #: …and the decision each such verb stands for, to compare a row with what
 #: the battery was decided to do now.
 _INTENT_OF_VERB = {NO_LIMIT_VERB: "limit_discharge"}
+#: (#1569) A forced sale or grid charge the battery has no way to take: SEM
+#: sends nothing, and the row says so, so no screen reads "selling" or
+#: "charging" for it. Unlike a limit, no command runs: the battery cycle
+#: notes the verb as the decision's ``unsent`` (``_last_battery_decisions``),
+#: and that is what the battery does now (``_live_reason``).
+NO_SALE_VERB = "no_sale"
+NO_CHARGE_VERB = "no_charge"
+_CODE_OF_UNSENT = {NO_SALE_VERB: RC.BATTERY_NO_SALE,
+                   NO_CHARGE_VERB: RC.BATTERY_NO_CHARGE}
 
 _TEXT_MAX = 120
 _NAME_MAX = 60
@@ -108,7 +125,9 @@ def _clean_params(params: Optional[Mapping[str, Any]]) -> Dict[str, Any]:
     for key, val in list((params or {}).items())[:4]:
         if val is None:
             continue
-        if isinstance(val, (int, float)) and not isinstance(val, bool):
+        if isinstance(val, bool):
+            out[str(key)[:16]] = val
+        elif isinstance(val, (int, float)):
             out[str(key)[:16]] = round(float(val), 1) if isinstance(val, float) else val
         else:
             out[str(key)[:16]] = str(val)[:16]
@@ -158,7 +177,7 @@ class DecisionRecord:
 class DecisionLog:
     """Ring buffer of :class:`DecisionRecord`, written on command changes."""
 
-    def __init__(self, hass=None, maxlen: int = DECISION_LOG_SIZE) -> None:
+    def __init__(self, hass: HomeAssistant | None = None, maxlen: int = DECISION_LOG_SIZE) -> None:
         self.hass = hass
         self._records: Deque[DecisionRecord] = deque(maxlen=maxlen)
         # "<kind>:<device_id>" → (verb, value, observer, command string).
@@ -168,6 +187,10 @@ class DecisionLog:
         self._inputs: Dict[str, Any] = {}
         # "<kind>:<device_id>" → display name, for seams that know only an id
         self._names: Dict[str, str] = {}
+        # (#1472) when the car day last rolled over, and each charger's kWh
+        # still to go — a start right after it says "New car day"
+        self._car_day_at: Optional[datetime] = None
+        self._car_day_need: Dict[str, float] = {}
 
     # ── per-cycle context ────────────────────────────────────────────
     def set_inputs(self, inputs: Optional[Mapping[str, Any]]) -> None:
@@ -186,6 +209,41 @@ class DecisionLog:
         coordinator for devices whose seam knows only an id (batteries).
         A name the seam passes itself wins."""
         self._names = {str(k): str(v) for k, v in (names or {}).items() if v}
+
+    def set_car_day(self, rolled_at: Optional[datetime],
+                    need_kwh: Optional[Mapping[str, Any]] = None) -> None:
+        """(#1472) Stamped by the coordinator each cycle: when the car day
+        last rolled over (the Charge-by time) and each charger's kWh still
+        to go. A charger START within :data:`NEW_CAR_DAY_WINDOW` of the
+        rollover carries ``new_car_day`` so its row says why the car starts
+        again although it was done last night."""
+        self._car_day_at = rolled_at if isinstance(rolled_at, datetime) else None
+        need: Dict[str, float] = {}
+        for cid, kwh in (need_kwh or {}).items():
+            try:
+                if kwh is not None and float(kwh) > 0.05:
+                    need[str(cid)] = round(float(kwh), 1)
+            except (TypeError, ValueError):
+                continue
+        self._car_day_need = need
+
+    def _car_day_params(self, device_id: str, verb: str, old: tuple[str, float | None, bool, str] | None, now: datetime) -> Dict[str, Any]:
+        """(#1472) ``new_car_day`` (+ ``need_kwh``) for a charger START soon
+        after the rollover; empty for a step, a stop, or no known rollover."""
+        rolled = self._car_day_at
+        if rolled is None or verb != "charge" or (old is not None and old[0] == "charge"):
+            return {}
+        try:
+            age = (now - rolled).total_seconds()
+        except TypeError:   # naive vs aware: no opinion
+            return {}
+        if not 0 <= age <= NEW_CAR_DAY_WINDOW.total_seconds():
+            return {}
+        out: Dict[str, Any] = {"new_car_day": True}
+        need = self._car_day_need.get(str(device_id))
+        if need is not None:
+            out["need_kwh"] = need
+        return out
 
     # ── writing ──────────────────────────────────────────────────────
     def _is_change(self, key: str, kind: str, verb: str,
@@ -251,7 +309,9 @@ class DecisionLog:
                 inputs=merged,
                 observer=bool(observer),
                 name=str(name or self._names.get(key) or device_id)[:_NAME_MAX],
-                params=_clean_params(params),
+                params={**_clean_params(params),
+                        **(self._car_day_params(device_id, verb, old, now)
+                           if kind == KIND_CHARGER else {})},
             )
             self._records.append(rec)
             self._last_record[key] = rec
@@ -305,11 +365,12 @@ def _num(value: Any) -> Optional[float]:
         and not isinstance(value, bool) else None
 
 
-def _live_reason(kind: str, device_id: str, coordinator) -> Optional[Dict[str, Any]]:
+def _live_reason(kind: str, device_id: str, coordinator: Any) -> Optional[Dict[str, Any]]:
     """(text, intent) the coordinator publishes for this device now."""
     if kind == KIND_CHARGER:
         data = getattr(coordinator, "data", None) or {}
         text = data.get(f"charger_{device_id}_strategy")
+        code = ""
         amps = _num(data.get(f"charger_{device_id}_commanded_current"))
         watts = _num(data.get(f"charger_{device_id}_power"))
         active = (None if amps is None and watts is None
@@ -320,12 +381,18 @@ def _live_reason(kind: str, device_id: str, coordinator) -> Optional[Dict[str, A
                 or {}).get(device_id)
         if not isinstance(live, dict):
             return None
-        text, verb, active = live.get("reason"), live.get("intent"), None
+        # (#1569) a forced op SEM cannot send is not what the battery does
+        unsent = live.get("unsent")
+        text, verb, active = (live.get("reason"), unsent or live.get("intent"), None)
+        code = _CODE_OF_UNSENT.get(unsent, "") if isinstance(unsent, str) else ""
+        own = live.get("unsent_code")      # (#1571) the cycle's own reason
+        if code and isinstance(own, str) and own:
+            code = own
     else:
         return None
     if not isinstance(text, str) or not text.strip():
         return None
-    return {"text": text.strip(), "verb": verb, "active": active}
+    return {"text": text.strip(), "verb": verb, "active": active, "code": code}
 
 
 def _record_is_current(rec: Dict[str, Any], live: Dict[str, Any]) -> bool:
@@ -344,13 +411,13 @@ def _record_is_current(rec: Dict[str, Any], live: Dict[str, Any]) -> bool:
         return True
     verb = str(rec.get("new") or "").split(" ")[0]
     if live["verb"] is not None:
-        return _INTENT_OF_VERB.get(verb, verb) == live["verb"]
+        return cast(bool, _INTENT_OF_VERB.get(verb, verb) == live["verb"])
     if live["active"] is not None:
-        return (verb not in RESTING_VERBS) == live["active"]
+        return cast(bool, (verb not in RESTING_VERBS) == live["active"])
     return True
 
 
-def current(kind: str, device_id: str, coordinator) -> Optional[Dict[str, Any]]:
+def current(kind: str, device_id: str, coordinator: Any) -> Optional[Dict[str, Any]]:
     """Why ``device_id`` does what it does NOW: its last record while that
     still fits, else the live reason (``live: True``), else ``None``."""
     log = getattr(coordinator, "decision_log", None)
@@ -362,11 +429,13 @@ def current(kind: str, device_id: str, coordinator) -> Optional[Dict[str, Any]]:
         return rec
     return {"time": None, "device_id": device_id, "device_kind": kind,
             "name": device_id, "old": None, "new": live["verb"] or "",
-            "reason_code": "", "params": {}, "text": live["text"][:_TEXT_MAX],
+            # (#1569) an old "cannot sell" row keeps its reason
+            "reason_code": live.get("code") or "", "params": {},
+            "text": live["text"][:_TEXT_MAX],
             "inputs": {}, "observer": False, "live": True}
 
 
-def current_by_kind(kind: str, coordinator) -> Dict[str, Dict[str, Any]]:
+def current_by_kind(kind: str, coordinator: Any) -> Dict[str, Dict[str, Any]]:
     """:func:`current` for every device of ``kind`` that has a record or a
     live reason."""
     log = getattr(coordinator, "decision_log", None)
@@ -382,23 +451,87 @@ def current_by_kind(kind: str, coordinator) -> Dict[str, Dict[str, Any]]:
     return {i: v for i, v in out.items() if v is not None}
 
 
-# ── the three seams' adapters ────────────────────────────────────────
-# Each actuator calls ONE of these at its single dispatch point (chargers:
-# the reconciler's apply loop, where a write really leaves). They turn
-# the actuator's own decision type into a command + a stable reason code.
+# ── the one record of a command (#1530) ──────────────────────────────
+# A command and its reason reach every surface through ONE call:
+# :func:`note_command`. It takes the device, the command, the reason code
+# and the plain text once, and feeds
+#
+# * the decision log — a row when the command CHANGED (the ``last_decision``
+#   attributes, the diagnostics download, the AI tools, the websocket list
+#   and the logbook event all read that row), and
+# * the watch-only roster (``would_decisions`` on the observer switch) —
+#   the command SEM would send this cycle, with the same text.
+#
+# The two keep their own shapes: the log cuts the text to 120 characters and
+# falls back to a composed code; the roster carries the full text and the
+# decision's own code. No surface is written past this call, so none can
+# name a reason the others were not given. Two seams still call it twice
+# for one command, from the same decision object: the charger (its log row
+# is written where the write leaves, in the reconciler) and the battery
+# (its tests replace the row writer and keep the roster).
+#
+# Not fed from here, because they answer another question: the cycle trace
+# and ``_last_battery_decisions`` say what was DECIDED each cycle (a command
+# may be held back), ``withheld_commands`` names the service call a device
+# refused to send, and the night record counts kWh asked against delivered.
 
-def log_of(controller) -> Optional[DecisionLog]:
+def log_of(controller: Any) -> Optional[DecisionLog]:
     """The log the ``SurplusController`` owns, or ``None`` for bare callers."""
     log = getattr(controller, "decision_log", None)
     return log if isinstance(log, DecisionLog) else None
 
 
-def _params_of(decision) -> Optional[Mapping[str, Any]]:
+def note_command(controller: Any = None, *, kind: str, device_id: str, verb: str,
+                 value: Optional[float] = None, reason_code: str = "",
+                 text: str = "", observer: bool = False, name: str = "",
+                 params: Optional[Mapping[str, Any]] = None,
+                 inputs: Optional[Mapping[str, Any]] = None,
+                 quiet_first_rest: bool = True,
+                 log: Optional[DecisionLog] = None,
+                 sends: bool = True,
+                 would: Optional[Mapping[str, Any]] = None
+                 ) -> Optional[DecisionRecord]:
+    """The one record of a command: device, command, reason code, text.
+
+    ``sends`` — a write leaves (or, watch-only, would leave): the decision
+    log gets its row when the command changed. False for a cycle that only
+    states the command in force.
+    ``would`` — the watch-only row's own fields (``key``, ``name``,
+    ``action``, ``power_w``, ``kind`` and what else that seam shows); its
+    ``reason`` is ``text``. Given only under watch-only.
+    ``log`` — for a seam that holds the log itself (the reconciler, the load
+    manager); else the controller's.
+
+    Returns the log's new row, or ``None``. Never raises.
+    """
+    if would is not None and controller is not None:
+        try:
+            controller.publish_observer_decision(reason=text, **dict(would))
+        except Exception:  # noqa: BLE001 — the surface must never break the seam
+            pass
+    if log is None:
+        log = log_of(controller)
+    if not sends or not isinstance(log, DecisionLog):
+        return None
+    return log.record(
+        device_id=device_id, kind=kind, verb=verb, value=value,
+        reason_code=reason_code, text=text, observer=observer, name=name,
+        params=params, inputs=inputs, quiet_first_rest=quiet_first_rest)
+
+
+# ── the seams' adapters ──────────────────────────────────────────────
+# Each actuator calls ONE of these at its single dispatch point (chargers:
+# the reconciler's apply loop, where a write really leaves). They turn
+# the actuator's own decision type into a command + a stable reason code
+# and hand both to :func:`note_command`.
+
+
+def _params_of(decision: Any) -> Optional[Mapping[str, Any]]:
     params = getattr(decision, "reason_params", None)
     return params if isinstance(params, Mapping) else None
 
 
-def record_charger(log: Optional[DecisionLog], decision, *, verb: str,
+def record_charger(log: Optional[DecisionLog], decision: ChargerDecision, *, verb: str,
                    value: Optional[float] = None,
                    observer: bool = False, name: str = "") -> Optional[DecisionRecord]:
     """A charger write at the reconciler's apply loop. ``verb`` / ``value``
@@ -416,28 +549,31 @@ def record_charger(log: Optional[DecisionLog], decision, *, verb: str,
         code = "limit_capped"
     elif not code:
         code = f"{getattr(decision, 'mode', '') or 'mode'}_{intent}"
-    return log.record(
+    return note_command(
+        log=log,
         device_id=str(getattr(decision, "charger_id", "")), kind=KIND_CHARGER,
         verb=verb, value=value, reason_code=code,
         text=str(getattr(decision, "reason", "") or ""), observer=observer,
         name=name, params=_params_of(decision))
 
 
-def record_battery(log: Optional[DecisionLog], decision, *,
+def record_battery(log: Optional[DecisionLog], decision: Any, *,
                    value_w: Optional[float] = None,
                    observer: bool = False,
                    verb: Optional[str] = None) -> Optional[DecisionRecord]:
     """A :class:`BatteryDecision` at ``actuate_battery()``. ``value_w`` is the
     watts the intent actually sends (the quantised limit, the charge power).
     ``verb`` names what is sent when that is not the intent (#1427:
-    :data:`NO_LIMIT_VERB`)."""
+    :data:`NO_LIMIT_VERB`; #1569: :data:`NO_SALE_VERB`,
+    :data:`NO_CHARGE_VERB`)."""
     if not isinstance(log, DecisionLog):
         return None
     intent = verb or getattr(getattr(decision, "intent", None), "value", "normal")
     code = (str(getattr(decision, "reason_code", "") or "")   # (#1174)
             or ("room_capped" if getattr(decision, "room_capped", False)
                 else intent))
-    return log.record(
+    return note_command(
+        log=log,
         device_id=str(getattr(decision, "battery_id", "")), kind=KIND_BATTERY,
         verb=intent, value=value_w if value_w else None, reason_code=code,
         text=str(getattr(decision, "reason", "") or ""), observer=observer,
@@ -454,52 +590,61 @@ def record_shed(log: Optional[DecisionLog], device_id: str, *, name: str = "",
     id. ``restore`` hands the load back to how it was before the shed."""
     if not isinstance(log, DecisionLog):
         return None
-    return log.record(
+    return note_command(
+        log=log,
         device_id=str(device_id), kind=KIND_LOAD,
         verb="off" if shed else "restore", reason_code=reason_code,
         text=text, observer=observer, name=str(name or device_id),
         quiet_first_rest=False)
 
 
-def record_export(log: Optional[DecisionLog], decision, *,
-                  observer: bool = False) -> Optional[DecisionRecord]:
+def record_export(log: Optional[DecisionLog], decision: ExportDecision, *,
+                  observer: bool = False,
+                  controller: Any = None,
+                  would: Optional[Mapping[str, Any]] = None
+                  ) -> Optional[DecisionRecord]:
     """(#1174) The export limit at the one point it leaves for the inverter
     (``actuate_export``): a cut to ``watts`` or its release. A release only
     ever follows a cut SEM made (the guard's rule), so the first one after a
-    restart is a real change, not boot noise."""
-    if not isinstance(log, DecisionLog):
+    restart is a real change, not boot noise. (#1530) ``would`` /
+    ``controller``: the watch-only row of the same command."""
+    if not isinstance(log, DecisionLog) and would is None:
         return None
     intent = str(getattr(getattr(decision, "intent", None), "value", "") or "")
-    if intent not in ("limit_export", "release_export"):
-        return None
-    return log.record(
+    return note_command(
+        controller, log=log,
         device_id=EXPORT_DEVICE_ID, kind=KIND_EXPORT, verb=intent,
         value=(float(getattr(decision, "watts", 0.0) or 0.0)
                if intent == "limit_export" else None),
         reason_code=str(getattr(decision, "reason_code", "") or intent),
-        text=str(getattr(decision, "reason", "") or ""), observer=observer,
+        text=getattr(decision, "reason", ""), observer=observer,
         # no name: the card and the logbook say the kind word in the
         # user's language (``why_kind_export``)
         params=_params_of(decision),
-        quiet_first_rest=False)
+        quiet_first_rest=False,
+        sends=intent in ("limit_export", "release_export"), would=would)
 
 
-def _own_inputs(device) -> Optional[Mapping[str, Any]]:
+def _own_inputs(device: ControllableDevice) -> Optional[Mapping[str, Any]]:
     """(#812) The inputs a device's own tariff stamped, if any."""
     own = getattr(device, "tariff_inputs", None)
     return own if isinstance(own, dict) else None
 
 
-def record_load(log: Optional[DecisionLog], device, *, on: bool,
+def record_load(log: Optional[DecisionLog], device: ControllableDevice, *, on: bool,
                 watts: Optional[float] = None, reason_code: str = "",
                 text: str = "", observer: bool = False,
-                verb: Optional[str] = None
-                ) -> Optional[DecisionRecord]:
+                verb: Optional[str] = None,
+                controller: SurplusController | None = None,
+                would: Optional[Mapping[str, Any]] = None,
+                sends: bool = True) -> Optional[DecisionRecord]:
     """A surplus load's on / off / setpoint at the load choke points.
 
     (#1323) ``verb`` names a command that is neither: ``step_down`` — the
-    load is held below its normal state. Its release is an ``off``."""
-    if not isinstance(log, DecisionLog):
+    load is held below its normal state. Its release is an ``off``.
+    (#1530) ``would`` / ``controller``: the watch-only row of the same
+    intent; ``sends`` False when that intent sends nothing (a hold)."""
+    if not isinstance(log, DecisionLog) and would is None:
         return None
     did = str(getattr(device, "device_id", "") or "")
     # An on/off load has no setpoint to speak of: only a watt-setpoint load
@@ -510,7 +655,8 @@ def record_load(log: Optional[DecisionLog], device, *, on: bool,
         value = float(watts)
     else:
         value = None
-    return log.record(
+    return note_command(
+        controller, log=log,
         device_id=did, kind=KIND_LOAD,
         verb=verb or ("on" if on else "off"),
         value=value,
@@ -521,4 +667,5 @@ def record_load(log: Optional[DecisionLog], device, *, on: bool,
         # house's (stamped each cycle by ``DeviceTariffs.stamp``)
         inputs=_own_inputs(device),
         # a load stop only leaves for a running load: always a change
-        quiet_first_rest=False)
+        quiet_first_rest=False,
+        sends=sends, would=would)

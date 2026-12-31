@@ -6,19 +6,19 @@ Pure. Every number here is modelled; the result says so at the top
 """
 from __future__ import annotations
 
-from typing import Iterable, List
+from typing import Iterable, List, Any
 
 #: the day types the Simulation tab totals
 SUMMARY_TAGS = ("sunny", "mixed", "grey", "car", "cheap")
 
 
-def _blank() -> dict:
+def _blank() -> dict[str, Any]:
     return {"days": 0, "actual_cost": 0.0, "simulated_cost": 0.0,
             "delta": 0.0, "kwh_over_limit": 0.0, "indicative_days": 0,
             "net_delta": 0.0}
 
 
-def _add(total: dict, day) -> None:
+def _add(total: dict[str, Any], day: Any) -> None:
     total["days"] += 1
     total["actual_cost"] += float(day.actual_cost)
     total["simulated_cost"] += float(day.simulated_cost)
@@ -35,14 +35,14 @@ def _add(total: dict, day) -> None:
         getattr(day, "ev_not_delivered_value", 0.0) or 0.0))
 
 
-def _rounded(total: dict) -> dict:
+def _rounded(total: dict[str, Any]) -> dict[str, Any]:
     return {k: (round(v, 2) if isinstance(v, float) else v)
             for k, v in total.items()}
 
 
-def summarise(days: Iterable) -> dict:
+def summarise(days: Iterable[Any]) -> dict[str, Any]:
     """``days`` are ``DayResult``s. Returns rows, per-tag and overall."""
-    rows: List[dict] = []
+    rows: List[dict[str, Any]] = []
     by_tag = {t: _blank() for t in SUMMARY_TAGS}
     overall = _blank()
     for day in days:

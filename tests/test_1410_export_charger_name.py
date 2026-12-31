@@ -13,6 +13,7 @@ from types import SimpleNamespace
 from unittest.mock import MagicMock
 
 import pytest
+from homeassistant.config_entries import ConfigEntryState
 
 from custom_components.solar_energy_management.session_history import (
     CSV_COLUMNS, WS_SESSION_HISTORY_XLSX, charger_names, sessions_csv,
@@ -208,11 +209,12 @@ class TestCsv:
         from custom_components.solar_energy_management import _async_register_phase_services
 
         handlers = _capture(mock_hass)
-        await _async_register_phase_services(mock_hass, mock_coordinator)
+        await _async_register_phase_services(mock_hass)
         handler, _ = handlers["export_session_history"]
         mock_coordinator._storage = MagicMock()
         mock_coordinator._storage.get_session_history.return_value = list(HISTORY)
         entry = SimpleNamespace(entry_id="entry-1", data=DATA, options=OPTIONS,
+                                state=ConfigEntryState.LOADED,
                                 runtime_data=mock_coordinator)
         mock_hass.config_entries.async_entries.return_value = [entry]
 

@@ -239,6 +239,7 @@ class HourlyDay:
         out: Dict[str, Any] = {role: _zeros() for role in FLOW_ROLES}
         means: Dict[str, List[Optional[float]]] = {
             role: _nones() for role in MEAN_ROLES}
+        missing: set[int]
         missing = set()
         notes = list(notes)
         for role in FLOW_ROLES:

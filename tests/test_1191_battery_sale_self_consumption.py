@@ -420,13 +420,12 @@ class TestCo2Avoided:
             round(used * GRID_CO2_KG_PER_KWH, 2), abs=0.011)
         assert costs.daily_co2_avoided_kg > 0
 
-    def test_year_and_lifetime_follow(self):
-        """Five hours of the morning: the year and lifetime round to 0.1 kg."""
+    def test_the_year_follows(self):
+        """Five hours of the morning: the year rounds to 0.1 kg."""
         calc = _calc()
         energy = _sale_morning(calc, cycles=300)
         costs = calc.calculate_costs(energy)
         assert costs.yearly_co2_avoided_kg > 0
-        assert costs.lifetime_co2_avoided_kg > 0
 
     def test_the_old_rule_would_have_said_zero(self):
         calc = _calc()
@@ -502,7 +501,7 @@ class TestTheAssistant:
         assert sale.to_dict()[score] > old_rule.to_dict()[score]
 
     def test_the_cycle_hands_the_battery_part_over(self):
-        values = [kw.value for call in _calls("coordinator/coordinator.py", "analyze")
+        values = [kw.value for call in _calls("coordinator/analytics_cycle.py", "analyze")  # (#1463) moved
                   for kw in call.keywords if kw.arg == "daily_battery_export_kwh"]
         assert len(values) == 1
         assert isinstance(values[0], ast.Attribute)

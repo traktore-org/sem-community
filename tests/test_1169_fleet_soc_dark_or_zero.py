@@ -139,7 +139,6 @@ class TestZeroIsAReading:
         for _ in range(3):
             p = r.read_power()
             assert _soc(p) == (0.0, False, True)
-            assert p.battery_soc_stale_s is None
 
     @pytest.mark.parametrize("raw", DARK)
     def test_one_empty_pack_and_one_dark_reads_0(self, raw):

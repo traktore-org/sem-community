@@ -13,6 +13,7 @@ import io
 import re
 import zipfile
 from xml.sax.saxutils import escape
+from typing import Any
 
 _ZIP_TIME = (2000, 1, 1, 0, 0, 0)   # fixed, so the same rows give the same bytes
 _EPOCH = dt.datetime(1899, 12, 30)  # Excel's day 0 (with its 1900 leap-year quirk)
@@ -67,7 +68,7 @@ def _serial(value: dt.date) -> float:
     return float((value - _EPOCH.date()).days)
 
 
-def _cell(ref: str, value) -> str:
+def _cell(ref: str, value: Any) -> str:
     if value is None:
         return ""
     if isinstance(value, bool):
@@ -88,7 +89,7 @@ def _cell(ref: str, value) -> str:
     return f'<c r="{ref}" t="inlineStr"><is><t{space}>{text}</t></is></c>'
 
 
-def _width(value) -> int:
+def _width(value: Any) -> int:
     if value is None:
         return 0
     if isinstance(value, dt.datetime):
@@ -98,7 +99,7 @@ def _width(value) -> int:
     return len(str(value))
 
 
-def _sheet_xml(rows: list[list]) -> str:
+def _sheet_xml(rows: list[list[Any]]) -> str:
     widths: dict[int, int] = {}
     body = []
     for r, row in enumerate(rows, start=1):
@@ -139,7 +140,7 @@ _STYLES = (
 )
 
 
-def write_workbook(sheets: list[tuple[str, list[list]]]) -> bytes:
+def write_workbook(sheets: list[tuple[str, list[list[Any]]]]) -> bytes:
     """The sheets as .xlsx bytes. Each sheet is (name, rows), the first row
     the header. Same input, same bytes."""
     if not sheets:

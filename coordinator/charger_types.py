@@ -241,6 +241,14 @@ class BatteryPower:
     (#1170) ``SEMData.to_dict`` publishes this unit's power and status as
     None while it is False, so its entity shows no 0 W."""
 
+    soc_read: Optional[bool] = None
+    """This unit's OWN SOC sensor: True when it gave a level this cycle,
+    False when it is dark, None when the unit has no SOC sensor of its own
+    (then only the fleet flag can say). ``soc_pct`` is None in both of the
+    last two cases, so it cannot tell them apart. The coordinator read a
+    ``soc_unavailable`` field that never existed here; only test fakes had
+    it (a ruflo review, 03.12.2026)."""
+
 
 # ─────────────────────────────────────────────────────────────────
 # Per-device RUNTIME state (Group A + B of the arch follow-up)
@@ -444,9 +452,11 @@ class BatteryDecision:
     pack_idle_soc: Optional[float] = field(default=None, compare=False)
     #: …and whether its own power moved more than 100 W either way.
     pack_moves: bool = field(default=False, compare=False)
-    #: (#1362) the pack's own power this cycle (SEM's sign: below 0 is
-    #: discharge) when it was read, else ``None`` — for the check that a
-    #: hold made through a select is kept.
+    #: (#1362) what this pack gives the house this cycle (SEM's sign: below 0
+    #: is discharge): its own power, counted only up to what all packs of
+    #: the entry give together; ``None`` when it was not read — for the
+    #: check that a hold made through a select is kept
+    #: (``decide_battery.held_pack_w``).
     pack_w: Optional[float] = field(default=None, compare=False)
 
 
@@ -498,8 +508,12 @@ class BatteryView:
     then holds the pack at house + this. ``None`` = no such car."""
     battery_spendable_kwh: float = 0.0
     forecast_spending_enabled: bool = False
-    dynamic_floor_pct: float = None
+    dynamic_floor_pct: "Optional[float]" = None
     ev_help_allowed: bool = True
+    #: (#1469) A connected car is driven by the "no cheaper hour" step: the
+    #: pack stays at the house plus what helped cars were offered
+    #: (``ev_pack_shared_w``), never the stepped car's draw. False = as before.
+    ev_step_brake: bool = False
     """(#1381) May the pack feed the connected cars at all? True when no
     car is connected or at least one connected charger's own battery-help
     switch allows it. The one answer the battery side asks; the install-wide
@@ -538,6 +552,12 @@ class BatteryView:
 
     forecast_sell: "Any" = None
     #: (arc #921) the cycle's sink verdicts — {sink: SinkVerdict}; None/{} = every sink OPEN.
+    #: (#1362) the own power of EVERY battery of the entry this cycle (SEM's
+    #: sign; ``None`` for one that was not read). One hold select serves them
+    #: all, so a pack's discharge counts only up to their sum: two packs on
+    #: one inverter level out after a load ends, one giving what the other
+    #: takes. Empty — a view built without it — means this pack only.
+    packs_w: tuple[Any, ...] = ()
     sink_verdicts: "Any" = None
     #: (#892) the morning window is genuinely OPEN this cycle: the switch is on
     #: AND the verdict is open. decide_battery reads THIS, never the raw verdict —
@@ -551,6 +571,20 @@ class BatteryView:
     #: (#1025) a battery boost runs: the pack may feed the car down to THIS
     #: floor, in percent. None without a boost.
     battery_boost_floor_soc: Optional[float] = None
+    #: (#1439) This pack is kept full until the cheap hours end by its grid
+    #: charge's own settings: the switch is on, little sun is coming, SEM
+    #: cannot cap it, and its charge sets a target number. False = as before.
+    keep_full_by_charge: bool = False
+    #: (#1439 r2) The battery's own reserve on the number that hold writes
+    #: (the user's value; SEM's saved one while SEM holds it), in percent.
+    #: A level at or under it is no hold. None: not kept that way, or not
+    #: known — SEM's reserve stands in.
+    keep_full_floor_pct: Optional[float] = None
+    #: (#1439 r3) The forced charge SEM runs on this pack is the keep-full
+    #: hold (True) or another charge (False); None: none landed. From what
+    #: landed (``actuate_battery``); after a restart (#1465) from the kind
+    #: saved with SEM's record of the charge, False when none was saved.
+    forced_charge_is_hold: Optional[bool] = None
     #: (#1066) What SEM knows about a forced charge / discharge on this
     #: battery, one per direction (:func:`decide_battery.forced_ops`):
     #: ``None`` — unknown (a fresh adapter; one from a prior instance may
@@ -566,7 +600,7 @@ class BatteryView:
     sem_stop_misses: int = 0
     #: (#1179) this cycle's ``(grid import W, sun W)`` when both are a
     #: measurement (:func:`decide_battery.sale_stall_site`), else ``None``.
-    grid_and_sun: Optional[tuple] = None
+    grid_and_sun: Optional[tuple[Any, ...]] = None
 
 
 # ─────────────────────────────────────────────────────────────────
@@ -702,9 +736,9 @@ class ChargerDecision:
     #940 gave a switch-controlled charger's contactor a minimum ON — once
     SEM closes the relay it stays closed for a few minutes, so a decision
     that flaps cannot toggle it every 20 s. A guarantee the house makes to
-    itself must be senior to that comfort: the peak EMERGENCY shed and the
-    VPP export pause set this, and the reconciler opens the contactor on
-    the cycle they ask. Everything else — a mode change, a cloud, a target
+    itself must be senior to that comfort: the peak EMERGENCY shed sets
+    this, and the reconciler opens the contactor on the cycle it asks.
+    Everything else — a mode change, a cloud, a target
     reached — waits out the floor.
 
     Deliberately NOT derived from ``bridgeable``: that field answers "is
@@ -855,7 +889,7 @@ class FleetContext:
 
     inputs_degraded: bool = False
     #: (#992) the names behind that flag — see PowerReadings.dark_inputs.
-    dark_inputs: tuple = ()
+    dark_inputs: tuple[Any, ...] = ()
     """#818 — one or more of the shared inputs above was UNAVAILABLE this
     cycle, so its number is ``_read_sensor``'s 0.0 fallback rather than a
     measurement. On PROD the Huawei modbus blips 8-15 % of the time, which
@@ -869,10 +903,9 @@ class FleetContext:
     already handled card-side (``_readWithHold``, 60 s, #237/#444)."""
 
     curtailment_grant_w: float = 0.0
-    """#743 — bootstrap watts the curtailment probe grants when an
-    export-limited inverter hides real solar behind clamped
-    production. Added to the surplus exactly like measured solar;
-    0.0 whenever the probe is off/idle."""
+    """(#1080) Watts the closed-meter grant adds for the car while the
+    grid sink is closed. Added to the surplus exactly like measured
+    solar; 0.0 whenever nothing is granted."""
 
     sink_verdicts: Dict[str, Any] = field(default_factory=dict)
     """(arc #921) the cycle's sink verdicts — ``{sink: SinkVerdict}``. Empty
@@ -1170,11 +1203,9 @@ class FleetCycleState:
     # here so every charger's view sees the same slot + command state.
     battery_priority: "Optional[int]" = None
     battery_commanded: bool = False
-    # #743 — the curtailment probe's surplus grant (W). An export-limited
-    # inverter clamps production to consumption, hiding real solar from
-    # the measured surplus; the probe grants bootstrap watts that decide()
+    # (#1080) the closed-meter grant for the car (W), which decide()
     # treats exactly like measured solar (see coordinator/curtailment.py).
-    # 0.0 = probe off/idle — the entire feature disappears from the math.
+    # 0.0 = nothing granted — the grant disappears from the math.
     curtailment_grant_w: float = 0.0
     #: (arc #921) the cycle's sink verdicts, computed once in
     #: ``_build_fleet_cycle_state`` and read by every consumer from here.
@@ -1207,7 +1238,7 @@ class ChargerView:
     """Resolved per-charger charge mode (one of EV_CHARGE_MODES).
     Pre-resolved so decide() doesn't re-call ``effective_charge_mode_for``."""
 
-    config: Mapping[str, object]
+    config: Mapping[str, Any]
     """The per-charger config dict (``ev_chargers[i]`` entry)."""
 
     fleet: FleetContext
@@ -1347,8 +1378,8 @@ class FleetView:
         )
 
 
-def rewrite(decision, *, reason_code: str,
-            reason_params: Optional[Mapping[str, Any]] = None, **changes):
+def rewrite(decision: Any, *, reason_code: str,
+            reason_params: Optional[Mapping[str, Any]] = None, **changes: Any) -> Any:
     """(#1174) The one way to change what a decision does — its intent, its
     current or power, its mode — after it was made. The caller names WHY in
     the same breath (``reason_code``), so a rewritten decision never keeps
@@ -1360,3 +1391,54 @@ def rewrite(decision, *, reason_code: str,
               else reason_params)
     return replace(decision, reason_code=reason_code,
                    reason_params=dict(params or {}), **changes)
+
+
+def unit_soc_dark(bp: "BatteryPower", fleet_dark: bool) -> bool:
+    """(#1167, #932) Is this battery's level unknown this cycle? Its own SOC
+    sensor answers when it has one, so one dark unit does not darken its
+    neighbour. A unit with no SOC sensor of its own follows the fleet flag."""
+    if bp.soc_read is None:
+        return bool(fleet_dark)
+    return not bp.soc_read
+
+
+#: (arch audit) The battery-help minimum: spare sun the pack needs before it
+#: may help a car or a load. ``0`` = always allow; missing or null = default.
+ASSIST_MIN_SURPLUS_DEFAULT_W = 1200.0
+
+
+def assist_min_surplus_w(config: dict[str, Any] | Mapping[str, Any], *, role: str) -> float:
+    """(arch audit) THE read of ``battery_assist_min_surplus``. Four places
+    read it by hand; a saved null crashed ``float()``.
+
+    ``role`` keeps the two documented meanings of a saved 0 apart:
+    ``"ev"`` — 0 means the car may take the pack at any surplus (the setting's
+    help text); ``"load"`` — a "Solar + battery" load has always read 0 as the
+    default, and keeps doing so, so no install's loads start draining the
+    pack because of this refactor. Missing or unreadable = the default."""
+    if role not in ("ev", "load"):
+        raise ValueError(f"assist_min_surplus_w: unknown role {role!r}")
+    raw = (config or {}).get("battery_assist_min_surplus")
+    if raw is None or raw == "":
+        return ASSIST_MIN_SURPLUS_DEFAULT_W
+    try:
+        value = max(0.0, float(raw))
+    except (TypeError, ValueError):
+        return ASSIST_MIN_SURPLUS_DEFAULT_W
+    if role == "load" and value <= 0.0:
+        return ASSIST_MIN_SURPLUS_DEFAULT_W
+    return value
+
+
+def assist_gate_open(surplus_w: float, gate_w: float) -> bool:
+    """(arch audit) THE comparison: the pack may help at ``surplus >= gate``.
+    Each caller passes the surplus it owns (charger budget, decide, battery
+    clamp, load tier); the rule is written here once."""
+    return float(surplus_w or 0.0) >= float(gate_w or 0.0)
+
+
+class ExportNotNow(NotImplementedError):
+    """(#1496) The export cut cannot be made in THIS cycle, and nothing was
+    sent: the guard asks again next cycle. Not a refusal, which would hold
+    for the whole negative-price window. A caller that does not know this
+    type reads it as "never sent" (its parent), which is also true."""

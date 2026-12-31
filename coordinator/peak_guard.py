@@ -22,8 +22,9 @@ the charger outright).
 """
 from __future__ import annotations
 
+import math
 from datetime import datetime
-from typing import Optional
+from typing import Optional, Any
 
 SLOT_S: float = 900.0
 
@@ -68,6 +69,29 @@ def slot_allowed_import_w(
     return min(allowed_w, cap)
 
 
+def below_shed_trigger_w(limit_w: float, hysteresis_kw: float) -> float:
+    """(#638 finding 6, #1559) The most an allocation may fill: the limit
+    minus the load manager's hysteresis.
+
+    The load manager sheds when its 15-minute ROLLING average reaches the
+    limit, and the car's shed is its minimum current (#747); it lets go as
+    soon as the average is back under. An offer that fills the house to the
+    limit itself puts that average on the shed line, so the car swung
+    between its offer and its minimum every few minutes on a steady house
+    (#1559: 24 A ↔ 8 A all night under a 5.5 kW limit). The plan and the
+    live slot allowance both size against this ONE number — two copies of
+    the subtraction is how they drifted a hysteresis band apart before.
+
+    ``math.inf`` (unlimited) passes through; 0 stays 0 (no limit set); a
+    limit smaller than the hysteresis gives 1 W, never 0 — 0 would read as
+    "no limit" and turn a tight house into an unlimited one.
+    """
+    limit_w = float(limit_w)
+    if limit_w > 0.0 and math.isfinite(limit_w):
+        return max(1.0, limit_w - max(0.0, float(hysteresis_kw or 0.0)) * 1000.0)
+    return limit_w
+
+
 class PeakSlotTracker:
     """Import energy of the current billing slot, clock-aligned.
 
@@ -95,7 +119,7 @@ class PeakSlotTracker:
         #: (#1069) True while every second of the current slot was watched —
         #: it began while we were running and no gap passed the step cap.
         self.watched_from_start: bool = False
-        self._closed: Optional[tuple] = None
+        self._closed: Optional[tuple[Any, ...]] = None
 
     @staticmethod
     def _slot_of(t: datetime) -> datetime:
@@ -153,7 +177,7 @@ class PeakSlotTracker:
             self.blind = False
             self._last_w = float(grid_import_w or 0.0)
 
-    def to_state(self) -> dict:
+    def to_state(self) -> dict[str, Any]:
         """(#1069) What a restart needs to resume THIS slot."""
         return {
             "slot_start": self._slot_start.isoformat() if self._slot_start else None,
@@ -163,13 +187,13 @@ class PeakSlotTracker:
             "watched_from_start": bool(self.watched_from_start),
         }
 
-    def pop_closed(self) -> Optional[tuple]:
+    def pop_closed(self) -> Optional[tuple[Any, ...]]:
         """``(slot_start, average_kw)`` of the slot that just closed, once."""
         closed, self._closed = self._closed, None
         return closed
 
 
-def tracker_from_state(state, now: datetime) -> PeakSlotTracker:
+def tracker_from_state(state: Any, now: datetime) -> PeakSlotTracker:
     """(#1069) A tracker resumed from its saved state — same slot only.
 
     A restart set the slot's import back to zero, and the guard then granted
@@ -203,7 +227,7 @@ def clamp_import_command(
     own_grid_draw_w: float = 0.0,
     grid_import_known: bool = True,
     blind_others_w: Optional[float] = None,
-) -> tuple:
+) -> tuple[Any, ...]:
     """Bound one import-creating command by the slot allowance.
 
     The security-layer contract (29.08): peak management sits ABOVE every

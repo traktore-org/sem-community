@@ -1,148 +1,79 @@
-# Replay — proving a change on real recorded days (#1083)
+# Replay: test a change on real recorded days
 
-Replay runs a branch's real code on days PROD really had, and compares it
-with develop on the same days. It replaced the compressed sun simulation
-as the proof for **logic** changes; .175 live keeps everything replay
-cannot see.
+Replay runs a branch's real code on recorded days of a real home and compares it with `develop` on the same days. It is the proof for a change in SEM's logic. What replay cannot see is tested on a live system.
 
-## One command
+## Run it
 
 ```
-sem-replay --branch /home/sem/sem-1104 --report ~/claude-jobs/replay-fix-1104-proof-findings.json
+python3 scripts/sem_replay.py --branch <your worktree> --base <a develop worktree> \
+    --corpus <folder with recorded days> --report replay.json
 ```
 
-- `--base` (default: the develop checkout) is replayed on the same days.
-- `--since 30` days back; the **pinned** days always run.
-- `--tags sunny` / `--tags grey,car` picks days by tag; gap days are
-  skipped unless `--include-gap` or `--tags gap`.
-- Exit 0 = pass, 1 = refused, 2 = no matching day (nothing proven).
+| Option | Meaning |
+|---|---|
+| `--branch` | The tree to test |
+| `--base` | The tree to compare with |
+| `--since 30` | Days back. The pinned days always run. |
+| `--date` | One day; can be given several times |
+| `--tags sunny`, `--tags grey,car` | Only days with these tags |
+| `--include-gap` | Also days with missing data |
+| `--report` | Write the result to a file |
 
-`~/bin/sem-ready.sh` gate **2c** refuses a branch that changes
-`coordinator/`, `analytics/`, `features/` or `devices/` without a report
-newer than its last commit (or an `NA:` file with the reason). The
-autopilot runs it before merging a bug fix (step 3b).
+Set `SEM_PY` to a Python that has Home Assistant installed. Exit code 0 is a pass, 1 is refused, 2 means no day matched, so nothing is proven.
 
-## The corpus
+A branch that changes `coordinator/`, `analytics/`, `features/` or `devices/` needs a replay before it merges. If you send a pull request without recorded days, the maintainers run it.
 
-- `~/sem-replay-corpus/` — one file per local day, refreshed Sundays 06:07
-  by `~/bin/sem-export-days --host prod --days 90` (cron). READ-ONLY on
-  PROD: REST history, attribute-free. **Never in git** — it is the house's
-  data.
-- `~/sem-replay-corpus/pinned/` — days that once showed a bug, kept after
-  they age out: 08.10 (grey, #1068), 12.10 (frozen inverter, gap),
-  13.10 (tagged mixed: a clear morning #1104, clouds after noon, battery stop at 21:30 #1105).
-- Anonymised by construction: SEM's own entities are stored by **role**
-  (`solar_power`, `grid_power`, …); any other entity is dropped
-  (`tools/replay/recorded_day.py` `ROLES`).
-- CI fixtures (`tests/fixtures/replay/`) are two short windows of a real
-  day, moved to another date.
+## The recorded days
 
-## Day tags
+- One file per local day. Days that once showed a bug are kept in `pinned/`.
+- The files hold only SEM's own readings, each stored by its role (`solar_power`, `grid_power`, …). Everything else is dropped (`ROLES` in `tools/replay/recorded_day.py`).
+- They are a home's data, so they are never in git. The tests use two short pieces of a real day, moved to another date (`tests/fixtures/replay/`).
 
-Each day carries tags from one set of rules (`analytics/day_tags.py`):
-`sunny` / `mixed` / `grey`, `snow`, `car`, `negative` / `cheap`, `gap`.
-On an install the nightly tagger (`coordinator/day_tag_store.py`, 00:15)
-writes them to SEM's daily store when the `day_tags` soak flag is on
-(`set_option`, no GUI control); diagnostics shows the last 7.
+Each day has tags, from one set of rules (`analytics/day_tags.py`): `sunny`, `mixed` or `grey`, `snow`, `car`, `negative` or `cheap`, `gap`. An install tags its own days after midnight when the Simulation tab or the `day_tags` option is on (`coordinator/day_tag_store.py`).
 
 ## What runs
 
-Production code from the tree under test, inputs and clock from the day
-(`tools/replay/engine.py`):
+The code of the tree under test runs with the inputs and the clock of the day (`tools/replay/engine.py`):
 
-| Path | Code | Cadence |
+| Part | Code | How often |
 |---|---|---|
-| Shown home | `SEMCoordinator._hold_shown_home` (#1047, #1105) | every 10 s |
-| The plan's rest-of-day solar | `ForecastTracker.update` + `corrected_remaining_kwh` (#1068, #1104) | every 5 min |
-| What SEM would command | `decide_battery(view)` and the charger's `decide(view)` (#1299) | every 10 s |
-| The hot water tank | `HotWaterController` through `compute_load_intent` (#1369) | every 10 s |
+| The house use shown | `SEMCoordinator._hold_shown_home` | every 10 s |
+| The sun left today, for the plan | `ForecastTracker.update`, `corrected_remaining_kwh` | every 5 min |
+| What SEM would command | `decide_battery(view)` and `decide(view)` | every 10 s |
+| The hot water tank | `HotWaterController` through `compute_load_intent` | every 10 s |
 
-The command replay builds its views with SEM's defaults: one battery of
-10 kWh, one 3-phase car in "Min + solar" mode that counts as plugged in
-while it draws more than 100 W. The corpus records readings, not the
-install's settings, so this is the same inputs through both trees, not
-what PROD sent that day. A battery limit is kept in 100 W steps, so the
-roster lists decisions, not every watt the house moved.
+The recorded days hold readings, not the home's settings. So the commands are worked out for a fixed home (`tools/replay/commands.py`): one battery of 10 kWh and one 3-phase car in `min_plus_solar`, plugged in while it draws more than 100 W. The tank has fixed settings too (`tools/replay/tank.py`). A day with no recorded tank temperature gets a simulated tank; the result says which.
 
-The tank is built with fixed settings (3.2 kW, Keep at 52 °C, Extra 4 °C,
-too cold below 36 °C), the surplus is the recorded grid export, and "cheap"
-is a price under 90 % of the day's top. Its clock is the day's own. The
-corpus holds no tank settings, so this compares the same inputs through both
-trees; it is not what PROD's tank did.
-
-**The tank is SIMULATED on this corpus.** The install the corpus comes from
-has no hot water tank, so no day records a tank temperature. For such a day
-the replay runs a small model (`tools/replay/tank.py`): 300 L (0.35 kWh/K),
-the element at 3.2 kW while the controller has it on, about 1.5 K a day of
-standing loss toward a 20 °C room, two draws of 15 °C cold water (40 L at
-07:00, 60 L at 20:00), starting the day at Keep at minus 2 K. The controller
-is fed the simulated water and its on/off heats the model (closed loop).
-Base and branch share the model and the day, so `tank_commands` compares
-**decisions under one physics**; the physics is a plain estimate, not a
-measurement, and real sun, price and house load are the only real part. The
-output says "tank simulated". A future install whose day holds a `tank_temp`
-role (SEM's `hot_water_current_temperature`, not yet an entity) uses its
-recorded temperature instead and says "tank recorded". A day with no grid
-reading at all (an empty export) is skipped.
+Both trees get the same inputs, so the comparison is fair. It is not what the home did that day.
 
 ## Checks
 
 | Check | Kind | Fails when |
 |---|---|---|
-| `forecast_overshoot` | exact | before noon, corrected remaining solar is above the provider's raw remainder |
-| `home_spike` | relative | the branch shows a one-cycle home spike develop did not show |
-| `no_writes` | exact | the branch would command the car or the battery differently from develop (a row changed, added or dropped), a decider raised, or the replayed code made a real service call |
+| `forecast_overshoot` | exact | before noon, the corrected sun left is above what the forecast itself says |
+| `home_spike` | relative | the branch shows a one-cycle jump in house use that the base does not |
+| `no_writes` | exact | the branch would command the car or the battery differently, a decision raised an error, or the code made a real service call |
+| `tank_commands` | exact | the branch would switch the tank differently |
+| `tank_sanity` | relative | the tank stays on above its top, or off below its limit, for more than 20 minutes, and the base did not |
+| `cost_identity` | modelled | the day priced by the simulation model is more than 0.01 off |
 
-| `tank_commands` | exact | the branch would switch the hot water tank differently from develop (first differing row is named); a day with nothing to replay is skipped |
-| `tank_sanity` | relative | against the recorded or simulated water temperature, the replayed tank stays ON at or above its top, or OFF below its too-cold limit, for over 20 minutes where develop did not |
-| `cost_identity` | modelled | the day re-priced hourly by the Simulation tab's model is more than 0.01 off its 10-s cost |
+- `exact` and `relative` checks refuse a branch, but not on a day with missing data. `modelled` never does.
+- An exact check that also fails on the base is reported as inherited, not blamed on the branch.
+- A day on which neither tree would command anything proves nothing. The last line says on how many days commands were really compared.
+- When a change is meant to command something else, `no_writes` fails. Read the first differing rows and say in the pull request why each one is right.
 
-Only `exact` and `relative` checks block, and only on a non-gap day. An
-exact check that fails on develop too is **inherited** — reported, never
-blamed on the branch. A check that cannot fail is a bug: each one has a
-test that makes it fail on a real recorded fault. A day on which neither
-tree would command anything counts as no evidence; the last line of the
-run says on how many days the commands were really compared.
+## The same model as the dashboard
 
-## The Simulation tab's model
+Insights › Replay and this tool share `analytics/simulation/`. It ships with SEM. `tools/` imports it, never the other way. The dashboard reads 24 hourly rows per day from Home Assistant's statistics. `tools/replay/hourly.py` makes the same rows from a recorded day.
 
-The user-facing Simulation tab and this tool share one model,
-`analytics/simulation/` (it ships; `tools/` imports it, never the other
-way). The tab reads 24 hourly rows per day from Home Assistant's
-statistics; `tools/replay/hourly.py` adds a 10-s corpus day up into the
-same `HourlyDay`. `cost_identity` re-prices that day through the model's
-`balance.cost_hour`: on prices flat inside each hour it matches; a 15-min
-price curve pulls it apart, so it is reported and never blocks. A tree
-without the model (develop before #1083) skips it.
+## Limits
 
-## Limits — said plainly
+- Replay shows what a branch **works out** from real inputs. If it decides differently, the house would have answered differently, and replay does not know how.
+- Only the parts in the table above run. The car and the battery run with default settings and no tariff, so a change in tariff code shows no difference. Heat pumps and switched loads do not run.
+- The tank check judges decisions, not heat. The Legionella run is left out.
+- The forecast correction starts each day with no history, so its long-term factor is 1.
+- Sunrise and sunset are the first and last real sun of the day. The files hold no location.
 
-- Replay sees what SEM **saw**. When a branch decides differently, the
-  house would have answered differently; replay does not model that answer
-  (no counterfactual yet). So it proves what a branch **computes** from real
-  inputs, not what the house would have done.
-- Only the paths in the table above are replayed today. The EV and battery
-  decisions run with default settings and no tariff, so a branch that
-  changes only a tariff path shows no difference. Other loads (heat pump,
-  switched devices) are not replayed.
-- On a day with a recorded tank temperature, that temperature is used as it
-  is: a different decision does not warm or cool the water. On the
-  simulated tank the water does follow the decisions, but by the model's
-  physics. Either way the replay judges decisions, not heat. Legionella is not replayed (its last
-  run is not recorded), nor is the tank's own band, which the corpus does
-  not hold.
-- The forecast tracker starts each replayed day with no history: its
-  long-run correction factor is 1.0, where an install has its own. The
-  intraday part — what #1068 and #1104 change — is the same code either way.
-- Sunrise and sunset come from the day's own first and last real sun
-  (above 50 W): the corpus holds no location.
-- SEM's entities are recorded on change, each on its own timing; replay
-  rebuilds the balance from them. A spike that exists only because two
-  entities were written at different moments shows on develop too, so it
-  is shared, never blamed.
+## What still needs a live system
 
-## What stays on .175 live
-
-HA setup and config/options flows, entity creation and names, restarts and
-restore (#1106), real actuation and charger wiring (#1095–#1097), Repairs,
-the UI and cards.
+Setup and options pages, entities and their names, restarts, real commands and charger wiring, Repairs, the dashboard and the cards. See [SIMULATION.md](SIMULATION.md) for how to test those without moving hardware.

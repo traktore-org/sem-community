@@ -1,0 +1,2265 @@
+[
+ {
+  "calls": [
+   [
+    "command_current",
+    [
+     "10"
+    ]
+   ],
+   [
+    "arm_failsafe",
+    []
+   ]
+  ],
+  "events": [
+   [
+    "solar_energy_management_decision",
+    {
+     "device_id": "box_a",
+     "device_kind": "charger",
+     "inputs": {},
+     "name": "Garage box",
+     "new": "charge 10 A",
+     "observer": false,
+     "old": null,
+     "params": {},
+     "reason_code": "solar_only_charge_at_amps",
+     "text": "surplus 4200 W"
+    }
+   ]
+  ],
+  "logs": [
+   [
+    "coordinator.charger_reconciler",
+    "INFO",
+    "reconcile(box_a): START 10A \u2014 surplus 4200 W"
+   ]
+  ],
+  "rows": [
+   {
+    "device_id": "box_a",
+    "device_kind": "charger",
+    "inputs": {},
+    "name": "Garage box",
+    "new": "charge 10 A",
+    "observer": false,
+    "old": null,
+    "params": {},
+    "reason_code": "solar_only_charge_at_amps",
+    "text": "surplus 4200 W"
+   }
+  ],
+  "seam": "charger",
+  "step": "charge 10",
+  "would": {}
+ },
+ {
+  "calls": [],
+  "events": [],
+  "logs": [],
+  "rows": [],
+  "seam": "charger",
+  "step": "charge 10 again",
+  "would": {}
+ },
+ {
+  "calls": [
+   [
+    "command_current",
+    [
+     "11"
+    ]
+   ]
+  ],
+  "events": [
+   [
+    "solar_energy_management_decision",
+    {
+     "device_id": "box_a",
+     "device_kind": "charger",
+     "inputs": {},
+     "name": "Garage box",
+     "new": "charge 11 A",
+     "observer": false,
+     "old": "charge 10 A",
+     "params": {},
+     "reason_code": "solar_only_charge_at_amps",
+     "text": "surplus 4900 W"
+    }
+   ]
+  ],
+  "logs": [],
+  "rows": [
+   {
+    "device_id": "box_a",
+    "device_kind": "charger",
+    "inputs": {},
+    "name": "Garage box",
+    "new": "charge 11 A",
+    "observer": false,
+    "old": "charge 10 A",
+    "params": {},
+    "reason_code": "solar_only_charge_at_amps",
+    "text": "surplus 4900 W"
+   }
+  ],
+  "seam": "charger",
+  "step": "charge 11",
+  "would": {}
+ },
+ {
+  "calls": [
+   [
+    "command_current",
+    [
+     "13"
+    ]
+   ]
+  ],
+  "events": [
+   [
+    "solar_energy_management_decision",
+    {
+     "device_id": "box_a",
+     "device_kind": "charger",
+     "inputs": {},
+     "name": "Garage box",
+     "new": "charge 13 A",
+     "observer": false,
+     "old": "charge 11 A",
+     "params": {
+      "price": 0.1
+     },
+     "reason_code": "charger_cheap_hour",
+     "text": "cheap hour"
+    }
+   ]
+  ],
+  "logs": [],
+  "rows": [
+   {
+    "device_id": "box_a",
+    "device_kind": "charger",
+    "inputs": {},
+    "name": "Garage box",
+    "new": "charge 13 A",
+    "observer": false,
+    "old": "charge 11 A",
+    "params": {
+     "price": 0.1
+    },
+    "reason_code": "charger_cheap_hour",
+    "text": "cheap hour"
+   }
+  ],
+  "seam": "charger",
+  "step": "a coded reason",
+  "would": {}
+ },
+ {
+  "calls": [
+   [
+    "command_current",
+    [
+     "16"
+    ]
+   ]
+  ],
+  "events": [
+   [
+    "solar_energy_management_decision",
+    {
+     "device_id": "box_a",
+     "device_kind": "charger",
+     "inputs": {},
+     "name": "Garage box",
+     "new": "charge 16 A",
+     "observer": false,
+     "old": "charge 13 A",
+     "params": {},
+     "reason_code": "always_max_charge_at_amps",
+     "text": "a reason far longer than the log keeps a reason far longer than the log keeps a reason far longer than the log keeps a r"
+    }
+   ]
+  ],
+  "logs": [],
+  "rows": [
+   {
+    "device_id": "box_a",
+    "device_kind": "charger",
+    "inputs": {},
+    "name": "Garage box",
+    "new": "charge 16 A",
+    "observer": false,
+    "old": "charge 13 A",
+    "params": {},
+    "reason_code": "always_max_charge_at_amps",
+    "text": "a reason far longer than the log keeps a reason far longer than the log keeps a reason far longer than the log keeps a r"
+   }
+  ],
+  "seam": "charger",
+  "step": "a long reason",
+  "would": {}
+ },
+ {
+  "calls": [],
+  "events": [],
+  "logs": [],
+  "rows": [],
+  "seam": "charger",
+  "step": "idle 1",
+  "would": {}
+ },
+ {
+  "calls": [],
+  "events": [],
+  "logs": [],
+  "rows": [],
+  "seam": "charger",
+  "step": "idle 2",
+  "would": {}
+ },
+ {
+  "calls": [],
+  "events": [],
+  "logs": [],
+  "rows": [],
+  "seam": "charger",
+  "step": "idle 3",
+  "would": {}
+ },
+ {
+  "calls": [
+   [
+    "command_disable",
+    []
+   ]
+  ],
+  "events": [
+   [
+    "solar_energy_management_decision",
+    {
+     "device_id": "box_a",
+     "device_kind": "charger",
+     "inputs": {},
+     "name": "Garage box",
+     "new": "disable",
+     "observer": false,
+     "old": "charge 16 A",
+     "params": {},
+     "reason_code": "solar_only_idle",
+     "text": "no surplus"
+    }
+   ]
+  ],
+  "logs": [
+   [
+    "coordinator.charger_reconciler",
+    "INFO",
+    "reconcile(box_a): DISABLE \u2014 no surplus"
+   ]
+  ],
+  "rows": [
+   {
+    "device_id": "box_a",
+    "device_kind": "charger",
+    "inputs": {},
+    "name": "Garage box",
+    "new": "disable",
+    "observer": false,
+    "old": "charge 16 A",
+    "params": {},
+    "reason_code": "solar_only_idle",
+    "text": "no surplus"
+   }
+  ],
+  "seam": "charger",
+  "step": "idle 4",
+  "would": {}
+ },
+ {
+  "calls": [],
+  "events": [],
+  "logs": [],
+  "rows": [],
+  "seam": "charger",
+  "step": "idle 5",
+  "would": {}
+ },
+ {
+  "calls": [
+   [
+    "command_current",
+    [
+     "8"
+    ]
+   ],
+   [
+    "arm_failsafe",
+    []
+   ]
+  ],
+  "events": [
+   [
+    "solar_energy_management_observer_decision",
+    {
+     "action": "charge_at_amps",
+     "amps": 8,
+     "device_id": "ev:box_a",
+     "kind": "charger",
+     "name": "box_a",
+     "power_w": 5520.0,
+     "reason": "surplus 3100 W",
+     "source": "solar_only"
+    }
+   ],
+   [
+    "solar_energy_management_decision",
+    {
+     "device_id": "box_a",
+     "device_kind": "charger",
+     "inputs": {},
+     "name": "Garage box",
+     "new": "charge 8 A",
+     "observer": true,
+     "old": "disable",
+     "params": {},
+     "reason_code": "solar_only_charge_at_amps",
+     "text": "surplus 3100 W"
+    }
+   ]
+  ],
+  "logs": [
+   [
+    "coordinator.actuate",
+    "INFO",
+    "OBSERVER \u00b7 WOULD CHARGE_AT_AMPS box_a @ 5520W (8A) [mode=solar_only] \u2014 surplus 3100 W"
+   ],
+   [
+    "coordinator.charger_reconciler",
+    "INFO",
+    "reconcile(box_a): START 8A \u2014 surplus 3100 W"
+   ]
+  ],
+  "rows": [
+   {
+    "device_id": "box_a",
+    "device_kind": "charger",
+    "inputs": {},
+    "name": "Garage box",
+    "new": "charge 8 A",
+    "observer": true,
+    "old": "disable",
+    "params": {},
+    "reason_code": "solar_only_charge_at_amps",
+    "text": "surplus 3100 W"
+   }
+  ],
+  "seam": "charger",
+  "step": "watch: charge 8",
+  "would": {
+   "ev:box_a": {
+    "action": "charge_at_amps",
+    "amps": 8,
+    "device_id": "ev:box_a",
+    "kind": "charger",
+    "name": "box_a",
+    "power_w": 5520.0,
+    "reason": "surplus 3100 W",
+    "source": "solar_only"
+   }
+  }
+ },
+ {
+  "calls": [],
+  "events": [],
+  "logs": [],
+  "rows": [],
+  "seam": "charger",
+  "step": "watch: charge 8 again",
+  "would": {
+   "ev:box_a": {
+    "action": "charge_at_amps",
+    "amps": 8,
+    "device_id": "ev:box_a",
+    "kind": "charger",
+    "name": "box_a",
+    "power_w": 5520.0,
+    "reason": "surplus 3150 W",
+    "source": "solar_only"
+   }
+  }
+ },
+ {
+  "calls": [
+   [
+    "command_current",
+    [
+     "9"
+    ]
+   ]
+  ],
+  "events": [
+   [
+    "solar_energy_management_observer_decision",
+    {
+     "action": "charge_at_amps",
+     "amps": 9,
+     "device_id": "ev:box_a",
+     "kind": "charger",
+     "name": "box_a",
+     "power_w": 6210.0,
+     "reason": "a reason far longer than the log keeps a reason far longer than the log keeps a reason far longer than the log keeps a reason far longer than the log keeps a reason far longer than the log keeps a reason far longer than the log keeps ",
+     "source": "solar_only"
+    }
+   ],
+   [
+    "solar_energy_management_decision",
+    {
+     "device_id": "box_a",
+     "device_kind": "charger",
+     "inputs": {},
+     "name": "Garage box",
+     "new": "charge 9 A",
+     "observer": true,
+     "old": "charge 8 A",
+     "params": {},
+     "reason_code": "solar_only_charge_at_amps",
+     "text": "a reason far longer than the log keeps a reason far longer than the log keeps a reason far longer than the log keeps a r"
+    }
+   ]
+  ],
+  "logs": [
+   [
+    "coordinator.actuate",
+    "INFO",
+    "OBSERVER \u00b7 WOULD CHARGE_AT_AMPS box_a @ 6210W (9A) [mode=solar_only] \u2014 a reason far longer than the log keeps a reason far longer than the log keeps a reason far longer than the log keeps a reason far longer than the log keeps a reason far longer than the log keeps a reason far longer than the log keeps "
+   ]
+  ],
+  "rows": [
+   {
+    "device_id": "box_a",
+    "device_kind": "charger",
+    "inputs": {},
+    "name": "Garage box",
+    "new": "charge 9 A",
+    "observer": true,
+    "old": "charge 8 A",
+    "params": {},
+    "reason_code": "solar_only_charge_at_amps",
+    "text": "a reason far longer than the log keeps a reason far longer than the log keeps a reason far longer than the log keeps a r"
+   }
+  ],
+  "seam": "charger",
+  "step": "watch: a long reason",
+  "would": {
+   "ev:box_a": {
+    "action": "charge_at_amps",
+    "amps": 9,
+    "device_id": "ev:box_a",
+    "kind": "charger",
+    "name": "box_a",
+    "power_w": 6210.0,
+    "reason": "a reason far longer than the log keeps a reason far longer than the log keeps a reason far longer than the log keeps a reason far longer than the log keeps a reason far longer than the log keeps a reason far longer than the log keeps ",
+    "source": "solar_only"
+   }
+  }
+ },
+ {
+  "calls": [],
+  "events": [
+   [
+    "solar_energy_management_observer_decision",
+    {
+     "action": "idle",
+     "amps": 0,
+     "device_id": "ev:box_a",
+     "kind": "charger",
+     "name": "box_a",
+     "power_w": 0.0,
+     "reason": "no surplus",
+     "source": "solar_only"
+    }
+   ]
+  ],
+  "logs": [
+   [
+    "coordinator.actuate",
+    "INFO",
+    "OBSERVER \u00b7 WOULD IDLE box_a @ 0W (0A) [mode=solar_only] \u2014 no surplus"
+   ]
+  ],
+  "rows": [],
+  "seam": "charger",
+  "step": "watch: idle",
+  "would": {
+   "ev:box_a": {
+    "action": "idle",
+    "amps": 0,
+    "device_id": "ev:box_a",
+    "kind": "charger",
+    "name": "box_a",
+    "power_w": 0.0,
+    "reason": "no surplus",
+    "source": "solar_only"
+   }
+  }
+ },
+ {
+  "calls": [
+   [
+    "command_current",
+    [
+     "8"
+    ]
+   ],
+   [
+    "arm_failsafe",
+    []
+   ]
+  ],
+  "events": [
+   [
+    "solar_energy_management_decision",
+    {
+     "device_id": "box_a",
+     "device_kind": "charger",
+     "inputs": {},
+     "name": "Garage box",
+     "new": "charge 8 A",
+     "observer": false,
+     "old": "charge 9 A",
+     "params": {},
+     "reason_code": "solar_only_charge_at_amps",
+     "text": "surplus 3100 W"
+    }
+   ]
+  ],
+  "logs": [
+   [
+    "coordinator.charger_reconciler",
+    "INFO",
+    "reconcile(box_a): START 8A \u2014 surplus 3100 W"
+   ]
+  ],
+  "rows": [
+   {
+    "device_id": "box_a",
+    "device_kind": "charger",
+    "inputs": {},
+    "name": "Garage box",
+    "new": "charge 8 A",
+    "observer": false,
+    "old": "charge 9 A",
+    "params": {},
+    "reason_code": "solar_only_charge_at_amps",
+    "text": "surplus 3100 W"
+   }
+  ],
+  "seam": "charger",
+  "step": "live again: charge 8",
+  "would": {}
+ },
+ {
+  "calls": [
+   [
+    "command_force_charge",
+    [
+     "80.0",
+     "3000.0",
+     "60"
+    ]
+   ]
+  ],
+  "events": [
+   [
+    "solar_energy_management_decision",
+    {
+     "device_id": "b1",
+     "device_kind": "battery",
+     "inputs": {
+      "target_soc": 80.0
+     },
+     "name": "b1",
+     "new": "force_charge 3000 W",
+     "observer": false,
+     "old": null,
+     "params": {},
+     "reason_code": "force_charge",
+     "text": "cheap night"
+    }
+   ]
+  ],
+  "logs": [],
+  "rows": [
+   {
+    "device_id": "b1",
+    "device_kind": "battery",
+    "inputs": {
+     "target_soc": 80.0
+    },
+    "name": "b1",
+    "new": "force_charge 3000 W",
+    "observer": false,
+    "old": null,
+    "params": {},
+    "reason_code": "force_charge",
+    "text": "cheap night"
+   }
+  ],
+  "seam": "battery",
+  "step": "force charge",
+  "would": {}
+ },
+ {
+  "calls": [
+   [
+    "command_force_charge",
+    [
+     "80.0",
+     "3000.0",
+     "60"
+    ]
+   ]
+  ],
+  "events": [],
+  "logs": [],
+  "rows": [],
+  "seam": "battery",
+  "step": "force charge again",
+  "would": {}
+ },
+ {
+  "calls": [
+   [
+    "command_stop_force_charge",
+    []
+   ]
+  ],
+  "events": [
+   [
+    "solar_energy_management_decision",
+    {
+     "device_id": "b1",
+     "device_kind": "battery",
+     "inputs": {},
+     "name": "b1",
+     "new": "stop_force_charge",
+     "observer": false,
+     "old": "force_charge 3000 W",
+     "params": {},
+     "reason_code": "stop_force_charge",
+     "text": "window over"
+    }
+   ]
+  ],
+  "logs": [],
+  "rows": [
+   {
+    "device_id": "b1",
+    "device_kind": "battery",
+    "inputs": {},
+    "name": "b1",
+    "new": "stop_force_charge",
+    "observer": false,
+    "old": "force_charge 3000 W",
+    "params": {},
+    "reason_code": "stop_force_charge",
+    "text": "window over"
+   }
+  ],
+  "seam": "battery",
+  "step": "stop force charge",
+  "would": {}
+ },
+ {
+  "calls": [
+   [
+    "command_limit_discharge",
+    [
+     "1000.0"
+    ]
+   ]
+  ],
+  "events": [
+   [
+    "solar_energy_management_decision",
+    {
+     "device_id": "b1",
+     "device_kind": "battery",
+     "inputs": {},
+     "name": "b1",
+     "new": "limit_discharge 1000 W",
+     "observer": false,
+     "old": "stop_force_charge",
+     "params": {},
+     "reason_code": "limit_discharge",
+     "text": "car charges"
+    }
+   ]
+  ],
+  "logs": [],
+  "rows": [
+   {
+    "device_id": "b1",
+    "device_kind": "battery",
+    "inputs": {},
+    "name": "b1",
+    "new": "limit_discharge 1000 W",
+    "observer": false,
+    "old": "stop_force_charge",
+    "params": {},
+    "reason_code": "limit_discharge",
+    "text": "car charges"
+   }
+  ],
+  "seam": "battery",
+  "step": "limit 900",
+  "would": {}
+ },
+ {
+  "calls": [
+   [
+    "command_limit_discharge",
+    [
+     "1000.0"
+    ]
+   ]
+  ],
+  "events": [],
+  "logs": [],
+  "rows": [],
+  "seam": "battery",
+  "step": "limit 950",
+  "would": {}
+ },
+ {
+  "calls": [
+   [
+    "command_limit_discharge",
+    [
+     "2500.0"
+    ]
+   ]
+  ],
+  "events": [
+   [
+    "solar_energy_management_decision",
+    {
+     "device_id": "b1",
+     "device_kind": "battery",
+     "inputs": {},
+     "name": "b1",
+     "new": "limit_discharge 2500 W",
+     "observer": false,
+     "old": "limit_discharge 1000 W",
+     "params": {},
+     "reason_code": "battery_keep_for_peak",
+     "text": "a reason far longer than the log keeps a reason far longer than the log keeps a reason far longer than the log keeps a r"
+    }
+   ]
+  ],
+  "logs": [],
+  "rows": [
+   {
+    "device_id": "b1",
+    "device_kind": "battery",
+    "inputs": {},
+    "name": "b1",
+    "new": "limit_discharge 2500 W",
+    "observer": false,
+    "old": "limit_discharge 1000 W",
+    "params": {},
+    "reason_code": "battery_keep_for_peak",
+    "text": "a reason far longer than the log keeps a reason far longer than the log keeps a reason far longer than the log keeps a r"
+   }
+  ],
+  "seam": "battery",
+  "step": "limit, coded",
+  "would": {}
+ },
+ {
+  "calls": [
+   [
+    "command_normal",
+    []
+   ]
+  ],
+  "events": [
+   [
+    "solar_energy_management_decision",
+    {
+     "device_id": "b1",
+     "device_kind": "battery",
+     "inputs": {},
+     "name": "b1",
+     "new": "normal",
+     "observer": false,
+     "old": "limit_discharge 2500 W",
+     "params": {},
+     "reason_code": "normal",
+     "text": "nothing to do"
+    }
+   ]
+  ],
+  "logs": [],
+  "rows": [
+   {
+    "device_id": "b1",
+    "device_kind": "battery",
+    "inputs": {},
+    "name": "b1",
+    "new": "normal",
+    "observer": false,
+    "old": "limit_discharge 2500 W",
+    "params": {},
+    "reason_code": "normal",
+    "text": "nothing to do"
+   }
+  ],
+  "seam": "battery",
+  "step": "normal",
+  "would": {}
+ },
+ {
+  "calls": [],
+  "events": [
+   [
+    "solar_energy_management_decision",
+    {
+     "device_id": "b1",
+     "device_kind": "battery",
+     "inputs": {},
+     "name": "b1",
+     "new": "limit_discharge 1000 W",
+     "observer": true,
+     "old": "normal",
+     "params": {},
+     "reason_code": "limit_discharge",
+     "text": "car charges"
+    }
+   ],
+   [
+    "solar_energy_management_observer_decision",
+    {
+     "action": "limit_discharge",
+     "device_id": "battery:b1",
+     "kind": "battery",
+     "name": "b1",
+     "power_w": 1000.0,
+     "reason": "car charges",
+     "reason_code": null,
+     "source": null
+    }
+   ]
+  ],
+  "logs": [
+   [
+    "coordinator.actuate_battery",
+    "INFO",
+    "OBSERVER \u00b7 WOULD LIMIT_DISCHARGE b1 @ 1000W \u2014 car charges"
+   ]
+  ],
+  "rows": [
+   {
+    "device_id": "b1",
+    "device_kind": "battery",
+    "inputs": {},
+    "name": "b1",
+    "new": "limit_discharge 1000 W",
+    "observer": true,
+    "old": "normal",
+    "params": {},
+    "reason_code": "limit_discharge",
+    "text": "car charges"
+   }
+  ],
+  "seam": "battery",
+  "step": "watch: limit 900",
+  "would": {
+   "battery:b1": {
+    "action": "limit_discharge",
+    "device_id": "battery:b1",
+    "kind": "battery",
+    "name": "b1",
+    "power_w": 1000.0,
+    "reason": "car charges",
+    "reason_code": null,
+    "source": null
+   }
+  }
+ },
+ {
+  "calls": [],
+  "events": [],
+  "logs": [],
+  "rows": [],
+  "seam": "battery",
+  "step": "watch: limit 900 again",
+  "would": {
+   "battery:b1": {
+    "action": "limit_discharge",
+    "device_id": "battery:b1",
+    "kind": "battery",
+    "name": "b1",
+    "power_w": 1000.0,
+    "reason": "car charges",
+    "reason_code": null,
+    "source": null
+   }
+  }
+ },
+ {
+  "calls": [],
+  "events": [
+   [
+    "solar_energy_management_decision",
+    {
+     "device_id": "b1",
+     "device_kind": "battery",
+     "inputs": {
+      "target_soc": 80.0
+     },
+     "name": "b1",
+     "new": "force_charge 3000 W",
+     "observer": true,
+     "old": "limit_discharge 1000 W",
+     "params": {},
+     "reason_code": "battery_cheap_charge",
+     "text": "a reason far longer than the log keeps a reason far longer than the log keeps a reason far longer than the log keeps a r"
+    }
+   ],
+   [
+    "solar_energy_management_observer_decision",
+    {
+     "action": "force_charge",
+     "device_id": "battery:b1",
+     "kind": "battery",
+     "name": "b1",
+     "power_w": 3000.0,
+     "reason": "a reason far longer than the log keeps a reason far longer than the log keeps a reason far longer than the log keeps a reason far longer than the log keeps a reason far longer than the log keeps a reason far longer than the log keeps ",
+     "reason_code": "battery_cheap_charge",
+     "source": null
+    }
+   ]
+  ],
+  "logs": [
+   [
+    "coordinator.actuate_battery",
+    "INFO",
+    "OBSERVER \u00b7 WOULD FORCE_CHARGE b1 @ 3000W \u2014 a reason far longer than the log keeps a reason far longer than the log keeps a reason far longer than the log keeps a reason far longer than the log keeps a reason far longer than the log keeps a reason far longer than the log keeps "
+   ]
+  ],
+  "rows": [
+   {
+    "device_id": "b1",
+    "device_kind": "battery",
+    "inputs": {
+     "target_soc": 80.0
+    },
+    "name": "b1",
+    "new": "force_charge 3000 W",
+    "observer": true,
+    "old": "limit_discharge 1000 W",
+    "params": {},
+    "reason_code": "battery_cheap_charge",
+    "text": "a reason far longer than the log keeps a reason far longer than the log keeps a reason far longer than the log keeps a r"
+   }
+  ],
+  "seam": "battery",
+  "step": "watch: force charge",
+  "would": {
+   "battery:b1": {
+    "action": "force_charge",
+    "device_id": "battery:b1",
+    "kind": "battery",
+    "name": "b1",
+    "power_w": 3000.0,
+    "reason": "a reason far longer than the log keeps a reason far longer than the log keeps a reason far longer than the log keeps a reason far longer than the log keeps a reason far longer than the log keeps a reason far longer than the log keeps ",
+    "reason_code": "battery_cheap_charge",
+    "source": null
+   }
+  }
+ },
+ {
+  "calls": [],
+  "events": [
+   [
+    "solar_energy_management_decision",
+    {
+     "device_id": "b1",
+     "device_kind": "battery",
+     "inputs": {},
+     "name": "b1",
+     "new": "stop_force_charge",
+     "observer": true,
+     "old": "force_charge 3000 W",
+     "params": {},
+     "reason_code": "stop_force_charge",
+     "text": "window over"
+    }
+   ],
+   [
+    "solar_energy_management_observer_decision",
+    {
+     "action": "stop_force_charge",
+     "device_id": "battery:b1",
+     "kind": "battery",
+     "name": "b1",
+     "power_w": 0.0,
+     "reason": "window over",
+     "reason_code": null,
+     "source": null
+    }
+   ]
+  ],
+  "logs": [
+   [
+    "coordinator.actuate_battery",
+    "INFO",
+    "OBSERVER \u00b7 WOULD STOP_FORCE_CHARGE b1 @ 0W \u2014 window over"
+   ]
+  ],
+  "rows": [
+   {
+    "device_id": "b1",
+    "device_kind": "battery",
+    "inputs": {},
+    "name": "b1",
+    "new": "stop_force_charge",
+    "observer": true,
+    "old": "force_charge 3000 W",
+    "params": {},
+    "reason_code": "stop_force_charge",
+    "text": "window over"
+   }
+  ],
+  "seam": "battery",
+  "step": "watch: stop",
+  "would": {
+   "battery:b1": {
+    "action": "stop_force_charge",
+    "device_id": "battery:b1",
+    "kind": "battery",
+    "name": "b1",
+    "power_w": 0.0,
+    "reason": "window over",
+    "reason_code": null,
+    "source": null
+   }
+  }
+ },
+ {
+  "calls": [],
+  "events": [
+   [
+    "solar_energy_management_decision",
+    {
+     "device_id": "b1",
+     "device_kind": "battery",
+     "inputs": {},
+     "name": "b1",
+     "new": "normal",
+     "observer": true,
+     "old": "stop_force_charge",
+     "params": {},
+     "reason_code": "normal",
+     "text": "nothing to do"
+    }
+   ],
+   [
+    "solar_energy_management_observer_decision",
+    {
+     "action": "normal",
+     "device_id": "battery:b1",
+     "kind": "battery",
+     "name": "b1",
+     "power_w": 0.0,
+     "reason": "nothing to do",
+     "reason_code": null,
+     "source": null
+    }
+   ]
+  ],
+  "logs": [
+   [
+    "coordinator.actuate_battery",
+    "INFO",
+    "OBSERVER \u00b7 WOULD NORMAL b1 @ 0W \u2014 nothing to do"
+   ]
+  ],
+  "rows": [
+   {
+    "device_id": "b1",
+    "device_kind": "battery",
+    "inputs": {},
+    "name": "b1",
+    "new": "normal",
+    "observer": true,
+    "old": "stop_force_charge",
+    "params": {},
+    "reason_code": "normal",
+    "text": "nothing to do"
+   }
+  ],
+  "seam": "battery",
+  "step": "watch: normal",
+  "would": {
+   "battery:b1": {
+    "action": "normal",
+    "device_id": "battery:b1",
+    "kind": "battery",
+    "name": "b1",
+    "power_w": 0.0,
+    "reason": "nothing to do",
+    "reason_code": null,
+    "source": null
+   }
+  }
+ },
+ {
+  "calls": [
+   [
+    "command_normal",
+    []
+   ]
+  ],
+  "events": [
+   [
+    "solar_energy_management_decision",
+    {
+     "device_id": "b1",
+     "device_kind": "battery",
+     "inputs": {},
+     "name": "b1",
+     "new": "normal",
+     "observer": false,
+     "old": "normal",
+     "params": {},
+     "reason_code": "normal",
+     "text": "nothing to do"
+    }
+   ]
+  ],
+  "logs": [],
+  "rows": [
+   {
+    "device_id": "b1",
+    "device_kind": "battery",
+    "inputs": {},
+    "name": "b1",
+    "new": "normal",
+    "observer": false,
+    "old": "normal",
+    "params": {},
+    "reason_code": "normal",
+    "text": "nothing to do"
+   }
+  ],
+  "seam": "battery",
+  "step": "live again: normal",
+  "would": {}
+ },
+ {
+  "calls": [
+   [
+    "command_limit_export",
+    [
+     "0.0"
+    ]
+   ],
+   [
+    "returned",
+    [
+     "None"
+    ]
+   ],
+   [
+    "withheld rows",
+    [
+     "0"
+    ]
+   ]
+  ],
+  "events": [
+   [
+    "solar_energy_management_decision",
+    {
+     "device_id": "grid_export",
+     "device_kind": "export",
+     "inputs": {},
+     "name": "grid_export",
+     "new": "limit_export 0 W",
+     "observer": false,
+     "old": null,
+     "params": {},
+     "reason_code": "limit_export",
+     "text": "price below zero"
+    }
+   ]
+  ],
+  "logs": [
+   [
+    "coordinator.actuate_export",
+    "INFO",
+    "export limit_export at 0 W \u2014 price below zero"
+   ]
+  ],
+  "rows": [
+   {
+    "device_id": "grid_export",
+    "device_kind": "export",
+    "inputs": {},
+    "name": "grid_export",
+    "new": "limit_export 0 W",
+    "observer": false,
+    "old": null,
+    "params": {},
+    "reason_code": "limit_export",
+    "text": "price below zero"
+   }
+  ],
+  "seam": "export",
+  "step": "limit 0",
+  "would": {}
+ },
+ {
+  "calls": [
+   [
+    "returned",
+    [
+     "None"
+    ]
+   ],
+   [
+    "withheld rows",
+    [
+     "0"
+    ]
+   ]
+  ],
+  "events": [],
+  "logs": [],
+  "rows": [],
+  "seam": "export",
+  "step": "nothing",
+  "would": {}
+ },
+ {
+  "calls": [
+   [
+    "command_limit_export",
+    [
+     "1500.0"
+    ]
+   ],
+   [
+    "returned",
+    [
+     "None"
+    ]
+   ],
+   [
+    "withheld rows",
+    [
+     "0"
+    ]
+   ]
+  ],
+  "events": [
+   [
+    "solar_energy_management_decision",
+    {
+     "device_id": "grid_export",
+     "device_kind": "export",
+     "inputs": {},
+     "name": "grid_export",
+     "new": "limit_export 1500 W",
+     "observer": false,
+     "old": "limit_export 0 W",
+     "params": {},
+     "reason_code": "limit_export",
+     "text": "a reason far longer than the log keeps a reason far longer than the log keeps a reason far longer than the log keeps a r"
+    }
+   ]
+  ],
+  "logs": [
+   [
+    "coordinator.actuate_export",
+    "INFO",
+    "export limit_export at 1500 W \u2014 a reason far longer than the log keeps a reason far longer than the log keeps a reason far longer than the log keeps a reason far longer than the log keeps a reason far longer than the log keeps a reason far longer than the log keeps "
+   ]
+  ],
+  "rows": [
+   {
+    "device_id": "grid_export",
+    "device_kind": "export",
+    "inputs": {},
+    "name": "grid_export",
+    "new": "limit_export 1500 W",
+    "observer": false,
+    "old": "limit_export 0 W",
+    "params": {},
+    "reason_code": "limit_export",
+    "text": "a reason far longer than the log keeps a reason far longer than the log keeps a reason far longer than the log keeps a r"
+   }
+  ],
+  "seam": "export",
+  "step": "limit 1500",
+  "would": {}
+ },
+ {
+  "calls": [
+   [
+    "command_release_export",
+    []
+   ],
+   [
+    "returned",
+    [
+     "None"
+    ]
+   ],
+   [
+    "withheld rows",
+    [
+     "0"
+    ]
+   ]
+  ],
+  "events": [
+   [
+    "solar_energy_management_decision",
+    {
+     "device_id": "grid_export",
+     "device_kind": "export",
+     "inputs": {},
+     "name": "grid_export",
+     "new": "release_export",
+     "observer": false,
+     "old": "limit_export 1500 W",
+     "params": {},
+     "reason_code": "release_export",
+     "text": "price back"
+    }
+   ]
+  ],
+  "logs": [
+   [
+    "coordinator.actuate_export",
+    "INFO",
+    "export release_export at 0 W \u2014 price back"
+   ]
+  ],
+  "rows": [
+   {
+    "device_id": "grid_export",
+    "device_kind": "export",
+    "inputs": {},
+    "name": "grid_export",
+    "new": "release_export",
+    "observer": false,
+    "old": "limit_export 1500 W",
+    "params": {},
+    "reason_code": "release_export",
+    "text": "price back"
+   }
+  ],
+  "seam": "export",
+  "step": "release",
+  "would": {}
+ },
+ {
+  "calls": [
+   [
+    "returned",
+    [
+     "None"
+    ]
+   ],
+   [
+    "withheld rows",
+    [
+     "1",
+     "False"
+    ]
+   ]
+  ],
+  "events": [
+   [
+    "solar_energy_management_observer_decision",
+    {
+     "action": "limit_export",
+     "device_id": "export_guard",
+     "kind": "battery",
+     "name": "grid export",
+     "power_w": 0.0,
+     "reason": "price below zero",
+     "source": null
+    }
+   ],
+   [
+    "solar_energy_management_decision",
+    {
+     "device_id": "grid_export",
+     "device_kind": "export",
+     "inputs": {},
+     "name": "grid_export",
+     "new": "limit_export 0 W",
+     "observer": true,
+     "old": "release_export",
+     "params": {},
+     "reason_code": "limit_export",
+     "text": "price below zero"
+    }
+   ]
+  ],
+  "logs": [
+   [
+    "coordinator.actuate_export",
+    "INFO",
+    "OBSERVER \u00b7 WOULD LIMIT_EXPORT at 0 W \u2014 price below zero"
+   ]
+  ],
+  "rows": [
+   {
+    "device_id": "grid_export",
+    "device_kind": "export",
+    "inputs": {},
+    "name": "grid_export",
+    "new": "limit_export 0 W",
+    "observer": true,
+    "old": "release_export",
+    "params": {},
+    "reason_code": "limit_export",
+    "text": "price below zero"
+   }
+  ],
+  "seam": "export",
+  "step": "watch: limit 0",
+  "would": {
+   "export_guard": {
+    "action": "limit_export",
+    "device_id": "export_guard",
+    "kind": "battery",
+    "name": "grid export",
+    "power_w": 0.0,
+    "reason": "price below zero",
+    "source": null
+   }
+  }
+ },
+ {
+  "calls": [
+   [
+    "returned",
+    [
+     "None"
+    ]
+   ],
+   [
+    "withheld rows",
+    [
+     "1",
+     "True"
+    ]
+   ]
+  ],
+  "events": [
+   [
+    "solar_energy_management_observer_decision",
+    {
+     "action": "limit_export",
+     "device_id": "export_guard",
+     "kind": "battery",
+     "name": "grid export",
+     "power_w": 0.0,
+     "reason": "export cut engaged \u2014 holding the meter shut",
+     "source": null
+    }
+   ]
+  ],
+  "logs": [],
+  "rows": [],
+  "seam": "export",
+  "step": "watch: standing",
+  "would": {
+   "export_guard": {
+    "action": "limit_export",
+    "device_id": "export_guard",
+    "kind": "battery",
+    "name": "grid export",
+    "power_w": 0.0,
+    "reason": "export cut engaged \u2014 holding the meter shut",
+    "source": null
+   }
+  }
+ },
+ {
+  "calls": [
+   [
+    "returned",
+    [
+     "None"
+    ]
+   ],
+   [
+    "withheld rows",
+    [
+     "1",
+     "False"
+    ]
+   ]
+  ],
+  "events": [
+   [
+    "solar_energy_management_observer_decision",
+    {
+     "action": "release_export",
+     "device_id": "export_guard",
+     "kind": "battery",
+     "name": "grid export",
+     "power_w": 0.0,
+     "reason": "a reason far longer than the log keeps a reason far longer than the log keeps a reason far longer than the log keeps a reason far longer than the log keeps a reason far longer than the log keeps a reason far longer than the log keeps ",
+     "source": null
+    }
+   ],
+   [
+    "solar_energy_management_decision",
+    {
+     "device_id": "grid_export",
+     "device_kind": "export",
+     "inputs": {},
+     "name": "grid_export",
+     "new": "release_export",
+     "observer": true,
+     "old": "limit_export 0 W",
+     "params": {},
+     "reason_code": "release_export",
+     "text": "a reason far longer than the log keeps a reason far longer than the log keeps a reason far longer than the log keeps a r"
+    }
+   ]
+  ],
+  "logs": [
+   [
+    "coordinator.actuate_export",
+    "INFO",
+    "OBSERVER \u00b7 WOULD RELEASE_EXPORT at 0 W \u2014 a reason far longer than the log keeps a reason far longer than the log keeps a reason far longer than the log keeps a reason far longer than the log keeps a reason far longer than the log keeps a reason far longer than the log keeps "
+   ]
+  ],
+  "rows": [
+   {
+    "device_id": "grid_export",
+    "device_kind": "export",
+    "inputs": {},
+    "name": "grid_export",
+    "new": "release_export",
+    "observer": true,
+    "old": "limit_export 0 W",
+    "params": {},
+    "reason_code": "release_export",
+    "text": "a reason far longer than the log keeps a reason far longer than the log keeps a reason far longer than the log keeps a r"
+   }
+  ],
+  "seam": "export",
+  "step": "watch: release",
+  "would": {
+   "export_guard": {
+    "action": "release_export",
+    "device_id": "export_guard",
+    "kind": "battery",
+    "name": "grid export",
+    "power_w": 0.0,
+    "reason": "a reason far longer than the log keeps a reason far longer than the log keeps a reason far longer than the log keeps a reason far longer than the log keeps a reason far longer than the log keeps a reason far longer than the log keeps ",
+    "source": null
+   }
+  }
+ },
+ {
+  "calls": [
+   [
+    "returned",
+    [
+     "None"
+    ]
+   ],
+   [
+    "withheld rows",
+    [
+     "0"
+    ]
+   ]
+  ],
+  "events": [],
+  "logs": [],
+  "rows": [],
+  "seam": "export",
+  "step": "watch: nothing",
+  "would": {}
+ },
+ {
+  "calls": [],
+  "events": [
+   [
+    "solar_energy_management_decision",
+    {
+     "device_id": "towel",
+     "device_kind": "load",
+     "inputs": {},
+     "name": "Towel heater",
+     "new": "on",
+     "observer": false,
+     "old": null,
+     "params": {},
+     "reason_code": "surplus",
+     "text": "enough sun to start"
+    }
+   ]
+  ],
+  "logs": [],
+  "rows": [
+   {
+    "device_id": "towel",
+    "device_kind": "load",
+    "inputs": {},
+    "name": "Towel heater",
+    "new": "on",
+    "observer": false,
+    "old": null,
+    "params": {},
+    "reason_code": "surplus",
+    "text": "enough sun to start"
+   }
+  ],
+  "seam": "load",
+  "step": "start",
+  "would": {}
+ },
+ {
+  "calls": [],
+  "events": [],
+  "logs": [],
+  "rows": [],
+  "seam": "load",
+  "step": "adjust",
+  "would": {}
+ },
+ {
+  "calls": [],
+  "events": [
+   [
+    "solar_energy_management_decision",
+    {
+     "device_id": "towel",
+     "device_kind": "load",
+     "inputs": {},
+     "name": "Towel heater",
+     "new": "off",
+     "observer": false,
+     "old": "on",
+     "params": {},
+     "reason_code": "surplus_short",
+     "text": "a reason far longer than the log keeps a reason far longer than the log keeps a reason far longer than the log keeps a r"
+    }
+   ]
+  ],
+  "logs": [],
+  "rows": [
+   {
+    "device_id": "towel",
+    "device_kind": "load",
+    "inputs": {},
+    "name": "Towel heater",
+    "new": "off",
+    "observer": false,
+    "old": "on",
+    "params": {},
+    "reason_code": "surplus_short",
+    "text": "a reason far longer than the log keeps a reason far longer than the log keeps a reason far longer than the log keeps a r"
+   }
+  ],
+  "seam": "load",
+  "step": "stop",
+  "would": {}
+ },
+ {
+  "calls": [],
+  "events": [
+   [
+    "solar_energy_management_observer_decision",
+    {
+     "action": "hold",
+     "device_id": "towel",
+     "kind": "load",
+     "name": "Towel heater",
+     "power_w": 0.0,
+     "reason": "no source",
+     "reason_code": null,
+     "source": null
+    }
+   ]
+  ],
+  "logs": [],
+  "rows": [],
+  "seam": "load",
+  "step": "watch: idle",
+  "would": {
+   "towel": {
+    "action": "hold",
+    "device_id": "towel",
+    "kind": "load",
+    "name": "Towel heater",
+    "power_w": 0.0,
+    "reason": "no source",
+    "reason_code": null,
+    "source": null
+   }
+  }
+ },
+ {
+  "calls": [],
+  "events": [
+   [
+    "solar_energy_management_observer_decision",
+    {
+     "action": "activate",
+     "device_id": "towel",
+     "kind": "load",
+     "name": "Towel heater",
+     "power_w": 800.0,
+     "reason": "surplus 900 W",
+     "reason_code": null,
+     "source": "solar"
+    }
+   ],
+   [
+    "solar_energy_management_decision",
+    {
+     "device_id": "towel",
+     "device_kind": "load",
+     "inputs": {},
+     "name": "Towel heater",
+     "new": "on",
+     "observer": true,
+     "old": "off",
+     "params": {},
+     "reason_code": "solar",
+     "text": "surplus 900 W"
+    }
+   ]
+  ],
+  "logs": [
+   [
+    "coordinator.surplus_controller",
+    "INFO",
+    "OBSERVER \u00b7 WOULD ACTIVATE Towel heater @ 800W [source=solar] \u2014 surplus 900 W"
+   ]
+  ],
+  "rows": [
+   {
+    "device_id": "towel",
+    "device_kind": "load",
+    "inputs": {},
+    "name": "Towel heater",
+    "new": "on",
+    "observer": true,
+    "old": "off",
+    "params": {},
+    "reason_code": "solar",
+    "text": "surplus 900 W"
+   }
+  ],
+  "seam": "load",
+  "step": "watch: start",
+  "would": {
+   "towel": {
+    "action": "activate",
+    "device_id": "towel",
+    "kind": "load",
+    "name": "Towel heater",
+    "power_w": 800.0,
+    "reason": "surplus 900 W",
+    "reason_code": null,
+    "source": "solar"
+   }
+  }
+ },
+ {
+  "calls": [],
+  "events": [],
+  "logs": [],
+  "rows": [],
+  "seam": "load",
+  "step": "watch: start again",
+  "would": {
+   "towel": {
+    "action": "activate",
+    "device_id": "towel",
+    "kind": "load",
+    "name": "Towel heater",
+    "power_w": 800.0,
+    "reason": "surplus 950 W",
+    "reason_code": null,
+    "source": "solar"
+   }
+  }
+ },
+ {
+  "calls": [],
+  "events": [
+   [
+    "solar_energy_management_observer_decision",
+    {
+     "action": "activate",
+     "device_id": "towel",
+     "kind": "load",
+     "name": "Towel heater",
+     "power_w": 800.0,
+     "reason": "a reason far longer than the log keeps a reason far longer than the log keeps a reason far longer than the log keeps a reason far longer than the log keeps a reason far longer than the log keeps a reason far longer than the log keeps ",
+     "reason_code": "load_cheap_hour",
+     "source": "cheap_grid"
+    }
+   ]
+  ],
+  "logs": [
+   [
+    "coordinator.surplus_controller",
+    "INFO",
+    "OBSERVER \u00b7 WOULD ACTIVATE Towel heater @ 800W [source=cheap_grid] \u2014 a reason far longer than the log keeps a reason far longer than the log keeps a reason far longer than the log keeps a reason far longer than the log keeps a reason far longer than the log keeps a reason far longer than the log keeps "
+   ]
+  ],
+  "rows": [],
+  "seam": "load",
+  "step": "watch: coded start",
+  "would": {
+   "towel": {
+    "action": "activate",
+    "device_id": "towel",
+    "kind": "load",
+    "name": "Towel heater",
+    "power_w": 800.0,
+    "reason": "a reason far longer than the log keeps a reason far longer than the log keeps a reason far longer than the log keeps a reason far longer than the log keeps a reason far longer than the log keeps a reason far longer than the log keeps ",
+    "reason_code": "load_cheap_hour",
+    "source": "cheap_grid"
+   }
+  }
+ },
+ {
+  "calls": [],
+  "events": [
+   [
+    "solar_energy_management_observer_decision",
+    {
+     "action": "adjust",
+     "device_id": "towel",
+     "kind": "load",
+     "name": "Towel heater",
+     "power_w": 700.0,
+     "reason": "surplus 700 W",
+     "reason_code": null,
+     "source": "solar"
+    }
+   ]
+  ],
+  "logs": [
+   [
+    "coordinator.surplus_controller",
+    "INFO",
+    "OBSERVER \u00b7 WOULD ADJUST Towel heater \u2192 700W [source=solar] \u2014 surplus 700 W"
+   ]
+  ],
+  "rows": [],
+  "seam": "load",
+  "step": "watch: adjust",
+  "would": {
+   "towel": {
+    "action": "adjust",
+    "device_id": "towel",
+    "kind": "load",
+    "name": "Towel heater",
+    "power_w": 700.0,
+    "reason": "surplus 700 W",
+    "reason_code": null,
+    "source": "solar"
+   }
+  }
+ },
+ {
+  "calls": [],
+  "events": [
+   [
+    "solar_energy_management_observer_decision",
+    {
+     "action": "deactivate",
+     "device_id": "towel",
+     "kind": "load",
+     "name": "Towel heater",
+     "power_w": 0.0,
+     "reason": "not enough sun",
+     "reason_code": "load_surplus_short",
+     "source": null
+    }
+   ],
+   [
+    "solar_energy_management_decision",
+    {
+     "device_id": "towel",
+     "device_kind": "load",
+     "inputs": {},
+     "name": "Towel heater",
+     "new": "off",
+     "observer": true,
+     "old": "on",
+     "params": {},
+     "reason_code": "load_surplus_short",
+     "text": "not enough sun"
+    }
+   ]
+  ],
+  "logs": [
+   [
+    "coordinator.surplus_controller",
+    "INFO",
+    "OBSERVER \u00b7 WOULD DEACTIVATE Towel heater \u2014 not enough sun"
+   ]
+  ],
+  "rows": [
+   {
+    "device_id": "towel",
+    "device_kind": "load",
+    "inputs": {},
+    "name": "Towel heater",
+    "new": "off",
+    "observer": true,
+    "old": "on",
+    "params": {},
+    "reason_code": "load_surplus_short",
+    "text": "not enough sun"
+   }
+  ],
+  "seam": "load",
+  "step": "watch: stop",
+  "would": {
+   "towel": {
+    "action": "deactivate",
+    "device_id": "towel",
+    "kind": "load",
+    "name": "Towel heater",
+    "power_w": 0.0,
+    "reason": "not enough sun",
+    "reason_code": "load_surplus_short",
+    "source": null
+   }
+  }
+ },
+ {
+  "calls": [],
+  "events": [
+   [
+    "solar_energy_management_observer_decision",
+    {
+     "action": "step_down",
+     "device_id": "towel",
+     "kind": "load",
+     "name": "Towel heater",
+     "power_w": 0.0,
+     "reason": "grid asks for less",
+     "reason_code": "load_step_down",
+     "source": null
+    }
+   ],
+   [
+    "solar_energy_management_decision",
+    {
+     "device_id": "towel",
+     "device_kind": "load",
+     "inputs": {},
+     "name": "Towel heater",
+     "new": "step_down",
+     "observer": true,
+     "old": "off",
+     "params": {},
+     "reason_code": "load_step_down",
+     "text": "grid asks for less"
+    }
+   ]
+  ],
+  "logs": [
+   [
+    "coordinator.surplus_controller",
+    "INFO",
+    "OBSERVER \u00b7 WOULD STEP DOWN Towel heater \u2014 grid asks for less"
+   ]
+  ],
+  "rows": [
+   {
+    "device_id": "towel",
+    "device_kind": "load",
+    "inputs": {},
+    "name": "Towel heater",
+    "new": "step_down",
+    "observer": true,
+    "old": "off",
+    "params": {},
+    "reason_code": "load_step_down",
+    "text": "grid asks for less"
+   }
+  ],
+  "seam": "load",
+  "step": "watch: step down",
+  "would": {
+   "towel": {
+    "action": "step_down",
+    "device_id": "towel",
+    "kind": "load",
+    "name": "Towel heater",
+    "power_w": 0.0,
+    "reason": "grid asks for less",
+    "reason_code": "load_step_down",
+    "source": null
+   }
+  }
+ },
+ {
+  "calls": [],
+  "events": [
+   [
+    "solar_energy_management_observer_decision",
+    {
+     "action": "hold",
+     "device_id": "towel",
+     "kind": "load",
+     "name": "Towel heater",
+     "power_w": 0.0,
+     "reason": "no source",
+     "reason_code": null,
+     "source": null
+    }
+   ],
+   [
+    "solar_energy_management_decision",
+    {
+     "device_id": "towel",
+     "device_kind": "load",
+     "inputs": {},
+     "name": "Towel heater",
+     "new": "off",
+     "observer": true,
+     "old": "step_down",
+     "params": {},
+     "reason_code": "step_down_end",
+     "text": "step-down released"
+    }
+   ]
+  ],
+  "logs": [
+   [
+    "coordinator.surplus_controller",
+    "INFO",
+    "OBSERVER \u00b7 WOULD RELEASE STEP-DOWN Towel heater"
+   ]
+  ],
+  "rows": [
+   {
+    "device_id": "towel",
+    "device_kind": "load",
+    "inputs": {},
+    "name": "Towel heater",
+    "new": "off",
+    "observer": true,
+    "old": "step_down",
+    "params": {},
+    "reason_code": "step_down_end",
+    "text": "step-down released"
+   }
+  ],
+  "seam": "load",
+  "step": "watch: step-down released",
+  "would": {
+   "towel": {
+    "action": "hold",
+    "device_id": "towel",
+    "kind": "load",
+    "name": "Towel heater",
+    "power_w": 0.0,
+    "reason": "no source",
+    "reason_code": null,
+    "source": null
+   }
+  }
+ },
+ {
+  "calls": [],
+  "events": [
+   [
+    "solar_energy_management_decision",
+    {
+     "device_id": "boiler",
+     "device_kind": "load",
+     "inputs": {},
+     "name": "Boiler",
+     "new": "off",
+     "observer": false,
+     "old": null,
+     "params": {},
+     "reason_code": "peak_shed",
+     "text": "grid peak limit (emergency)"
+    }
+   ]
+  ],
+  "logs": [
+   [
+    "features.load_management",
+    "INFO",
+    "Shed device Boiler (EMERGENCY load shedding)"
+   ]
+  ],
+  "rows": [
+   {
+    "device_id": "boiler",
+    "device_kind": "load",
+    "inputs": {},
+    "name": "Boiler",
+    "new": "off",
+    "observer": false,
+    "old": null,
+    "params": {},
+    "reason_code": "peak_shed",
+    "text": "grid peak limit (emergency)"
+   }
+  ],
+  "seam": "shed",
+  "step": "shed",
+  "would": {}
+ },
+ {
+  "calls": [],
+  "events": [
+   [
+    "solar_energy_management_decision",
+    {
+     "device_id": "boiler",
+     "device_kind": "load",
+     "inputs": {},
+     "name": "Boiler",
+     "new": "restore",
+     "observer": false,
+     "old": "off",
+     "params": {},
+     "reason_code": "peak_restore",
+     "text": "peak cleared"
+    }
+   ]
+  ],
+  "logs": [
+   [
+    "features.load_management",
+    "INFO",
+    "Restored device Boiler"
+   ]
+  ],
+  "rows": [
+   {
+    "device_id": "boiler",
+    "device_kind": "load",
+    "inputs": {},
+    "name": "Boiler",
+    "new": "restore",
+    "observer": false,
+    "old": "off",
+    "params": {},
+    "reason_code": "peak_restore",
+    "text": "peak cleared"
+   }
+  ],
+  "seam": "shed",
+  "step": "restore",
+  "would": {}
+ },
+ {
+  "calls": [],
+  "events": [],
+  "logs": [],
+  "rows": [],
+  "seam": "shed",
+  "step": "phase shed",
+  "would": {}
+ },
+ {
+  "calls": [],
+  "events": [
+   [
+    "solar_energy_management_decision",
+    {
+     "device_id": "boiler",
+     "device_kind": "load",
+     "inputs": {},
+     "name": "Boiler",
+     "new": "restore",
+     "observer": true,
+     "old": "restore",
+     "params": {},
+     "reason_code": "peak_restore",
+     "text": "peak cleared"
+    }
+   ]
+  ],
+  "logs": [],
+  "rows": [
+   {
+    "device_id": "boiler",
+    "device_kind": "load",
+    "inputs": {},
+    "name": "Boiler",
+    "new": "restore",
+    "observer": true,
+    "old": "restore",
+    "params": {},
+    "reason_code": "peak_restore",
+    "text": "peak cleared"
+   }
+  ],
+  "seam": "shed",
+  "step": "watch: restore",
+  "would": {}
+ },
+ {
+  "calls": [],
+  "events": [
+   [
+    "solar_energy_management_decision",
+    {
+     "device_id": "boiler",
+     "device_kind": "load",
+     "inputs": {},
+     "name": "Boiler",
+     "new": "off",
+     "observer": true,
+     "old": "restore",
+     "params": {},
+     "reason_code": "peak_shed",
+     "text": "grid peak limit (emergency)"
+    }
+   ]
+  ],
+  "logs": [],
+  "rows": [
+   {
+    "device_id": "boiler",
+    "device_kind": "load",
+    "inputs": {},
+    "name": "Boiler",
+    "new": "off",
+    "observer": true,
+    "old": "restore",
+    "params": {},
+    "reason_code": "peak_shed",
+    "text": "grid peak limit (emergency)"
+   }
+  ],
+  "seam": "shed",
+  "step": "watch: shed",
+  "would": {}
+ }
+]

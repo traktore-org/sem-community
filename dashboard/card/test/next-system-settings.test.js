@@ -1,7 +1,7 @@
 /**
  * (#1321) The System screen replaces the classic setup card: entity fields
  * as pickers with the classic card's filters, per-charger hardware, add and
- * remove a charger, PV names, battery wiring, scheduler tuning and VPP.
+ * remove a charger, PV names, battery wiring and scheduler tuning.
  *
  * Run: `node --test test/next-system-settings.test.js` (from dashboard/card).
  */
@@ -65,7 +65,7 @@ test('an entity with nothing set and nothing found reads None', () => {
 });
 
 test('every entity slot carries the classic picker filters for its key', () => {
-    for (const s of all({ ...OPTS, vpp_enabled: true, battery_strategy_control_entity: 'select.x', battery_setpoint_model: 'direction_select', battery_charge_platform: 'deye' })) {
+    for (const s of all({ ...OPTS, battery_strategy_control_entity: 'select.x', battery_setpoint_model: 'direction_select', battery_charge_platform: 'deye' })) {
         if (s.kind !== 'entity') continue;
         const f = s.charger ? CHARGER_ENTITY_FIELDS[s.key] : ENTITY_FIELDS[s.option];
         assert.ok(f, `${s.option}/${s.key} has a field spec`);
@@ -192,17 +192,6 @@ test('a setpoint model outside the list keeps its value as an option', () => {
     assert.ok(m.options.some((o) => o.value === 'custom_x'));
 });
 
-test('VPP sits in What SEM may do; its entities show once it is on', () => {
-    let g = groups(states(), t, CTX);
-    const may = g.find((x) => x.key === 'may');
-    assert.ok(slotsOf([may]).some((s) => s.option === 'vpp_enabled'));
-    assert.ok(!slotsOf(g).some((s) => s.option === 'vpp_event_active_entity'));
-    g = groups(states(), t, { ...CTX, options: { ...OPTS, vpp_enabled: true } });
-    const vppKeys = slotsOf(g).filter((s) => String(s.option || '').startsWith('vpp_')).map((s) => s.option);
-    for (const k of ['vpp_enabled', 'vpp_observer_mode', 'vpp_event_active_entity', 'vpp_direction_entity',
-                     'vpp_event_end_entity', 'vpp_pre_event_entity', 'vpp_reserve_soc']) assert.ok(vppKeys.includes(k), k);
-});
-
 test('heat pump: the group is there to set one up; a set contact is not listed twice', () => {
     let heat = groups(states(), t, CTX).find((g) => g.key === 'heat');
     assert.deepEqual(heat.sentence, [K_HEAT_NONE]);
@@ -219,7 +208,7 @@ test('heat pump: the group is there to set one up; a set contact is not listed t
 });
 
 test('pending keys stay unique with every optional row shown', () => {
-    const rich = { ...OPTS, tariff_mode: 'dynamic', vpp_enabled: true, battery_strategy_control_entity: 'select.x',
+    const rich = { ...OPTS, tariff_mode: 'dynamic', battery_strategy_control_entity: 'select.x',
                    battery_charge_scheduler_enabled: true, battery_external_control_mode: 'yield',
                    battery_setpoint_model: 'direction_select', battery_charge_platform: 'deye',
                    heat_pump_relay1_entity: 'select.a', heat_pump_relay2_entity: 'text.b', hot_water_entity: 'switch.hw',
@@ -252,4 +241,21 @@ test('(#1371) a number typed outside its range is saved at the range end', () =>
     assert.equal(applyPlan({ a: { slot, value: '7.5' } }, {}).options.warning_peak_level, 7.5);
     const ch = { option: 'ev_chargers', charger: 'keba', key: 'ev_max_current', kind: 'number', min: 6, max: 32 };
     assert.equal(applyPlan({ b: { slot: ch, value: '80' } }, {}).options.ev_chargers[0].ev_max_current, 32);
+});
+
+test('(#1544) a hold option SEM refuses says why on its row, any other says nothing', () => {
+    const KEY = 'config_hold_select_orders';
+    const tt = (k) => (k === KEY ? '“{option}” is no hold' : t(k));
+    const rows = (option, refused) => {
+        const st = states();
+        st['select.force'] = { state: 'standby', attributes: { options: ['standby', 'discharge'] } };
+        st['sensor.sem_diag_charger_control'] = { state: 'ok', attributes: {
+            setup_checklist: { items: [], ...(refused ? { hold_option_refused: refused } : {}) } } };
+        const opts = { ...OPTS, battery_hold_select_entity: 'select.force', battery_hold_select_option: option };
+        return groups(st, tt, { ...CTX, options: opts }).flatMap((g) => [...g.sentence, ...g.more])
+            .filter((s) => s && String(s.value).includes('is no hold'));
+    };
+    assert.deepEqual(rows('discharge', 'discharge').map((s) => s.value), ['“discharge” is no hold']);
+    assert.equal(rows('standby', null).length, 0);
+    assert.equal(rows('standby', 'discharge').length, 0);
 });

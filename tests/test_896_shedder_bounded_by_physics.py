@@ -63,6 +63,8 @@ def lm(mock_hass):
         MockDiscovery.return_value = disc
         coord = LoadManagementCoordinator(mock_hass, entry)
         coord._device_discovery = disc
+        # (#1460) a legacy row is switched through ``_send``, the one seam
+        mock_hass.services.async_call = AsyncMock()
         # Per-device live state, keyed by switch entity. A test flips a
         # device off here after a shed to model the wire responding.
         coord._live = {}
@@ -80,7 +82,7 @@ def lm(mock_hass):
 def _load(lm, did, *, priority, power_w, on=True, on_for_s=None, critical=False,
           measured=True):
     """A plain peak_only load the shedder owns (legacy switch shape, so the
-    shed goes through ``turn_off_device`` like the other LM tests).
+    shed goes through the load manager's ``_send``, #1460).
 
     ``measured=False`` is an energy-only load: a switch, a kWh counter, no
     power entity — the wire says nothing about its draw, only its rating."""
@@ -257,7 +259,7 @@ async def test_a_surplus_managed_load_is_sem_authority_not_uncontrolled(lm):
         await _pass(lm, LoadManagementState.EMERGENCY, avg_kw=6.5, import_w=7000)
     # Never thrown from here — the surplus controller owns that switch.
     assert lm._devices_shed == []
-    lm._device_discovery.turn_off_device.assert_not_awaited()
+    lm.hass.services.async_call.assert_not_awaited()
     create.assert_not_called()
     data = lm.get_load_management_data()
     assert data["shed_futile"] is False
@@ -366,7 +368,7 @@ async def test_observer_mode_names_what_it_withheld(lm):
         await _pass(lm, LoadManagementState.EMERGENCY, avg_kw=6.5, import_w=6200)
     create.assert_not_called()
     assert lm._devices_shed == []
-    assert lm._device_discovery.turn_off_device.await_count == 0
+    assert lm.hass.services.async_call.await_count == 0
     data = lm.get_load_management_data()
     # need 1500 W: heater_a alone covers it
     assert data["shed_path"] == "observer:withheld:1"

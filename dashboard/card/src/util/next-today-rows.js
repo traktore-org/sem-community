@@ -15,6 +15,7 @@
 import { planRunsRounded, isBatteryIn, batteryFullAt } from './plan-facts.js';
 import { fmtNum } from './next-number.js';
 import { nextClock } from './next-timeline.js';
+import { zonedDate, zonedYmd } from './time-zone.js';
 
 export const KINDS = {
     solar_peak:       { icon: 'mdi:weather-sunny',           color: 'solar' },
@@ -38,30 +39,31 @@ export const KINDS = {
     export_reopens:   { icon: 'mdi:transmission-tower',      color: 'export' },
 };
 
-/** 0 for today, 1 for tomorrow, 2 for anything later (local calendar days). */
-export function dayIndex(whenMs, nowMs) {
-    const a = new Date(whenMs), b = new Date(nowMs);
-    const da = new Date(a.getFullYear(), a.getMonth(), a.getDate()).getTime();
-    const db = new Date(b.getFullYear(), b.getMonth(), b.getDate()).getTime();
-    const d = Math.round((da - db) / 86400000);
+/**
+ * 0 for today, 1 for tomorrow, 2 for anything later: days on the home's
+ * calendar (`tz`, #1467), the calendar the card's times are shown on.
+ */
+export function dayIndex(whenMs, nowMs, tz) {
+    const a = zonedDate(whenMs, tz), b = zonedDate(nowMs, tz);
+    const d = Math.round((Date.UTC(a.y, a.m, a.d) - Date.UTC(b.y, b.m, b.d)) / 86400000);
     return d <= 0 ? 0 : (d === 1 ? 1 : 2);
 }
 
 /** One row per run of a plugged-in car that the plan has hours for: the plan's own hours, a gap stays a gap. */
-function carPlanRows(plan, cars, now) {
+function carPlanRows(plan, cars, now, tz) {
     const out = [];
     for (const c of cars || []) {
         for (const r of planRunsRounded(plan, (id) => id === 'ev:' + c.cid, now)) {
             out.push({ kind: 'ev_charge_start', when: r.s, iso: new Date(r.s).toISOString(), icon: KINDS.ev_charge_start.icon, color: 'ev',
                 label: 'next_car_charges', detail: null, values: { name: c.name, kwh: fmtNum(r.kwh, 1) },
-                until: new Date(r.e).toISOString(), day: dayIndex(r.s, now), late: false, planned: true });
+                until: new Date(r.e).toISOString(), day: dayIndex(r.s, now, tz), late: false, planned: true });
         }
     }
     return out;
 }
 
 /** A device row the plan has its own hours for takes them, one row per run; a window that has ended is dropped. A load whose demand has no hours is not listed; a load with no demand keeps its row. */
-function alignDevices(rows, plan, now) {
+function alignDevices(rows, plan, now, tz) {
     const demands = plan && Array.isArray(plan.demands) ? plan.demands : [];
     const out = [];
     for (const r of rows) {
@@ -71,7 +73,7 @@ function alignDevices(rows, plan, now) {
         // no hours for that demand, no row. A load the plan has no demand for runs on its own schedule: its row stays.
         if (!has) { if (!(r.kind === 'device_run' && d)) out.push(r); continue; }
         for (const run of planRunsRounded(plan, (id) => id === d.id, now)) {
-            out.push({ ...r, when: run.s, iso: new Date(run.s).toISOString(), until: new Date(run.e).toISOString(), day: dayIndex(run.s, now) });
+            out.push({ ...r, when: run.s, iso: new Date(run.s).toISOString(), until: new Date(run.e).toISOString(), day: dayIndex(run.s, now, tz) });
         }
     }
     return out;
@@ -81,7 +83,7 @@ function alignDevices(rows, plan, now) {
 const CAR_KINDS = new Set(['ev_min_reached', 'ev_target_reached', 'ev_deadline', 'ev_wait']);
 
 /** One strip entry as a row, or null when it has no valid time. `who` names the charger. */
-function stripRow(r, now, who = '') {
+function stripRow(r, now, who = '', tz) {
     if (!r || typeof r !== 'object' || r.kind === 'now') return null;
     const when = Date.parse(r.when);
     if (!Number.isFinite(when)) return null;
@@ -90,7 +92,7 @@ function stripRow(r, now, who = '') {
         kind: String(r.kind || ''), when, iso: String(r.when), icon: k.icon, color: k.color,
         label: String(r.label || ''), detail: r.detail ? String(r.detail) : null,
         values: r.values && typeof r.values === 'object' ? r.values : {},
-        until: r.until || null, day: dayIndex(when, now), late: false, who,
+        until: r.until || null, day: dayIndex(when, now, tz), late: false, who,
     };
 }
 
@@ -99,14 +101,14 @@ function stripRow(r, now, who = '') {
  * there is more than one charger. A charger without a car has none: no Min, Target, Deadline
  * or Wait row is ever shown for a car that is not there. Null when the sensor has no such lists.
  */
-function carRows(attrs, cars, multi, now) {
+function carRows(attrs, cars, multi, now, tz) {
     const per = attrs && attrs.per_charger_plans;
     if (!per || typeof per !== 'object' || !Object.keys(per).length) return null;
     const out = [];
     for (const c of cars || []) {
         const list = Array.isArray(per[c.cid]) ? per[c.cid] : [];
         for (const r of list) {
-            const row = r && CAR_KINDS.has(r.kind) ? stripRow(r, now, multi ? c.name : '') : null;
+            const row = r && CAR_KINDS.has(r.kind) ? stripRow(r, now, multi ? c.name : '', tz) : null;
             if (row) out.push(row);
         }
     }
@@ -118,20 +120,21 @@ function carRows(attrs, cars, multi, now) {
  * than one charger: the car rows name theirs). The strip is the primary charger's guess: with no
  * car it names no car; a car the plan has hours for is named from the plan. The battery-full row
  * is the plan's own time, never the strip's estimate (the sun's guess moves by minutes).
+ * tz: the home's zone; a row's day (today, tomorrow) is on its calendar (#1467).
  */
-export function todayRows(attrs, { now = Date.now(), carPresent = true, plan = null, cars = null, multi = false } = {}) {
+export function todayRows(attrs, { now = Date.now(), carPresent = true, plan = null, cars = null, multi = false, tz } = {}) {
     const strip = attrs && Array.isArray(attrs.today_plan) ? attrs.today_plan : [];
-    const own = carRows(attrs, cars, multi, now);
-    const rows = strip.map((r) => stripRow(r, now)).filter(Boolean).filter((r) => !CAR_KINDS.has(r.kind) || (own === null && carPresent));
+    const own = carRows(attrs, cars, multi, now, tz);
+    const rows = strip.map((r) => stripRow(r, now, '', tz)).filter(Boolean).filter((r) => !CAR_KINDS.has(r.kind) || (own === null && carPresent));
     let list = [...rows, ...(own || [])];
     const guess = (r) => r.kind === 'ev_charge_start' && /estimate/.test(String(r.detail || ''));
     // a guess for a car that is not there is no plan
     if (!carPresent) list = list.filter((r) => !guess(r));
     if (plan) {
-        const mine = carPlanRows(plan, cars, now);
+        const mine = carPlanRows(plan, cars, now, tz);
         if (mine.length) list = list.filter((r) => !guess(r));
-        list = alignDevices([...list, ...mine], plan, now);
-        list = planFull(list, plan, now);
+        list = alignDevices([...list, ...mine], plan, now, tz);
+        list = planFull(list, plan, now, tz);
     }
     list.sort((a, b) => a.when - b.when);
     const deadline = list.find((r) => r.kind === 'ev_deadline');
@@ -143,27 +146,28 @@ export function todayRows(attrs, { now = Date.now(), carPresent = true, plan = n
 }
 
 /** The plan's battery blocks decide the battery-full row: its time, or no row when the plan has none. */
-function planFull(list, plan, now) {
+function planFull(list, plan, now, tz) {
     if (!(Array.isArray(plan.blocks) && plan.blocks.some((b) => b && isBatteryIn(b.id)))) return list;
     const at = batteryFullAt(plan, now);
     const rest = list.filter((r) => r.kind !== 'battery_full');
     if (at === null) return rest;
     const k = KINDS.battery_full;
     return [...rest, { kind: 'battery_full', when: at, iso: new Date(at).toISOString(), icon: k.icon, color: k.color, label: 'plan_battery_full',
-        detail: null, values: {}, until: null, day: dayIndex(at, now), late: false, who: '' }];
+        detail: null, values: {}, until: null, day: dayIndex(at, now, tz), late: false, who: '' }];
 }
 
 /**
  * When tonight's charging window opens, from the Today list: ms; -Infinity when the night
  * is under way (its end comes first); null when the list names neither. One reading of "tonight" (#1321):
  * `clock` ('HH:MM', the night start sensor) names the hour when given, the list says whether it is open.
+ * (#1467) `clock` and "tonight" are on the home's clock and calendar (`tz`).
  */
-export function nightStart(attrs, nowMs = Date.now(), clock = '') {
+export function nightStart(attrs, nowMs = Date.now(), clock = '', tz) {
     const found = stripNightStart(attrs, nowMs);
     if (found === null || found === -Infinity) return found;
     // (#1321) the hour the lead shows (sunset plus the offset) wins for tonight
-    const at = nextClock(clock, new Date(nowMs));
-    return at && at.getDate() === new Date(nowMs).getDate() ? at.getTime() : found;
+    const at = nextClock(clock, new Date(nowMs), tz);
+    return at && zonedYmd(at.getTime(), tz) === zonedYmd(nowMs, tz) ? at.getTime() : found;
 }
 
 function stripNightStart(attrs, nowMs) {

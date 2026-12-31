@@ -62,7 +62,6 @@ def _device(*, owned: bool, commanded: bool, active: bool = True):
     # _sem_owned`), so commanded implies owned.
     d._sem_owned = owned
     d._sem_commanded = commanded and owned
-    d.is_deadline_approaching = False
     d._offpeak_forced = False
     d._offpeak_forced_date = None
     d._batt_overnight_forced = False

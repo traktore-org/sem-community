@@ -52,7 +52,7 @@ class SelfConsumption:
         }
 
 
-def _parse(value) -> Optional[datetime]:
+def _parse(value: Any) -> Optional[datetime]:
     if isinstance(value, datetime):
         return value
     if isinstance(value, str):
@@ -73,7 +73,7 @@ def _overlap_hours(a0: datetime, a1: datetime,
     return (hi - lo).total_seconds() / 3600.0
 
 
-def predict_self_consumption(slots, blocks) -> SelfConsumption:
+def predict_self_consumption(slots: list[Any], blocks: list[Any]) -> SelfConsumption:
     """The expected split over ``slots``, given the packed ``blocks``.
 
     ``blocks`` are the stamped plan's allocation rows (``start``/``end``

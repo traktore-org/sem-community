@@ -42,6 +42,9 @@ import math
 
 from hypothesis import given, settings, strategies as st
 
+from custom_components.solar_energy_management.consts.core import (
+    DEFAULT_MAX_CHARGING_CURRENT,
+)
 from custom_components.solar_energy_management.coordinator.flow_calculator import (
     EVBudgetStrategy,
     FlowCalculator,
@@ -196,10 +199,9 @@ class TestUniversalBudgetInvariants:
         assert not math.isnan(b.net_w)
         assert not math.isinf(b.net_w)
         assert b.current_a >= 0
-        # current_a max-clamped per charger (default 16A in SOLAR_ONLY etc.)
-        # but NOW path can hit the configured ev_max_current. The
-        # default 16 covers all branches.
-        assert b.current_a <= 16
+        # (#1477) current_a stops at the charger's own maximum; with none
+        # given that is the one default, DEFAULT_MAX_CHARGING_CURRENT.
+        assert b.current_a <= DEFAULT_MAX_CHARGING_CURRENT
 
 
 # ---------------------------------------------------------------------------
@@ -335,20 +337,21 @@ class TestNowInvariants:
 
 class TestCurrentAmpsRoundingPolicy:
     @given(
-        net_w=st.floats(min_value=0.0, max_value=20000.0, allow_nan=False),
+        net_w=st.floats(min_value=0.0, max_value=40000.0, allow_nan=False),
         phases=st.sampled_from([1, 3]),
         voltage=st.sampled_from([230, 400]),
+        max_a=st.sampled_from([10, 16, 32, 40]),
     )
     @settings(max_examples=100)
     def test_amps_floored_against_net_w(
-        self, net_w: float, phases: int, voltage: int,
+        self, net_w: float, phases: int, voltage: int, max_a: int,
     ) -> None:
         """Amps must be floor(net_w / (voltage * phases)), clamped
-        to [0, 16]. Round-to-nearest would have over-commanded grid
-        on the boundary (591956f surplus_leak fix). Pins the floor
-        policy across the input space."""
+        to [0, the charger's own max] (#1477). Round-to-nearest would
+        have over-commanded grid on the boundary (591956f surplus_leak
+        fix). Pins the floor policy across the input space."""
         fc = FlowCalculator()
-        amps = fc._watts_to_amps(net_w, voltage, phases)
+        amps = fc._watts_to_amps(net_w, voltage, phases, max_a)
         expected_unclamped = int(net_w // (voltage * phases))
-        expected = max(0, min(16, expected_unclamped))
+        expected = max(0, min(max_a, expected_unclamped))
         assert amps == expected

@@ -211,9 +211,9 @@ def test_the_rule_lives_in_one_place():
     from custom_components.solar_energy_management.features import device_registry
     assert "is_security_entity" in inspect.getsource(device_registry)
     from .ast_contracts import call_sites
-    # register_surplus_device, set_device_control_mapping, schedule_appliance
+    # register_surplus_device (set_device_control_mapping asks the registry)
     init_sites = [x for x in call_sites("is_security_entity") if x[0] == "__init__.py"]
-    assert len(init_sites) == 2
+    assert len(init_sites) == 1
     assert [x for x in call_sites("_refuse_security_mapping") if x[0] == "__init__.py"]  # #1443
     assert LDD.SECURITY_DOMAINS == frozenset({"camera", "alarm_control_panel", "siren"})
 
@@ -246,6 +246,8 @@ def lm(mock_hass):
         MD.return_value = disc
         c = LoadManagementCoordinator(mock_hass, entry)
     c._device_discovery = disc
+    # (#1460) a legacy row is switched through ``_send``, the one seam
+    mock_hass.services.async_call = AsyncMock()
     c._live = {}
     disc.get_device_current_state = MagicMock(
         side_effect=lambda info: c._live.get(

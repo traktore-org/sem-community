@@ -69,7 +69,7 @@ def _wifi():
 
 async def test_capture(hass):
     from homeassistant.const import CONF_HOST
-    from pytest_homeassistant_custom_component.common import MockConfigEntry
+    from custom_components.solar_energy_management.tests.ha_plugin import MockConfigEntry
     from tesla_wall_connector.wall_connector import Version
 
     entry = MockConfigEntry(domain="tesla_wall_connector",

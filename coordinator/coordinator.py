@@ -4,8 +4,10 @@ This is a slim orchestrator that delegates to specialized modules:
 - SensorReader: Hardware sensor reading
 - EnergyCalculator: Energy integration from power
 - FlowCalculator: Power and energy flow calculations
-- ChargingStateMachine: Charging mode selection (solar, night, Min+PV)
+- ChargingStateMachine: The fleet charging state name for the UI
 - EVControlMixin: EV charging control (solar, night, Min+PV, session tracking)
+- EnergyPlanAssemblyMixin: plan assembly (energy_plan_assembly.py)
+- AnalyticsCycleMixin: forecast and analytics bookkeeping (analytics_cycle.py)
 - SEMStorage: Persistence
 - NotificationManager: Mobile/KEBA notifications
 """
@@ -20,22 +22,40 @@ import math
 import time
 from types import SimpleNamespace
 from datetime import date, datetime, timedelta
-from typing import TYPE_CHECKING, Any, Dict, List, Optional
+from typing import TYPE_CHECKING, Any, Dict, List, Optional, cast
+from collections.abc import Callable, Mapping, Collection
 
 if TYPE_CHECKING:
     # Names used only in annotations. Their real imports are function-local
     # (circular-import avoidance) or live on an adapter package we do not want
     # to pull in at module load; without this block the annotations referenced
     # nothing at all (#786).
-    from .types import EVIntelligenceData
-    from .charger_types import ArbitrageSignals, FleetCycleState
+    from .charger_types import ArbitrageSignals, FleetCycleState, ChargerView
+    from .thin_sun import ThinSun
+    from ..devices.base import ControllableDevice
+    from .energy_planner import Demand
     from .battery_adapters.base import BatteryControlAdapter
+    from .dear_hold import DearHold
+    from .save_for_dear import SaveForDear
+    from .charging_control import ChargingContext
+    from .types import EnergyTotals, CostData, PerformanceMetrics
+    from .cycle_trace import CycleTrace
+    from .sink_verdicts import SinkVerdict
+    from .battery_charge_scheduler import BatteryChargeScheduler
+    from .energy_plan_actuation import PlanGate
+    from .battery_boost import BatteryBoost
+    from .shed_signal import ShedSignal
+    from ..analytics.pv_health import PvHealth
+    from .charger_adapters.base import ChargerAdapter
+    from ..features.shed_ledger import OrphanRecovery
+    from .demand_outcome import Draw
+    from asyncio import Task
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
-from homeassistant.helpers.device_registry import DeviceInfo
+from homeassistant.helpers.device_registry import DeviceEntryType, DeviceInfo
 from homeassistant.util import dt as dt_util
 
 from .external_control import (
@@ -82,14 +102,16 @@ from ..ha_energy_reader import (
     battery_units_before_derive, energy_counters, one_battery_soc,
     unit_energy_counters, yield_found_units_to_picks,
 )
+from .home_battery_size import energy_size_in_force, saved_home_size
 from .install_modules import Module, Presence, module_reload_due, module_verdict, presence_of
 from .battery_controls import (  # (#1071, #1195)
     PER_BATTERY_ENTITY_LISTS, PER_BATTERY_SETTING_LISTS, align_battery_slots,
-    has_per_battery_controls,
+    captured_battery_control_slugs, has_per_battery_controls,
 )
 from ..consts.battery_modes import (
-    DEFAULT_BATTERY_MODE, DEFAULT_BATTERY_RESERVE_SOC, reserve_soc_of,
-    battery_floor_of,
+    DEFAULT_BATTERY_MODE, DEFAULT_BATTERY_RESERVE_SOC,
+    reserve_soc_of,  # noqa: F401 — battery_cycle reads it through this module
+    battery_floor_of, fleet_reserve_soc_of, lowest_set_reserve_of,
 )
 
 from .types import (
@@ -105,7 +127,7 @@ from .health_check import (
 from .units import energy_state_to_kwh, power_state_to_watts, temperature_state_to_celsius
 from ..devices.temperature import asked_temperature  # (#1380)
 from .distance_units import distance_to_km
-from .ev_availability import operational_ev_connected, operational_night_target
+from .ev_availability import operational_ev_connected
 from .departure import (
     departure_for,
     departure_hhmm,
@@ -118,7 +140,7 @@ from .surplus_availability import SurplusAvailability
 from .sensor_reader import SensorReader
 from .energy_calculator import EnergyCalculator
 from .flow_calculator import FlowCalculator
-from .charging_control import ChargingStateMachine, ChargingContext
+from .charging_control import ChargingStateMachine
 from .plan_verdict import verdict_from_night_plan
 from .demand_labels import demand_label, ev_not_scheduled, labelled_review
 from .per_charger_context import PerChargerContext, PerChargerState
@@ -126,7 +148,7 @@ from .storage import SEMStorage
 from .notifications import NotificationManager
 from .surplus_controller import (
     SurplusController, solar_bounded_surplus, solar_bounded_reclaim,
-    build_battery_tier_context, effective_peak_state,
+    build_battery_tier_context,
     import_absorbed_by_loads_w, loads_import_deficit_w,
 )
 from .cycle_trace import (
@@ -139,9 +161,13 @@ from .energy_reclaim import (
     reclaimable_battery_w, held_grid_import, sustained_import,
     car_may_be_charging, sustained_car_draw,
 )
-from .forecast_reader import ForecastReader
+from .forecast_reader import ForecastData, ForecastReader
 from .forecast_tracker import ForecastTracker
+from .battery_cycle import BatteryCycleMixin
+from .charger_cycle import ChargerCycleMixin
 from .ev_control import EVControlMixin
+from .energy_plan_assembly import EnergyPlanAssemblyMixin  # (#1463) plan assembly
+from .analytics_cycle import AnalyticsCycleMixin  # (#1463) analytics bookkeeping
 from ..tariff import StaticTariffProvider, DynamicTariffProvider
 from ..tariff.calendar_provider import CalendarTariffProvider
 from ..tariff.tariff_provider import _local_date as _tariff_local_date
@@ -149,13 +175,44 @@ from ..tariff.value_layer import settings_from_config as value_settings_from_con
 from ..analytics.pv_performance import PVPerformanceAnalyzer
 from ..analytics.consumption_predictor import ConsumptionPredictor
 from .ev_taper_detector import EVTaperDetector
-from .ev_soc_need import estimate_stop_step, soc_remaining_need
+from .ev_soc_need import SocRemaining, estimate_stop_step, soc_remaining_need
+from .level_memory import PlugFacts
 from ..utils.log_gate import log_on_change
-from ..utils.helpers import battery_export_part, solar_export, solar_share_pct
+from ..utils.helpers import battery_export_part, solar_export
 from ..analytics.energy_assistant import EnergyAssistant
 from .units import finite_float
 
 _LOGGER = logging.getLogger(__name__)
+
+# (#1463) The plan-assembly and analytics mixins read these as
+# ``_c.<name>`` through this module at call time, so they stay bound
+# here (and patchable here) although nothing below names them.
+_MIXIN_NAMESPACE = (
+    charger_own_name,
+    CONF_TEMPERATURE_LOAD_FORECAST,
+    DEFAULT_TEMPERATURE_LOAD_FORECAST,
+    SurplusControlData,
+    ForecastSensorData,
+    TariffSensorData,
+    HeatPumpSensorData,
+    HotWaterSensorData,
+    PVAnalyticsData,
+    EnergyAssistantSensorData,
+    asked_temperature,
+    departure_signature,
+    _ev_mode_now,
+    ev_not_scheduled,
+    solar_bounded_surplus,
+    solar_bounded_reclaim,
+    build_battery_tier_context,
+    import_absorbed_by_loads_w,
+    loads_import_deficit_w,
+    reclaimable_battery_w,
+    held_grid_import,
+    sustained_import,
+    car_may_be_charging,
+    sustained_car_draw,
+)
 
 
 #: (#405) idle cycles that end a battery session (~3 min at 10 s); (#1436)
@@ -193,7 +250,7 @@ def _calendar_next_for(host: Any, cid: str) -> Optional[datetime]:
     return result if isinstance(result, datetime) else None
 
 
-def _charger_tariff_levels(coord) -> dict:
+def _charger_tariff_levels(coord: Any) -> dict[str, Any]:
     """(#1417) charger id → its own tariff's price level, for a charger on
     its own tariff (stamped each cycle by ``DeviceTariffs.stamp``). A charger
     without one is absent, so its view reads the house level as before."""
@@ -208,7 +265,7 @@ def _charger_tariff_levels(coord) -> dict:
     return out
 
 
-def _ev_plan_tariff(coord, cid) -> Any:
+def _ev_plan_tariff(coord: Any, cid: str) -> Any:
     """(#1417) The charger's own tariff as the planner reads it, or None
     (the house tariff — no own tariff set, or its price cannot be read)."""
     dev = (getattr(coord, "_ev_devices", None) or {}).get(cid)
@@ -271,7 +328,7 @@ def _now_car_gone(host: Any, power: Any, charger_cfg: Any, cid: str) -> Optional
         return None
 
 
-def _thin_sun_of(host: Any, cid: str, charger_cfg: Any):
+def _thin_sun_of(host: Any, cid: str, charger_cfg: Any) -> ThinSun | None:
     """(#1411) ``host._thin_sun_for(cid, charger_cfg)``, or None when the
     host has no such method — a test fake built on a bare namespace — or
     answers with anything but a ``ThinSun`` (a ``MagicMock`` host answers
@@ -288,7 +345,15 @@ def _thin_sun_of(host: Any, cid: str, charger_cfg: Any):
     return result if isinstance(result, ThinSun) else None
 
 
-def _thin_sun_block_state(plan: Any, cid: str, now: datetime) -> tuple:
+#: (#1469) Plan block reasons the "no cheaper hour" step does not act in:
+#: the sun alone (the plan counts on that sun — a cloud is no reason to buy)
+#: and the battery. A grid block and a sun-plus-grid block both say "the
+#: plan buys the car's grid share now"; the step charges at the minimum.
+_NOT_GRID_BLOCK = frozenset({"solar", "from_battery"})
+
+
+def _thin_sun_block_state(plan: Any, cid: str, now: datetime,
+                          grid: bool = False) -> tuple[Any, ...]:
     """(#1411) ``(in_block, near, end)`` — is a "spare sun plus grid" block
     of this charger open in the stamped plan right now (and when does it
     end), and is one open or opening within the next slot
@@ -312,7 +377,13 @@ def _thin_sun_block_state(plan: Any, cid: str, now: datetime) -> tuple:
         in_block = near = False
         block_end = None
         for b in plan.get("blocks") or ():
-            if b.get("id") != f"ev:{cid}" or b.get("reason") != "sun_plus_grid":
+            if b.get("id") != f"ev:{cid}":
+                continue
+            if grid:
+                # (#1469) a plain grid block: any reason but sun / battery
+                if b.get("reason") in _NOT_GRID_BLOCK:
+                    continue
+            elif b.get("reason") != "sun_plus_grid":
                 continue
             start = datetime.fromisoformat(str(b.get("start")))
             end = datetime.fromisoformat(str(b.get("end")))
@@ -326,7 +397,7 @@ def _thin_sun_block_state(plan: Any, cid: str, now: datetime) -> tuple:
         return (False, False, None)
 
 
-def _thin_sun_sessions_of(host: Any) -> dict:
+def _thin_sun_sessions_of(host: Any) -> dict[str, Any]:
     sessions = getattr(host, "_thin_sun_sessions", None)
     if not isinstance(sessions, dict):
         sessions = {}
@@ -337,8 +408,8 @@ def _thin_sun_sessions_of(host: Any) -> dict:
     return sessions
 
 
-def _thin_sun_rec(host: Any, cid: str) -> Optional[dict]:
-    rec = _thin_sun_sessions_of(host).get(str(cid))
+def _thin_sun_rec(host: Any, cid: str) -> Optional[dict[str, Any]]:
+    rec = _sweep_sessions(host).get(str(cid))
     return rec if isinstance(rec, dict) else None
 
 
@@ -355,7 +426,7 @@ def _thin_sun_started(host: Any, cid: str) -> Optional[datetime]:
 _THIN_SUN_MAX_SAMPLES = 64
 
 
-def _window_add(buckets: list, now: datetime, value: float,
+def _window_add(buckets: list[Any], now: datetime, value: float,
                 window_s: float) -> None:
     """Add one reading to a session window, in place. A bucket is
     ``[time, sum, count]``; readings within one bucket width of the last
@@ -415,6 +486,46 @@ def _spare_sun_of(view: Any) -> Optional[float]:
         return None
 
 
+#: (#1469) A session not noted for this long is stale: its charger was
+#: skipped (the night gate, a removed charger) and the cycle never ended it.
+SESSION_NOTED_MAX_S = 60.0
+
+
+def _sweep_sessions(host: Any, now: Optional[datetime] = None) -> dict[str, Any]:
+    """(#1469) THE one place a stale session is dropped: past its ``until``,
+    or not noted by ``_note_thin_sun`` for ``SESSION_NOTED_MAX_S`` — every
+    path that skips a charger (the night gate, a removed charger, an
+    unplug that never reached the loop) ends here. Returns the store."""
+    sessions = _thin_sun_sessions_of(host)
+    try:
+        now = now or dt_util.now()
+        for key in list(sessions):
+            rec = sessions.get(key)
+            if not isinstance(rec, dict):
+                sessions.pop(key, None)
+                continue
+            until, noted = rec.get("until"), rec.get("noted")
+            if (isinstance(until, datetime) and now > until) or (
+                    isinstance(noted, datetime)
+                    and (now - noted).total_seconds() > SESSION_NOTED_MAX_S):
+                sessions.pop(key, None)
+    except Exception:  # noqa: BLE001 — bookkeeping never costs a cycle
+        pass
+    return sessions
+
+
+def _no_cheaper_driving(host: Any) -> set[str]:
+    """(#1469) The chargers the "no cheaper hour" step drives right now (a
+    live session of that kind). Unreadable = none."""
+    try:
+        from .restart_hold import kept_going
+        return {str(k) for k, r in _sweep_sessions(host).items()
+                if isinstance(r, dict) and r.get("kind") == "no_cheaper"
+                } | kept_going(host)    # (#1538) and one kept going after a start
+    except Exception:  # noqa: BLE001 — bookkeeping never costs a cycle
+        return set()
+
+
 #: (#1411) The mode whose day decisions may carry a thin-sun session.
 #: (#1440) Both stored strategies behind "Sun + tariff" run the one day
 #: rule (#1381 D23): help off ``solar_plus_cheap``, help on ``min_plus_solar``.
@@ -459,7 +570,10 @@ def _note_thin_sun(host: Any, cid: str, decision: Any,
         sessions = _thin_sun_sessions_of(host)
         key = str(cid)
         code = getattr(decision, "reason_code", None)
-        thin = code == _rc.CHARGER_SUN_PLUS_GRID
+        # (#1469) the "no cheaper hour" step keeps its charge in the same
+        # store: one session, one minimum block, no second timer
+        now_step = code == _rc.CHARGER_NO_CHEAPER_HOUR
+        thin = code == _rc.CHARGER_SUN_PLUS_GRID or now_step
         sun_funded = (code == _rc.CHARGER_SUN
                       and getattr(decision, "intent", None)
                       is ChargerIntent.CHARGE_AT_AMPS)
@@ -475,17 +589,24 @@ def _note_thin_sun(host: Any, cid: str, decision: Any,
         if thin:
             if rec is None:
                 rec = sessions[key] = {"started": now}
+            # (#1469) which step drives the car now: "no_cheaper" brakes
+            # the pack (``_ev_help_allowed``); a thin-sun charge does not
+            rec["kind"] = "no_cheaper" if now_step else "thin"
             _in, _near, end = _thin_sun_block_state(
-                getattr(host, "_energy_plan_shadow", None), cid, now)
+                getattr(host, "_energy_plan_shadow", None), cid, now,
+                grid=now_step)
             until = (end or now) + timedelta(seconds=block_s)
             prev = rec.get("until")
             rec["until"] = max(prev, until) if isinstance(prev, datetime) else until
+        # (#1469) noted this cycle: the one sweep drops a session nobody
+        # notes any more (``_sweep_sessions``)
+        rec["noted"] = now  # type: ignore[index]  # rec was made above when it was not there
         # every cycle of the session, thin or strong: the window's mean is
         # what says "the sun is gone", not this cycle's reading
         if sun_w is not None:
-            _window_add(rec.setdefault("sun", []), now, float(sun_w),
+            _window_add(rec.setdefault("sun", []), now, float(sun_w),  # type: ignore[union-attr]  # a None raises and is caught below
                         NO_SUN_GRACE_S)
-        until = rec.get("until")
+        until = rec.get("until")  # type: ignore[union-attr]  # a None raises and is caught below
         if isinstance(until, datetime) and now > until:
             sessions.pop(key, None)
     except Exception:  # noqa: BLE001 — bookkeeping must never cost a cycle
@@ -531,7 +652,7 @@ EV_CLAMP_HOLD_S = 900.0
 EV_CLAMP_DRAW_W = 100.0
 
 
-def _yielded_draw_w(view) -> float:
+def _yielded_draw_w(view: ChargerView) -> float:
     """(#1391) What a charger another party steers draws now, in watts.
 
     The other party's commitment, as far as SEM can see it: SEM sends that
@@ -543,7 +664,7 @@ def _yielded_draw_w(view) -> float:
         return 0.0
 
 
-def _f_or_none(value):
+def _f_or_none(value: Any) -> float | None:
     """(#778) A float, or None — so "unconfigured" never reads as zero."""
     try:
         return None if value is None else float(value)
@@ -551,12 +672,12 @@ def _f_or_none(value):
         return None
 
 
-def _iso_or_none(value) -> Optional[str]:
+def _iso_or_none(value: Any) -> Optional[str]:
     """A time as ISO text for the store, or None."""
     return value.isoformat() if isinstance(value, datetime) else None
 
 
-def _kwh_before_day(device, increment: float, now: datetime) -> float:
+def _kwh_before_day(device: ControllableDevice, increment: float, now: datetime) -> float:
     """(#1302) How much of a device's kWh this cycle may be from before
     local midnight: the step reaches back ``last_cycle_energy_window_s``
     (a whole-kWh counter's first step of the day is partly the evening).
@@ -590,7 +711,7 @@ def _kwh_before_day(device, increment: float, now: datetime) -> float:
 _SHADOW_PARTIAL_GRACE_S = 600.0
 
 
-def _cfg_rate(config: dict, *keys: str, default: float) -> float:
+def _cfg_rate(config: dict[str, Any], *keys: str, default: float) -> float:
     """First explicitly-configured numeric value among ``keys``.
 
     ``config.get(key) or default`` treats a configured 0.0 rate as
@@ -609,7 +730,7 @@ def _cfg_rate(config: dict, *keys: str, default: float) -> float:
     return default
 
 
-def _cfg_tariff_rates(config: dict, peak_default: float = DEFAULT_ELECTRICITY_IMPORT_RATE,
+def _cfg_tariff_rates(config: dict[str, Any], peak_default: float = DEFAULT_ELECTRICITY_IMPORT_RATE,
                       ) -> tuple[float, float]:
     """(#1040) The import (peak) and off-peak rates of a Static or Calendar tariff.
 
@@ -626,7 +747,7 @@ def _cfg_tariff_rates(config: dict, peak_default: float = DEFAULT_ELECTRICITY_IM
 # (#625 phase 3) moved to publish_diag; alias kept for existing imports.
 
 
-def plan_decision_core(plan) -> tuple:
+def plan_decision_core(plan: Any) -> tuple[Any, ...]:
     """(#775) A stamped plan's DECISION, as a comparable value.
 
     Forecast.Solar re-publishes hourly and each revision is real — so the
@@ -674,6 +795,8 @@ def plan_decision_core(plan) -> tuple:
                      round(float(b.get("kwh") or 0.0), 1))
                     for b in (arb.get("discharge_blocks") or [])
                     if isinstance(b, dict))),
+                # (#1570) "no battery can sell" is the plan's answer too
+                str(arb.get("reason_code")),
             )
         else:
             arb_core = None
@@ -699,13 +822,56 @@ def plan_decision_core(plan) -> tuple:
         return ("<unreadable>", id(plan))
 
 
-def intraday_forecast_on(owner) -> bool:
+def intraday_forecast_on(owner: Any) -> bool:
     """(#1068) The soak flag: the plan's day follows measured yield."""
     return bool((getattr(owner, "config", None) or {}).get(
         CONF_INTRADAY_FORECAST, DEFAULT_INTRADAY_FORECAST))
 
 
-def plan_day_remaining_kwh(owner) -> float:
+def available_forecast(owner: Any, now: datetime | None = None) -> Any | None:
+    """(#1362) The owner's forecast data when the reader has a forecast,
+    else None. Availability lives on the DATA (``ForecastData.available``):
+    ``ForecastReader`` itself has no ``available``, so a read of it there
+    answered "no forecast" on every real install.
+
+    (arch audit) The reader keeps its last good forecast when a read finds
+    no source, so a short blip gives every path the same sun. That last good
+    forecast is used only while it is younger than the scheduler's
+    ``stale_forecast_hours`` (default 6 h): past it — the integration removed
+    or dark — every reader (sensors, plan, live) sees no forecast. Nor one
+    read on an earlier local day: its "today" and "remaining today" are
+    yesterday's, so across midnight there is no forecast until a read
+    succeeds, never a wrong one."""
+    _fd = getattr(getattr(owner, "_forecast_reader", None), "forecast_data", None)
+    if getattr(_fd, "available", False) is not True:
+        return None
+    read_at = getattr(_fd, "last_update", None)
+    if isinstance(read_at, datetime):
+        from .battery_charge_scheduler import stale_forecast_hours
+        limit_h = stale_forecast_hours(getattr(owner, "config", None) or {})
+        _now = now or dt_util.now()
+        try:
+            age_s = (_now - read_at).total_seconds()
+            other_day = (dt_util.as_local(read_at).date()
+                         != dt_util.as_local(_now).date())
+        except (TypeError, ValueError):  # naive vs aware: cannot judge the age
+            return _fd
+        if age_s > limit_h * 3600.0 or other_day:
+            return None
+    return _fd
+
+
+def _wear_per_kwh(scheduler: BatteryChargeScheduler, config: Mapping[str, Any]) -> float:
+    """(arch audit) The battery's wear per stored kWh, from the scheduler's
+    own config when it has one, else read from the options the same way."""
+    from .battery_charge_scheduler import SchedulerConfig
+    cfg = getattr(scheduler, "_config", None)
+    if isinstance(cfg, SchedulerConfig):
+        return cfg.wear_per_kwh
+    return SchedulerConfig.from_config(cast("dict[str, Any]", config or {})).wear_per_kwh
+
+
+def plan_day_remaining_kwh(owner: Any) -> float:
     """(#1068) What the plan's day slots believe is left today.
 
     Flag off: the provider's raw remaining, exactly as before. Flag on: the
@@ -713,15 +879,14 @@ def plan_day_remaining_kwh(owner) -> float:
     planned 0 W grid for the afternoon of a 4.3-kWh day because this read
     18 kWh worth of sky that never came. A module function, not a method,
     so the plan builder's test fakes reach it the same way the cycle does."""
-    _fd = getattr(getattr(owner, "_forecast_reader", None),
-                  "forecast_data", None)
+    _fd = available_forecast(owner)
     raw = float(getattr(_fd, "forecast_remaining_today_kwh", 0.0) or 0.0)
     if not intraday_forecast_on(owner):
         return raw
     tracker = getattr(owner, "_forecast_tracker", None)
     if tracker is None:
         return raw
-    return tracker.corrected_remaining_kwh(raw)
+    return cast(float, tracker.corrected_remaining_kwh(raw))
 
 
 # (#1068) The keys ``plan_decision_core`` deliberately ignores: they are the
@@ -739,7 +904,7 @@ TRAJECTORY_KEYS = ("slots", "self_consumption", "summary",
                    "cost_if_now", "saved")
 
 
-def keep_decision_take_trajectory(prev: dict, fresh: dict, now_iso: str) -> dict:
+def keep_decision_take_trajectory(prev: dict[str, Any], fresh: dict[str, Any], now_iso: str) -> dict[str, Any]:
     """(#1068) The outgoing plan's decision and stamp, the new build's
     trajectory, and when that trajectory was drawn."""
     kept = dict(prev)
@@ -750,11 +915,13 @@ def keep_decision_take_trajectory(prev: dict, fresh: dict, now_iso: str) -> dict
     return kept
 
 
-def demand_signature_changed(old, new) -> bool:
+def demand_signature_changed(old: Any, new: tuple[Any, ...]) -> bool:
     """(#765) Did the night's ASK really change between two signatures?
 
-    Every term compares strictly except ``price``, which gets the one rule
-    the sliding window needs: a price differing at a SHARED absolute
+    Every term compares strictly except a running load's shrinking
+    deficit, a car's shrinking need and its level going dark (#1509, see
+    below) and ``price``,
+    which gets the one rule the sliding window needs: a price differing at a SHARED absolute
     timestamp is a change, NEW timestamps (tomorrow's curve landing) are a
     change, and a PAST slot expiring off the front of the window is
     silence — time passing is not the night changing. An unrecognizable
@@ -764,21 +931,64 @@ def demand_signature_changed(old, new) -> bool:
     if old == new:
         return False
     try:
-        def _split(sig):
-            rest, price, loads = [], (), {}
+        def _split(sig: tuple[Any, ...]) -> tuple[tuple[Any, ...], tuple[Any, ...], dict[str, tuple[Any, ...]], dict[str, tuple[Any, ...]], dict[str, Any]]:
+            rest, price, loads, needs, asks = [], (), {}, {}, {}
             for term in sig:
                 if isinstance(term, tuple) and term and term[0] == "price":
                     price = term[1] if len(term) > 1 else ()
                 elif (isinstance(term, tuple) and len(term) >= 3
                         and term[0] == "load"):
                     loads[term[1]] = term[2:]
+                elif (isinstance(term, tuple) and len(term) >= 3
+                        and term[0] == "ev_need"):
+                    needs[term[1]] = term[2:]
+                elif (isinstance(term, tuple) and len(term) == 3
+                        and term[0] == "ev_ask"):
+                    asks[term[1]] = float(term[2])
                 else:
                     rest.append(term)
-            return tuple(rest), price, loads
+            return tuple(rest), price, loads, needs, asks
 
-        old_rest, old_price, old_loads = _split(old)
-        new_rest, new_price, new_loads = _split(new)
+        old_rest, old_price, old_loads, old_needs, old_asks = _split(old)
+        new_rest, new_price, new_loads, new_needs, new_asks = _split(new)
         if old_rest != new_rest:
+            return True
+
+        # (#1509) A car's level arriving is news: the plan made for the
+        # whole pack must be made again for what the car says. A level that
+        # goes DARK is not: the need falls back to the whole pack only for
+        # want of a reading (a restart, a car asleep), and the plan made on
+        # the real level is the better picture of the night. Made again, it
+        # packed the battery and the loads around a 79 kWh car all night.
+        if set(old_needs) != set(new_needs):
+            return True
+        for cid, new_need in new_needs.items():
+            old_need = old_needs[cid]
+            if old_need == new_need:
+                continue
+            if (old_need[:-1] == new_need[:-1]
+                    and old_need[-1] is True and new_need[-1] is False):
+                continue                         # the level went dark
+            return True
+
+        # (#1509 round 3) The car's need itself, as the collector books it.
+        # It SHRINKS while the car charges: the plan working, as a running
+        # load's deficit. It GROWS when the level reads lower than the plan
+        # was made for (a stale reading put right, a car that cooled or was
+        # driven, a day counter that rolled), and then the plan has too
+        # little or nothing for the car: the night start finds it not
+        # covered and charges at once, at any price. That is news. Growing
+        # because the level went dark is not (the rule above). A car that
+        # joins or leaves moves its ``ev_need`` term; an ask on one side
+        # only (a signature saved before this term, a need not read this
+        # cycle) is no news by itself.
+        for cid, new_kwh in new_asks.items():
+            if cid not in old_asks or new_kwh <= old_asks[cid]:
+                continue                         # the plan working
+            was_term, now_term = old_needs.get(cid), new_needs.get(cid)
+            if (was_term is not None and now_term is not None
+                    and was_term[-1] is True and now_term[-1] is False):
+                continue                         # the level went dark
             return True
 
         # (#765, second sighting) A RUNNING load's deficit shrinks through
@@ -800,7 +1010,7 @@ def demand_signature_changed(old, new) -> bool:
         return True
 
 
-def signature_for_log(sig):
+def signature_for_log(sig: tuple[Any, ...] | None) -> tuple[Any, ...] | None:
     """(#1418) A demand signature as a log line. The price term is shown as
     its size, its first and last time and a checksum, not as every (time,
     price) pair: on a 15-minute market it holds up to ~190 pairs, and the
@@ -808,7 +1018,7 @@ def signature_for_log(sig):
     try:
         import zlib
         out = []
-        for term in sig:
+        for term in sig:  # type: ignore[union-attr]  # a None raises and is caught below
             if isinstance(term, tuple) and term and term[0] == "price":
                 pairs = tuple(term[1]) if len(term) > 1 else ()
                 keys = [p[0] for p in pairs if isinstance(p, tuple) and p]
@@ -822,7 +1032,7 @@ def signature_for_log(sig):
         return sig
 
 
-def _lifetime_ev_shares(lifetime: dict) -> dict:
+def _lifetime_ev_shares(lifetime: dict[str, Any]) -> dict[str, Any]:
     """The lifetime EV energy split, all three ways (#793).
 
     Only the solar share used to be derived — battery-sourced kWh sat in the
@@ -848,11 +1058,12 @@ def _lifetime_ev_shares(lifetime: dict) -> dict:
     }
 
 
-def _price_changed(old_price, new_price) -> bool:
+def _price_changed(old_price: Collection[Any], new_price: Collection[Any]) -> bool:
     """(#765) Shared-timestamp price change or new slots = news; a past
     slot expiring off the window = silence. Raises on old-format terms —
     the caller's except turns that into one safe restamp."""
-    def _as_map(pairs):
+    def _as_map(pairs: Collection[Any]) -> dict[str, Any]:
+        m: dict[str, Any]
         m = {}
         for item in pairs:
             if not (isinstance(item, tuple) and len(item) == 2):
@@ -870,7 +1081,7 @@ def _price_changed(old_price, new_price) -> bool:
 BATTERY_DETECT_RETRY_S: float = 60.0
 
 
-def _fleet_capacity_of(coordinator, power) -> float:
+def _fleet_capacity_of(coordinator: Any, power: PowerReadings | None) -> float:
     """(#1306) The fleet's kWh for a plan: the coordinator's fleet accessor
     when it has one and answers a number, else its one-number size — a
     test double without the accessor plans as before."""
@@ -883,14 +1094,14 @@ def _fleet_capacity_of(coordinator, power) -> float:
     return float(getattr(coordinator, "battery_capacity_kwh", 0.0) or 0.0)
 
 
-def _battery_room_kwh(coordinator, dec, scheduler, power) -> Optional[float]:
+def _battery_room_kwh(coordinator: Any, dec: Any, scheduler: BatteryChargeScheduler, power: PowerReadings | None) -> Optional[float]:
     """(#1388) The room the pack has now up to the scheduler's target, in
     kWh: per pack when several report (the fleet SOC is a plain average, so
     a small full pack must not hide a big empty one), else (target - SOC)
     on the fleet capacity SEM uses. None when a reading is missing."""
     try:
         target = float(dec.target_soc)
-        soc = float(power.battery_soc)
+        soc = float(power.battery_soc)  # type: ignore[union-attr]  # a None raises and is caught below
     except (AttributeError, TypeError, ValueError):
         return None
     if target <= 0:
@@ -906,7 +1117,38 @@ def _battery_room_kwh(coordinator, dec, scheduler, power) -> Optional[float]:
     return max(0.0, target - soc) / 100.0 * cap if cap > 0 else None
 
 
-def battery_unseen(coordinator) -> bool:
+def energy_size_awaited(coordinator: Any) -> bool:
+    """(#1518) Is the battery's size from the Energy settings still awaited?
+
+    Its size sensor has given no good value yet AND the run is younger than
+    ten minutes. After that the saved size is the answer, as it was before:
+    a sensor that never reads well does not hold the plan or the night
+    tracker for the whole run. One rule for both.
+    """
+    pending = getattr(getattr(coordinator, "_sensor_reader", None),
+                      "energy_size_pending", None)
+    boot = getattr(coordinator, "_boot_monotonic", None)
+    return bool(
+        callable(pending)
+        and isinstance(boot, (int, float)) and not isinstance(boot, bool)
+        and time.monotonic() - boot < 600.0 and pending() is True)
+
+
+def night_tracker_size(coordinator: Any) -> Optional[float]:
+    """(#1518) The size the night tracker bridges a sampling hole with: the
+    saved size in force. None while the size from the Energy settings is
+    still awaited: the tracker then cannot know, bridges nothing and leaves
+    that night refused, as with no size at all."""
+    if energy_size_awaited(coordinator):
+        return None
+    size = saved_home_size(getattr(coordinator, "config", None) or {})
+    try:
+        return None if size is None else float(size)
+    except (TypeError, ValueError):
+        return None
+
+
+def battery_unseen(coordinator: Any) -> bool:
     """(#1063 round 2) No battery SEM can see — the one question every
     battery surface asks: the pack size, the plan, the tomorrow preview,
     the night recorder, the backfill service.
@@ -961,7 +1203,7 @@ def battery_unseen(coordinator) -> bool:
     return not detected > 0
 
 
-def battery_soc_ready_for_plan(coordinator, power) -> bool:
+def battery_soc_ready_for_plan(coordinator: Any, power: PowerReadings) -> bool:
     """May a plan be made on this cycle's battery SOC?
 
     A silent sensor is not an empty battery (#638 finding #3): with a pack
@@ -978,14 +1220,85 @@ def battery_soc_ready_for_plan(coordinator, power) -> bool:
         or (battery_unseen(coordinator)
             and time.monotonic() - getattr(
                 coordinator, "_boot_monotonic", 0.0) >= 600.0))
+    # (#1518) The battery's size sensor from the Energy settings still
+    # loads: the same wait, so no plan is made on the default size first.
+    if not no_pack and energy_size_awaited(coordinator):
+        return False
     return (
         no_pack
-        or float(coordinator.config.get("battery_capacity_kwh", 0) or 0) <= 0
+        or float(saved_home_size(coordinator.config, 0) or 0) <= 0
         or not getattr(power, "battery_soc_unavailable", False)  # DARK-SOC: plan — a skipped plan retries next cycle
     )
 
 
-def _entity_device_lookup(hass):
+#: (#1503) How long after a start a plan waits for the solar forecast to
+#: load: the wait an unseen battery gets
+#: (``battery_soc_ready_for_plan``).
+FORECAST_PLAN_WAIT_S: float = 600.0
+
+
+def _forecast_planes(reader: Any) -> tuple[Any, ...]:
+    """(#1503) ``(planes that read, planes there are)`` over the forecast's
+    today and tomorrow entities. A source with several planes (two roofs)
+    counts as available once ONE plane reads (#838), and its sum then holds
+    only that plane: after a start, half a forecast. ``(0, 0)`` when the
+    reader keeps no planes or cannot be asked."""
+    groups = getattr(reader, "_entity_groups", None)
+    state_ok = getattr(reader, "_entity_state_ok", None)
+    if not isinstance(groups, dict) or not callable(state_ok):
+        return 0, 0
+    try:
+        planes = [entity
+                  for role in ("forecast_today", "forecast_tomorrow")
+                  for entity in (groups.get(role) or ())]
+        return sum(1 for entity in planes if state_ok(entity)), len(planes)
+    except Exception:  # noqa: BLE001 — a failed look does not hold the plan
+        return 0, 0
+
+
+def forecast_ready_for_plan(coordinator: Any) -> bool:
+    """(#1503) May a plan be made on this cycle's solar forecast? One rule
+    for the battery plan and the energy plan (the car and the loads).
+
+    A forecast that has not loaded YET is not a day without sun. After a
+    restart the forecast integration loads after SEM; a night plan made in
+    that gap counted no sun and could book a grid charge, and stood until
+    the next half-hourly evaluation. So, for the first
+    ``FORECAST_PLAN_WAIT_S`` of uptime: plan with a forecast from the chosen
+    source whose planes all read. Plan without one on a house that has no
+    forecast integration — a registry fact (``installed_answer``), False
+    only once Home Assistant runs. Else wait. A source read in place of a
+    higher one that is installed and still loading is not it either (#1507).
+    Past the wait the plan is made
+    on what there is, as before; one made with no forecast at all is made
+    again when a forecast arrives (``_plan_made_without_forecast``).
+    """
+    boot = getattr(coordinator, "_boot_monotonic", None)
+    if (isinstance(boot, bool) or not isinstance(boot, (int, float))
+            or not math.isfinite(boot)):
+        return True                 # no start time (a stand-in): never hang
+    if time.monotonic() - boot >= FORECAST_PLAN_WAIT_S:
+        return True
+    reader = getattr(coordinator, "_forecast_reader", None)
+    if available_forecast(coordinator) is not None:
+        # A stand-in for the chosen source is not the forecast yet: the
+        # reader looks again every cycle until the chosen one is found.
+        # (#1507) Nor, with none chosen, one read while a source higher in
+        # the order is installed and still loading: the reader moves up to
+        # it once it reads.
+        if (getattr(reader, "honoured", True) is False
+                or getattr(reader, "higher_source_loading", False) is True):
+            return False
+        reading, planes = _forecast_planes(reader)
+        return cast(bool, reading == planes)
+    try:
+        installed = reader.installed_answer() if reader is not None else False
+    except Exception:  # noqa: BLE001 — a failed look is "could not ask"
+        installed = None
+    return installed is False
+
+
+def _entity_device_lookup(hass: HomeAssistant) -> Callable[[str], str | None]:
     """(#1159) ``entity_id → device id`` from the entity registry, or None.
     No registry (no hass, a test double) or any failure answers None."""
     from homeassistant.helpers import entity_registry as er
@@ -994,7 +1307,7 @@ def _entity_device_lookup(hass):
     except Exception:  # noqa: BLE001 — no registry is no answer
         reg = None
 
-    def device_of(entity_id) -> Optional[str]:
+    def device_of(entity_id: str) -> Optional[str]:
         if reg is None or not entity_id:
             return None
         try:
@@ -1006,7 +1319,7 @@ def _entity_device_lookup(hass):
     return device_of
 
 
-def _control_device_says_not_now(hass, entity_id: str) -> bool:
+def _control_device_says_not_now(hass: HomeAssistant, entity_id: str) -> bool:
     """(#1032) Read the device beside a control entity for
     ``control_entity.device_says_not_now``: the entity's own attributes and
     the ``(state, attributes)`` of every other enabled entity on its device
@@ -1042,7 +1355,7 @@ def _control_device_says_not_now(hass, entity_id: str) -> bool:
 
 
 
-def _override_load_ids(coord) -> set:
+def _override_load_ids(coord: Any) -> set[str]:
     """(#1321) The load ids a one-off override may name: the surplus walk's
     own devices (the ids of the device map), never a charger it hands to
     the per-charger loop (``managed_externally``) nor a battery id."""
@@ -1054,19 +1367,19 @@ def _override_load_ids(coord) -> set:
             and str(did) not in batteries and str(did) != "primary"}
 
 
-def _override_load(coord, device_id: str):
+def _override_load(coord: Any, device_id: str) -> Any | None:
     """(#1321) The load named ``device_id``, or None."""
     if device_id not in _override_load_ids(coord):
         return None
     return coord._surplus_controller._devices.get(device_id)
 
 
-def _band_engaged(dev) -> bool:
+def _band_engaged(dev: Any) -> bool:
     """(#1102) The load has a working thermometer band."""
     return getattr(dev, "comfort_state", None) in ("forced", "willing", "banked")
 
 
-def _daylight_frame(time_manager, now):
+def _daylight_frame(time_manager: TimeManager, now: datetime) -> tuple[Any, Any] | None:
     """(#953/#1330) Today's ``(sunrise, sunset + 10 min)``, as the grid
     top-up's daylight wait reads them, or None when the sun integration did
     not give the sunset (the 20:30 fallback is not a reading). One reader
@@ -1079,7 +1392,7 @@ def _daylight_frame(time_manager, now):
     return time_manager.get_sunrise_datetime(), sunset
 
 
-def _plan_day_end(time_manager, now, night_end):
+def _plan_day_end(time_manager: Any, now: datetime, night_end: datetime) -> datetime | None:
     """(#1330) Where the plan's day part ends: tonight's night window start,
     or None when the plan is made inside the night (no day part). The slot
     builder and the load demands read this one value."""
@@ -1094,7 +1407,7 @@ def _plan_day_end(time_manager, now, night_end):
     return None
 
 
-def _discharge_end_reading(coord, cfg) -> "float | None":
+def _discharge_end_reading(coord: Any, cfg: dict[str, Any]) -> "float | None":
     """(#1358) The inverter's own end-of-discharge level, or ``None``.
 
     Read from ``battery_discharge_end_soc_entity`` — the twin of
@@ -1114,13 +1427,71 @@ def _discharge_end_reading(coord, cfg) -> "float | None":
         return None
 
 
-def _battery_floor_for(coord) -> "tuple[float, str]":
+def _battery_floor_for(coord: Any) -> "tuple[float, str]":
     """(#1358) The pack's real floor: SEM's reserve or the inverter's own end
     of discharge, whichever is higher (``battery_floor_of``)."""
     cfg = getattr(coord, "config", None) or {}
-    return battery_floor_of(cfg, _discharge_end_reading(coord, cfg))
+    per_battery, count = _per_battery_reserves(coord, cfg)
+    return battery_floor_of(cfg, _discharge_end_reading(coord, cfg),
+                            per_battery=per_battery, count=count)
 
-def _plan_cop_fn(coord, dev, t_now_cache: list):
+
+def _per_battery_reserves(coord: Any, cfg: dict[str, Any]) -> "tuple[bool, int]":
+    """(#1362) Do the packs stop at their own reserves, and how many are
+    there? The same question ``_per_battery_config`` asks before it hands
+    each pack its slot. The count is the controls SEM built, else the slots."""
+    lst = (cfg or {}).get("battery_reserve_socs")
+    count = len(lst) if isinstance(lst, list) else 0
+    try:
+        slugs = captured_battery_control_slugs(coord)
+        if slugs is not None:
+            count = len(slugs)
+        return bool(has_per_battery_controls(coord, count)), count
+    except Exception:  # noqa: BLE001 — unknown: the install-wide key, as before
+        return False, count
+
+
+def _fleet_reserve_for(coord: Any) -> float:
+    """(#1362) The fleet's reserve without the inverter's own floor: what the
+    refill budget and the night tracker count as untouchable."""
+    cfg = getattr(coord, "config", None) or {}
+    per_battery, count = _per_battery_reserves(coord, cfg)
+    return fleet_reserve_soc_of(cfg, per_battery, count)
+
+
+def _fleet_reserve_or(coord: Any, otherwise: float) -> float:
+    """(#1362) The packs' own reserve where the packs have one, else
+    ``otherwise`` — what the caller read before, to the letter."""
+    cfg = getattr(coord, "config", None) or {}
+    per_battery, count = _per_battery_reserves(coord, cfg)
+    if not per_battery:
+        return otherwise
+    return fleet_reserve_soc_of(cfg, True, count)
+
+
+def _set_reserve_for(coord: Any) -> "float | None":
+    """(#1362) The lowest reserve the user set for a pack, or ``None``: what
+    the health check holds the packs' real behaviour against. ``None`` while
+    SEM keeps its hands off every pack (mode Off: the reserve plans nothing),
+    and on any doubt — a check must not break the cycle it watches."""
+    try:
+        cfg = getattr(coord, "config", None) or {}
+        per_battery, count = _per_battery_reserves(coord, cfg)
+        if per_battery:
+            modes = cfg.get("battery_modes")
+            modes = modes if isinstance(modes, list) else []
+            modes = [modes[i] if i < len(modes) else None
+                     for i in range(max(len(modes), count))]
+        else:
+            modes = [cfg.get("battery_mode")]
+        if modes and all(str(m or "").lower() == "off" for m in modes):
+            return None
+        return lowest_set_reserve_of(cfg, per_battery, count)
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def _plan_cop_fn(coord: Any, dev: Any, t_now_cache: list[Any]) -> Any:
     """(#1081) ``ts -> COP`` for a heat pump whose COP follows the outdoor
     temperature, else None (the packer then sees the demand exactly as
     before). The forecast at that hour; the reading now where the forecast
@@ -1132,7 +1503,7 @@ def _plan_cop_fn(coord, dev, t_now_cache: list):
     if not device_has_cop_shape(dev):
         return None
 
-    def _at(ts):
+    def _at(ts: datetime) -> Any:
         t = coord._temperature_at(ts)
         if t is None:
             if not t_now_cache:
@@ -1142,7 +1513,7 @@ def _plan_cop_fn(coord, dev, t_now_cache: list):
     return _at
 
 
-def _plan_heat_cost(controller, demands, allocations, ledger, cop_fn) -> dict:
+def _plan_heat_cost(controller: Any, demands: list[Demand], allocations: tuple[Any, ...], ledger: list[Any], cop_fn: Callable[..., Any]) -> dict[str, Any]:
     """(#1081) Diagnose only: ``{device_id: rows}`` of what a kWh of heat
     costs per slot, for each device with a COP shape or the pre-heat tick,
     and whether the plan chose the slot. Nothing reads it back. A module
@@ -1163,7 +1534,7 @@ def _plan_heat_cost(controller, demands, allocations, ledger, cop_fn) -> dict:
             did = dev.device_id
             mine = {f"load:{did}", f"comfort:{did}"}
 
-            def _why(a, s, _by=by_id, _pre=preheat, _heat=cop_at is not None):
+            def _why(a: Any, s: Any, _by: dict[str, Any] = by_id, _pre: bool = preheat, _heat: bool = cop_at is not None) -> str:
                 d = _by.get(a.demand_id)
                 if d is not None and d.kind == "comfort":
                     return (REASON_PREHEAT if _pre and d.cheap_only_kwh > 0
@@ -1171,7 +1542,13 @@ def _plan_heat_cost(controller, demands, allocations, ledger, cop_fn) -> dict:
                 return REASON_HEAT if _heat else REASON_LOAD
             chosen = chosen_slots(
                 [a for a in allocations if a.demand_id in mine], ledger, _why)
-            entries.append({"id": did, "cop_at": cop_at, "chosen": chosen})
+            # (#1081) the price the packer used: the device's own tariff,
+            # carried on its demands (load and comfort share it)
+            own = next((d.tariff for d in demands
+                        if d.id in mine and getattr(d, "tariff", None) is not None),
+                       None)
+            entries.append({"id": did, "cop_at": cop_at, "chosen": chosen,
+                            "tariff": own})
         except Exception:  # noqa: BLE001 — a diagnose row never costs a plan
             continue
     return build_heat_cost(ledger, entries)
@@ -1180,9 +1557,11 @@ def _plan_heat_cost(controller, demands, allocations, ledger, cop_fn) -> dict:
 #: (#1375) seconds between two tries of the immediate store save that
 #: moves an old battery flip (a disk that refuses is not asked every cycle)
 _FLIP_STORE_RETRY_S = 300.0
+#: (#1509) the shortest time between two writes for a plug-in or an unplug
+LEVEL_WRITE_GAP_S = 60.0
 
 
-def comfort_deadline(ask: dict, night_end):
+def comfort_deadline(ask: dict[str, Any], night_end: datetime) -> Any:
     """(#1395) When a comfort ask is due: its own deadline, else the night's
     end — and a Keep at goal before the room reaches its too-cold limit
     (``limit_at``) when that comes first. Past the limit SEM heats at any
@@ -1197,14 +1576,40 @@ def comfort_deadline(ask: dict, night_end):
         pass
     return deadline
 
-class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
+#: (#1523) Who makes SEM, as its device says it: the owner of the repository
+#: the device's link points at.
+SEM_MAKER = "traktore-org"
+
+
+def failure_site(err: BaseException) -> str:
+    """(#1523) Where ``err`` was raised: ``file.py:123 in function``.
+
+    The innermost frame inside SEM, or the innermost frame of all. One log
+    line then names the place without a traceback.
+    """
+    import os
+    import traceback
+    frames = traceback.extract_tb(err.__traceback__)
+    if not frames:
+        return "no traceback"
+    package = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    own = [f for f in frames if os.path.abspath(f.filename).startswith(package)]
+    frame = (own or frames)[-1]
+    name = os.path.relpath(frame.filename, package) if own else os.path.basename(
+        frame.filename)
+    return f"{name}:{frame.lineno} in {frame.name}"
+
+
+class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
+                     EnergyPlanAssemblyMixin, AnalyticsCycleMixin,
+                     BatteryCycleMixin, ChargerCycleMixin):
     """Coordinator for Solar Energy Management.
 
     Orchestrates the flow:
     1. Read sensors (SensorReader)
     2. Calculate energy from power (EnergyCalculator)
     3. Calculate power/energy flows (FlowCalculator)
-    4. Update charging state (ChargingStateMachine + CurrentControlDevice)
+    4. Read the night lane, decide and actuate each charger (decide → actuate)
     5. Send notifications (NotificationManager)
     6. Persist data (SEMStorage)
 
@@ -1213,6 +1618,10 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
     ``actuate_battery.restore_discharge_limit_on_startup`` (#624).
     """
 
+    # set below or by the owner; named here for the type checker
+    _pinned_repair_verdict: Any
+    _temp_forecast_task: Any
+
     # #485 G5: the reload-skip snapshot is a property so arming it
     # automatically timestamps it. async_update_options only honors a
     # snapshot younger than its TTL — a lingering snapshot from the
@@ -1220,11 +1629,11 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
     # invocation (HA fires the listener for data/title-only entry
     # updates too, where options still equal the stale snapshot).
     @property
-    def _skip_options_reload(self):
+    def _skip_options_reload(self) -> Any | None:
         return getattr(self, "_skip_options_reload_value", None)
 
     @_skip_options_reload.setter
-    def _skip_options_reload(self, value):
+    def _skip_options_reload(self, value: Any) -> None:
         # NB: stdlib ``time`` is shadowed by this package's time.py
         # platform under pytest's path insertion — use dt_util.
         self._skip_options_reload_value = value
@@ -1261,13 +1670,30 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
             dev = getattr(self, "_ev_device", None)
         if dev is None:
             return None
+        # (#1477) ``effective_max_current`` is a METHOD. Read as a value it
+        # was a bound method, ``float()`` raised, and this returned None on
+        # every real device since #678: the primary view never had the
+        # control number's own max. Call it, as the adapters do (#536).
         val = getattr(dev, "effective_max_current", None)
+        if callable(val):
+            try:
+                val = val()
+            except Exception:  # noqa: BLE001 — a reader in the cycle: no
+                # answer falls back to the configured max below, never raises
+                val = None
+        # Only a number is an answer (the adapters' rule): a test double's
+        # return value is not.
+        if isinstance(val, bool) or not isinstance(val, (int, float)):
+            val = None
         if val is None:
             val = getattr(dev, "max_current", None)
         try:
-            return float(val) if val is not None else None
+            out = float(val) if val is not None else None
         except (TypeError, ValueError):
             return None
+        if out is None or not math.isfinite(out) or out <= 0:
+            return None
+        return out
 
     def _charge_stability_kwargs(self) -> Dict[str, Any]:
         """Stability-layer tunables for ``ChargeStability.filter``.
@@ -1318,7 +1744,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
         return chargers[0].get("id") or "ev_charger_0"
 
     @staticmethod
-    def _resolve_battery_cycles(hw_state, throughput_cycles):
+    def _resolve_battery_cycles(hw_state: str | None, throughput_cycles: float | None) -> tuple[Any, ...]:
         """#593 — prefer a hardware lifetime-cycle reading over the throughput
         estimate. ``hw_state`` is the raw sensor state (str) or None;
         ``throughput_cycles`` is the estimate (or None if no capacity). Returns
@@ -1338,7 +1764,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
         health = round(100 - min(30, cycles * 0.02), 1)
         return cycles, health
 
-    def _stamp_decision_inputs(self, power, charging_context) -> None:
+    def _stamp_decision_inputs(self, power: PowerReadings, charging_context: ChargingContext, energy: EnergyTotals | None = None) -> None:
         """(#1084) Hand the decision log this cycle's inputs once, before any
         actuator runs. Every read is guarded: a missing price or SOC is left
         out of the record, never a reason to lose the cycle."""
@@ -1376,10 +1802,22 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
         except Exception:  # noqa: BLE001 — the log never costs a cycle
             _LOGGER.debug("decision inputs incomplete", exc_info=True)
         log.set_inputs(inputs)
+        # (#1472) when the car day rolled over and each charger's kWh to go,
+        # so a start right after the Charge-by time says "New car day"
+        try:
+            calc = getattr(self, "_energy_calculator", None)
+            rolled = calc.ev_last_reset() if calc is not None else None
+            need = {}
+            if rolled is not None and energy is not None:
+                from .ev_night_targets import build_night_target_map
+                need = build_night_target_map(self, energy) or {}
+            log.set_car_day(rolled, need)
+        except Exception:  # noqa: BLE001 — the log never costs a cycle
+            _LOGGER.debug("car day not stamped", exc_info=True)
         # the batteries' seam knows only b1/b2: name them by their device
         log.set_names(self._battery_display_names(power))
 
-    def _battery_display_names(self, power) -> Dict[str, str]:
+    def _battery_display_names(self, power: PowerReadings) -> Dict[str, str]:
         """(#1084) ``{"battery:<id>": name}`` from the HA device behind each
         battery's power sensor (a user's own name first). Empty when there is
         no per-battery breakdown or no device; never raises."""
@@ -1409,13 +1847,13 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
         return names
 
     @property
-    def decision_log(self):
+    def decision_log(self) -> Any | None:
         """(#1084) The decision log, owned by the surplus controller."""
         return getattr(getattr(self, "_surplus_controller", None),
                        "decision_log", None)
 
     @staticmethod
-    def _resolve_fleet_charging_state(global_state, effective_states):
+    def _resolve_fleet_charging_state(global_state: str, effective_states: dict[str, Any]) -> Any:
         """The published fleet ``charging_state`` (#596).
 
         The global state machine computes ``global_state`` BEFORE the
@@ -1480,6 +1918,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
         self._wpa_learner = WattsPerAmpLearner()
         self._wpa_replay_report: Dict[str, Any] = {}
         self._wpa_replay_scheduled = False
+        self._wpa_replay_unsub: Callable[[], None] | None
         self._wpa_replay_unsub = None
         # (#1083) stops the Simulation tab's day-tag backfill (day_tag_store)
         self._day_tag_backfill_cancel = None
@@ -1550,7 +1989,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
         # storage on the first cycle, see ``_async_update_data``.
         self._plan_overrides: Dict[str, Any] = {}
         # (#1321) The battery ids of the last cycle: what plan_override may name.
-        self._known_battery_ids: set = set()
+        self._known_battery_ids: set[str] = set()
         self._battery_ids_read = False
         # (#1087) a charger's departure-calendar's next event, cached —
         # departure_for stays sync/hass-free; this is the only async
@@ -1570,12 +2009,19 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
         # async_setup_entry, after the Energy Dashboard read and before any
         # platform loads, so every platform gates on the SAME answer.
         self.setup_presence: Optional[Dict[Module, Presence]] = None
+        # (#1499) The verdict a cycle acts on before setup has taken its own:
+        # the first refresh runs before the platforms, and with no verdict
+        # it ran the battery steps on a home without a battery. Formed each
+        # cycle until ``_setup_verdict_taken``; ``presence_of`` reads it only
+        # while ``setup_presence`` holds none.
+        self.boot_presence: Optional[Dict[Module, Presence]] = None
+        self._setup_verdict_taken: bool = False
         # (#1071) Which battery mode/reserve controls the platforms build —
         # () = the one global select/number, ("b1", "b2", …) = one per
         # battery. Captured in async_setup_entry before the first refresh;
         # ``_per_battery_config`` reads the store of the controls that exist.
         # None until captured.
-        self.battery_control_slugs: Optional[tuple] = None
+        self.battery_control_slugs: Optional[tuple[Any, ...]] = None
         # Cold-start recovery (#274): re-derive ED power sensors each cycle while
         # they're unresolved (source integration registered after SEM), bounded.
         self._ed_resolve_pending: bool = False
@@ -1589,7 +2035,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
         self._strategy_per_charger: Dict[str, str] = {}
         # (#576) priority-walk inputs for the 3-layer trace, refreshed each
         # cycle in the surplus block (battery slot / reclaim / commanded).
-        self._cycle_reclaim: dict = {}
+        self._cycle_reclaim: dict[str, Any] = {}
 
         # Phase 0: Surplus controller (always-on) & forecast reader
         regulation_offset = config.get("regulation_offset", 50)
@@ -1609,8 +2055,8 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
         # and which ones already have a Repair filed. Keyed by
         # (charger_id, entity_id) so two chargers naming the same helper
         # cannot clear each other's issue.
-        self._control_broken_since: dict[tuple, float] = {}
-        self._control_repair_raised: set[tuple] = set()
+        self._control_broken_since: dict[tuple[Any, ...], float] = {}
+        self._control_repair_raised: set[tuple[Any, ...]] = set()
         self._forecast_tracker.set_hass(hass)
 
         # Phase 1: Tariff provider
@@ -1724,6 +2170,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
         # (#1127) charger_id=None: the primary's car (ev_chargers[0]).
         self._ev_taper_detector_default = EVTaperDetector(config, charger_id=None)  # Primary fallback
         self._ev_taper_detectors: Dict[str, EVTaperDetector] = {}  # Per-charger (#112)
+        self._last_taper_per_charger: Dict[str, Any] = {}  # each charger's last taper result
         # (P3, 13.08) The energy plan tick holds off until the device
         # runtime restore has run — a cold-world demand signature must not
         # invalidate a warm restored stamp. Flipped in
@@ -1735,8 +2182,8 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
         self._health_check = HealthCheck()
 
         # Hourly activity tracker for schedule card (#63)
-        self._today_surplus_hours: list = [False] * 24
-        self._today_ev_hours: list = [False] * 24
+        self._today_surplus_hours: list[Any] = [False] * 24
+        self._today_ev_hours: list[Any] = [False] * 24
         # Initialize to today: the arrays above start empty, so there is
         # nothing for a rollover to clear on the day of a restart.
         self._tracker_date = dt_util.now().date()
@@ -1745,13 +2192,16 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
         # which is re-initialised to today on every restart — so a restart
         # that spanned midnight silently skipped the decay for the day that
         # just ended. None until restore; see ``_run_due_daily_decay``.
+        self._last_decay_date: date | None
         self._last_decay_date = None
 
         # Per-cycle caches (initialized here, populated in _async_update_data)
+        self._cycle_forecast: ForecastData | None
         self._cycle_forecast = None
         # (#1021) the operator's relay this cycle; INERT until first read
         from .shed_signal import INERT as _SHED_INERT
         self._shed_signal = _SHED_INERT
+        self._shed_signal_since: str | None
         self._shed_signal_since = None
         self._cycle_vehicle_soc: Optional[float] = None
         # (#657) The cycle's canonical EVBudget. ``_build_charging_context``
@@ -1759,11 +2209,12 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
         # is never read on a healthy path — it exists so the ordering contract
         # is explicit rather than "it will exist by then", and so a future
         # early-return between the two can't turn into an AttributeError.
-        self._cycle_ev_budget = None
+        self._cycle_ev_budget = None  # type: ignore[assignment]  # set every cycle before anybody reads it
         # Night charge plan for the (primary) charger this cycle (#246/#247)
         self._cycle_night_plan = None
         # Per-charger night plans for surfacing + the "unreachable deadline" notify
         # (notification dedup itself lives in NotificationManager._notified_flags)
+        self._night_plan_per_charger: dict[str, Any]
         self._night_plan_per_charger = {}
         # Surplus-mode enable/disable delay timers (#461 flapping) — the
         # Hysteresis stability filter between decide() and actuate().
@@ -1776,6 +2227,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
         # Tariff wait↔charge hysteresis (#274/M4): {cid: (should_wait, ts)} of the
         # last effective decision, so price hovering at the cheap boundary doesn't
         # stop/start the charger every cycle.
+        self._tariff_decision_per_charger: dict[str, Any]
         self._tariff_decision_per_charger = {}
         # v1.6.9: per-charger effective state captured during the
         # multi-charger loop so ``_send_notifications`` can dispatch
@@ -1786,11 +2238,11 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
         # Shape: ``{cid: (effective_state, charger_name)}``. v1.6.14:
         # populated by ``PerChargerContext.__exit__`` (not by the loop
         # body directly) — pcc owns the write path now.
-        self._effective_states_per_charger: Dict[str, tuple] = {}
+        self._effective_states_per_charger: Dict[str, tuple[Any, ...]] = {}
         # (#1404) Beside it, each charger's decided ``(amps, watts)`` this
         # cycle, written by the same ``PerChargerContext.__exit__``. The
         # charger notice reads it instead of the fleet budget current.
-        self._offers_per_charger: Dict[str, tuple] = {}
+        self._offers_per_charger: Dict[str, tuple[Any, ...]] = {}
 
         # v1.6.14: short-lived pointer to the currently active
         # ``PerChargerContext`` so ``ev_control._this_charger_power``
@@ -1798,6 +2250,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
         # instead of re-reading the HA state every call. Set in
         # ``PerChargerContext.__enter__`` / cleared in ``__exit__``.
         # ``None`` outside any per-charger iteration.
+        self._current_pcc: Any
         self._current_pcc = None
 
         # _current_charger_budget was DELETED (#589 swap retirement) and
@@ -1842,6 +2295,16 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
         # minutes after boot is the sensor stack loading, not the car.
         import time as _time
         self._boot_monotonic = _time.monotonic()
+        # (#1503) True while the battery plan in force was made with no
+        # solar forecast: it is made again as soon as one arrives.
+        self._plan_made_without_forecast = False
+        # (#1503) True when a path owed the energy plan a rebuild while the
+        # forecast loaded: the plan tick makes it once the forecast reads.
+        self._replan_after_forecast = False
+        # (#1538) per charger: the wait after a start (``restart_hold``), and
+        # what the store said about its session before the start
+        self._restart_holds: Dict[str, Any] = {}
+        self._chargers_before_start: Dict[str, Dict[str, Any]] = {}
         self._session_data_per_charger: Dict[str, SessionData] = {}
         self._last_ev_connected = False
         self._last_ev_connected_per_charger: Dict[str, bool] = {}
@@ -1859,7 +2322,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
         # ``last_changed``, so the live state cannot date the reading it no
         # longer holds; this remembers it. In-memory only — after a restart
         # SEM honestly reports "unknown" until the sensor answers again.
-        self._soc_last_seen: Dict[str, tuple] = {}
+        self._soc_last_seen: Dict[str, tuple[Any, ...]] = {}
 
         # Battery session tracking
         self._battery_session = BatterySessionData()
@@ -1883,7 +2346,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
         self._stable_zone: Optional[int] = None
         self._pending_zone: Optional[int] = None
         self._pending_zone_count: int = 0
-        self._last_zone_thresholds: Optional[tuple] = None
+        self._last_zone_thresholds: Optional[tuple[Any, ...]] = None
 
         # Initialize data with defaults
         self.data = self._get_initial_data()
@@ -1901,6 +2364,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
         self._thin_sun_refs: Dict[str, Any] = {}
         # (#1411) per charger: when its running thin-sun session started
         self._thin_sun_sessions: Dict[str, Any] = {}
+        self._shadow_partial_since: datetime | None
         self._shadow_partial_since = None
         # (#638 G4) actuation opt-in — the plan's blocks feed the existing
         # night signals only while this is True. Seeded from the persisted
@@ -1913,7 +2377,10 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
         self._energy_plan_actuation = config.get("energy_plan_actuation", True)
         # (#638 G4) EV connection signature at stamp time — a plug/unplug
         # during the night re-derives the plan (the doc's replan trigger).
+        self._plan_ev_conn_sig: tuple[Any, ...] | None
         self._plan_ev_conn_sig = None
+        # (#1570) the last "no battery can sell" answer (plan_no_sale)
+        self._plan_no_sale_seen: bool | None = None
 
         # Observer mode: read-only monitoring, no hardware control
         self._observer_mode = config.get("observer_mode", False)
@@ -1932,6 +2399,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
         self._vacation_switch_on = config.get("vacation_mode", False)
         self._vacation_active = False
         # (#1025) the one battery boost, in memory only — a restart ends it
+        self._battery_boost: BatteryBoost | None
         self._battery_boost = None
         self._battery_boost_ended: Optional[Dict[str, Any]] = None
         # (#1131) per mode control: (mode, cycles in a row its job read done)
@@ -1942,6 +2410,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
         # #589 3a — warn-once-per-episode flag for enrichment-tail degradation.
         self._enrich_degraded = False
         self._load_manager = None  # Load management coordinator (external)
+        self._shed_orphans: OrphanRecovery | None
         self._shed_orphans = None  # (#896) restore-only helper while LM is off
         self._device_registry = None  # UnifiedDeviceRegistry (set by __init__.py)
 
@@ -1964,11 +2433,16 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
         if not chargers or not isinstance(chargers[0], dict):
             return
         pc = chargers[0]
+        # (#1539) Not ``daily_ev_target`` and ``ev_target_type``: the flat key
+        # is the default of every charger that set none of its own, and the
+        # screen shows it. Overwritten here, a second charger showing "At
+        # least 10 kWh" was charged to the first one's 40, or to the first
+        # one's %. Who wants the first charger's asks ``at_least_kwh``.
         for key in (
-            "daily_ev_target", "daily_ev_target_max",
+            "daily_ev_target_max",
             "ev_target_soc", "ev_target_soc_max",
             "ev_min_current",
-            "ev_kwh_per_100km", "ev_target_type",
+            "ev_kwh_per_100km",
             # ``ev_charging_mode`` removed in #277 Phase C — the v6→v7
             # migration drops the field; there's nothing to mirror.
             "ev_phases",
@@ -2003,7 +2477,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
             return ChargingState.SOLAR_CHARGING_ALLOWED
         return global_state
 
-    def _effective_charge_mode_for(self, charger_cfg: dict) -> str:
+    def _effective_charge_mode_for(self, charger_cfg: dict[str, Any]) -> str:
         """Resolve the user-intent Charge mode for one charger (#277).
 
         Phase A introduced this as the read-point Phase B switched
@@ -2020,22 +2494,9 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
         ``__new__`` without ``hass`` — the free function ignores
         ``hass`` post-Phase-C anyway.
         """
-        # #580 — VPP per-cycle EV veto/boost. During an active (non-observer)
-        # VPP event the grid signal outranks the user's charge mode FOR THAT
-        # CYCLE ONLY: an export event pauses every charger (mode ``off`` →
-        # the actuator's TERMINAL branch stops the session); an import event
-        # boosts to ``always_max``. Nothing is persisted — the override drops
-        # the moment the event ends and the user's mode resumes. Routed here
-        # (the single mode read-point, #277) so no second veto path exists.
-        _vpp_ev = getattr(self, "_vpp_ev_override", None)
-        # (#898) "pause" no longer borrows mode ``off`` — Off is hands-off
-        # and would stop nothing. The pause is applied to the DECISION by
-        # ``vpp_pause_override`` at every decide site instead.
-        if _vpp_ev == "boost":
-            return "always_max"
         from ..consts.ev_charge_modes import effective_charge_mode_for
         return effective_charge_mode_for(
-            getattr(self, "hass", None),
+            cast(Any, getattr(self, "hass", None)),
             getattr(self, "config", {}) or {},
             charger_cfg,
         )
@@ -2049,7 +2510,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
             getattr(self, "_demand_review", None),
             lambda did: demand_label(self.config, ctrl, did))
 
-    def _device_run_rows(self, now, peak_t) -> "List[Dict[str, Any]]":
+    def _device_run_rows(self, now: datetime, peak_t: Any) -> "List[Dict[str, Any]]":
         """(#576) Project each surplus device's run window for Today's Plan.
 
         MVP: a SURPLUS-mode device that hasn't met its daily goal is expected
@@ -2128,7 +2589,19 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
         reg = getattr(self, "_device_registry", None)
         return reg.priority_for(cid, seed=seed) if reg is not None else seed
 
-    def _ev_watts_per_amp(self, cid: str, cfg: dict, power=None) -> float:
+    def _attach_charger_priorities(self, power: PowerReadings) -> None:
+        """Give the per-charger flow split each charger's priority, the one
+        ``_ev_priority_for`` already answers for the reclaim gate. Without it
+        the split fell back to charger-id order (a ruflo review, 03.12.2026:
+        the field was only ever set by test fakes)."""
+        per = getattr(power, "ev_power_per_charger", None) or {}
+        if not per:
+            return
+        power.ev_priority_per_charger = {
+            cid: SEMCoordinator._ev_priority_for(self, cid) for cid in per
+        }
+
+    def _ev_watts_per_amp(self, cid: str, cfg: dict[str, Any], power: PowerReadings | None = None) -> float:
         """(#638) This charger's real watts-per-amp: measured when known,
         nameplate otherwise.
 
@@ -2180,8 +2653,8 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
         if learner is not None and phases:
             max_a = int(cfg.get("ev_max_current") or DEFAULT_MAX_CHARGING_CURRENT)
             if learner.watts_per_amp(cid, phases, max_a) is not None:
-                return learner.watts_for_amps(
-                    cid, phases, max_a, phases * float(cfg.get("ev_voltage") or 230)) / max_a
+                return cast(float, learner.watts_for_amps(
+                    cid, phases, max_a, phases * float(cfg.get("ev_voltage") or 230)) / max_a)
         learned = self._ev_wpa_ema.get(cid)
         if not learned:
             return nameplate
@@ -2197,7 +2670,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
         the current stamp and re-plans with cause 'manual'."""
         self._manual_replan_requested = True
 
-    def _restore_energy_plan(self, state) -> None:
+    def _restore_energy_plan(self, state: Any) -> None:
         """(#638) Re-seat tonight's stamped plan after a reboot.
 
         The plan is STATE the actuation steers by — 'why would a reboot
@@ -2221,7 +2694,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
             from datetime import date as _date
             period = _date.fromisoformat(str(period_s))
 
-            def _tuples(v):
+            def _tuples(v: Any) -> Any:
                 if isinstance(v, list):
                     return tuple(_tuples(x) for x in v)
                 return v
@@ -2229,6 +2702,10 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
             self._energy_plan_shadow = plan
             self._shadow_plan_date = period
             self._plan_ev_conn_sig = _tuples(state.get("sig"))
+            # (#1538) the hours the live day rule compares against: without
+            # them a restored plan's grid block could not drive the car
+            from .thin_sun import refs_from_store
+            self._thin_sun_refs = refs_from_store(state.get("day_refs")) or {}
             # (#638 C4c) re-seat the scheduler's SCHEDULED verdict so the
             # restored night's battery block can actuate before the next
             # evaluation window re-derives the WHAT.
@@ -2244,7 +2721,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
         except Exception:  # noqa: BLE001 — a bad stash is a re-plan, not a crash
             _LOGGER.debug("energy plan restore skipped", exc_info=True)
 
-    def _restore_ev_wpa(self, state) -> None:
+    def _restore_ev_wpa(self, state: dict[str, float]) -> None:
         """(#638 night 2) Seed the measured-W/A EMA from storage at boot.
 
         Per-entry repair (the #563 rule): a corrupt value is dropped
@@ -2350,25 +2827,23 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
     # mode-derived twin went with #1318 (a no-op since #440).
     # ─────────────────────────────────────────────────────────────────
 
-    def _mode_allows_night_charging(self, charger_cfg: dict) -> bool:
+    def _mode_allows_night_charging(self, charger_cfg: dict[str, Any]) -> bool:
         """Does this charger's mode permit night/grid charging at all?
 
-        (#634) solar_only participates ONLY when its "At least" floor is set —
-        the floor is the mode-independent overnight guarantee. Floor 0 keeps the
-        classic never-grids-at-night contract (#346).
+        (#634) solar_only participates while its "At least" is above 0 — the
+        floor is the mode-independent overnight guarantee, and unset it is the
+        amount the screen shows (#1539). Floor 0 keeps the classic
+        never-grids-at-night contract (#346).
 
         (#679) The rule moved to ``consts.ev_charge_modes`` instead of being
         hand-copied here and in ``ChargingStateMachine._night_capable``. Both
         copies carried a "keep in sync" note; the shared function IS the sync.
-        It also fixes what made the #634 default unreachable — see
-        ``mode_allows_night_charging`` for why a *global* floor cannot serve as
-        an opt-in.
         """
         from ..consts.ev_charge_modes import mode_allows_night_charging
         return mode_allows_night_charging(
             self.config, charger_cfg, getattr(self, "hass", None))
 
-    def _night_gate_skips(self, cid: str, charger_cfg: dict, now) -> bool:
+    def _night_gate_skips(self, cid: str, charger_cfg: dict[str, Any], now: datetime) -> bool:
         """Does the night gate (#193) leave this charger out of tonight's
         loop? Yes when its mode does not charge at night.
 
@@ -2384,11 +2859,9 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
         from ..consts.ev_charge_modes import effective_charge_mode_for
         from . import plan_override as _po
         try:
-            # The user's mode, as ``_mode_allows_night_charging`` reads it —
-            # not ``_effective_charge_mode_for``, which a VPP boost turns
-            # into always_max and so hides the override.
+            # The user's mode, as ``_mode_allows_night_charging`` reads it.
             mode = effective_charge_mode_for(
-                getattr(self, "hass", None),
+                cast(Any, getattr(self, "hass", None)),
                 getattr(self, "config", {}) or {}, charger_cfg)
             return _po.charger_mode_for(
                 getattr(self, "_plan_overrides", None) or {},
@@ -2396,7 +2869,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
         except Exception:  # noqa: BLE001 — a bad override is no override
             return True
 
-    def _mode_uses_tariff(self, charger_cfg: dict) -> bool:
+    def _mode_uses_tariff(self, charger_cfg: dict[str, Any]) -> bool:
         """Does this charger's mode defer to tariff-cheap windows?
 
         Only ``solar_plus_cheap`` defers — all other night-charging modes
@@ -2565,7 +3038,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
             }
         return SEMCoordinator._per_charger_daily_calendar(self)
 
-    def _per_charger_daily_report(self, energy) -> Dict[str, float]:
+    def _per_charger_daily_report(self, energy: EnergyTotals) -> Dict[str, float]:
         """Per-charger daily EV energy for the sensors.
 
         The per-charger integrator (``_daily_ev_per_charger``) is rebuilt from power
@@ -2590,7 +3063,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
             pcd[cid] = round(getattr(energy, "daily_ev", 0.0) or 0.0, 3)
         return pcd
 
-    def _charger_daily_kwh(self, cid: str, energy) -> float:
+    def _charger_daily_kwh(self, cid: str, energy: EnergyTotals) -> float:
         """THIS charger's delivered-today kWh, on the SAME basis the dashboard
         shows — the ONE accessor for every decision/preview read.
 
@@ -2640,7 +3113,9 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
         """
         if battery_unseen(self):
             return 0.0
-        val = self.config.get("battery_capacity_kwh")
+        # (#1518) the saved size in force: Home Assistant's Energy settings
+        # have it while the user set none in SEM
+        val = saved_home_size(self.config)
         if val is not None and val > 0:
             return float(val)
         if self._detected_battery_capacity_kwh is None:
@@ -2650,7 +3125,13 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
             return self._detected_battery_capacity_kwh
         return float(DEFAULT_BATTERY_CAPACITY_KWH)
 
-    def fleet_battery_capacity_kwh(self, power=None) -> float:
+    def energy_settings_battery_kwh(self) -> Optional[float]:
+        """(#1518) The home's battery size when it is the one from Home
+        Assistant's Energy settings, else None. For the screens that name
+        the source; the size itself is ``saved_home_size``."""
+        return energy_size_in_force(getattr(self, "config", None))
+
+    def fleet_battery_capacity_kwh(self, power: PowerReadings | None = None) -> float:
         """(#1306) The fleet's nameplate: with two or more packs read this
         cycle, the sum of their own capacities (own sensor, else their
         share of the setting — ``_pack_share_kwh``); one pack or none
@@ -2663,7 +3144,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
             total += self._pack_share_kwh(bid, power)
         return total if total > 0 else float(self.battery_capacity_kwh or 0.0)
 
-    def _pack_share_kwh(self, battery_id: str, power=None) -> float:
+    def _pack_share_kwh(self, battery_id: str, power: PowerReadings | None = None) -> float:
         """(#1306) One pack's kWh for the scheduler: its own size
         (``BatteryPower.capacity_kwh``, the reader's ``_unit_size_kwh``) when it has one;
         else the configured total, minus what the other packs declare,
@@ -2682,30 +3163,34 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
                       if float(getattr(u, "capacity_kwh", 0.0) or 0.0) <= 0] or [battery_id]
         adapters = getattr(self, "_battery_adapters", None) or {}
 
-        def _ceiling(b):
+        def _ceiling(b: Any) -> float | None:
             ad = adapters.get(b)
             w = float(getattr(ad, "_max_discharge_w", 0.0) or 0.0) if ad is not None else 0.0
             return w if w > 0 else None
 
+        weights: dict[Any, Any]
         weights = {b: _ceiling(b) for b in undeclared}
         if any(w is None for w in weights.values()):
             weights = {b: 1.0 for b in undeclared}
         share = weights.get(battery_id, 1.0) / sum(weights.values())
-        return remainder * share
+        return cast(float, remainder * share)
 
     @property
     def device_info(self) -> DeviceInfo:
         """Return device information."""
+        # (#1523) SEM is software, not a box: a service device. Its maker
+        # is the project (the repository's owner), not Home Assistant.
         return DeviceInfo(
             identifiers={(DOMAIN, "sem")},
             name="SEM",
-            manufacturer="Home Assistant",
+            manufacturer=SEM_MAKER,
             model="Solar EV Charging Controller",
+            entry_type=DeviceEntryType.SERVICE,
             sw_version=self._get_version(),
             configuration_url="https://github.com/traktore-org/sem-community",
         )
 
-    def _check_sign_flip(self, power) -> bool:
+    def _check_sign_flip(self, power: PowerReadings) -> bool:
         """Check energy balance and auto-correct grid sign if persistently negative.
 
         Returns True if the sign was flipped (caller should re-read power).
@@ -2729,11 +3214,10 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
            won't fix it. Revert that attempt and latch off rather than flip
            on every 3-min window for the rest of the day.
         """
-        energy_in = power.solar_power + power.grid_import_power + power.battery_discharge_power
-        # FLEET-READ: energy balance — needs fleet total EV draw because
-        # home_consumption is computed from the whole-house energy in/out.
-        energy_out = power.ev_power + power.grid_export_power + power.battery_charge_power
-        raw_balance = energy_in - energy_out
+        # (arch audit) the one balance formula, on PowerReadings
+        from .types import balance_terms
+        _in, _out = balance_terms(power)
+        raw_balance = _in - _out
         if raw_balance < -500:
             # Guard 1 (#690): an explicit user decision is not a fault to heal.
             if getattr(self._sensor_reader, "grid_sign_user_override", False):
@@ -2747,6 +3231,12 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
             # no sign to heal either; the read would put it straight back.
             if self._sensor_reader.grid_sign_fixed() is not None:
                 return False
+            # Guard 5 (#1525): a direction the user set in the Energy
+            # settings, and SEM follows, is not SEM's to turn.
+            # (a bool only: a stand-in reader answers anything to any call)
+            _declared = getattr(self._sensor_reader, "grid_sign_declared", None)
+            if callable(_declared) and isinstance(_declared(), bool):
+                return False
             self._positive_balance_count = 0
             self._negative_balance_count = getattr(self, '_negative_balance_count', 0) + 1
             if self._negative_balance_count >= 18:  # ~3 min sustained negative
@@ -2757,12 +3247,9 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
                     self._negative_balance_count = 0
                     return False
                 if getattr(self, "_sign_flip_attempted", False):
-                    self._sensor_reader._grid_sign_inverted = (
-                        not self._sensor_reader._grid_sign_inverted
-                    )
-                    self._sensor_reader._grid_sign_detected = getattr(
-                        self, "_sign_flip_detected_before", False
-                    )
+                    # (arch audit) the reader owns its sign; it puts it back
+                    self._sensor_reader.revert_learned_grid_sign(
+                        getattr(self, "_sign_flip_detected_before", False))
                     self._sign_flip_latched = True
                     self._sign_flip_attempted = False
                     self._negative_balance_count = 0
@@ -2784,17 +3271,14 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
                 # reverted cleanly — the flip below stamps `_grid_sign_detected`,
                 # which is PERSISTED (#476), so a wrong guess would otherwise
                 # outlive the restart that might have healed it.
-                self._sign_flip_detected_before = bool(
-                    self._sensor_reader._grid_sign_detected
-                )
+                self._sign_flip_detected_before = (
+                    self._sensor_reader.flip_learned_grid_sign())
                 self._sign_flip_attempted = True
-                self._sensor_reader._grid_sign_inverted = not self._sensor_reader._grid_sign_inverted
-                self._sensor_reader._grid_sign_detected = True
                 _LOGGER.warning(
                     "Energy balance negative (%.0fW) for 3+ min — auto-correcting grid sign "
                     "(now %s). Solar=%.0fW Grid=%.0fW Battery=%.0fW",
                     raw_balance,
-                    "negated" if self._sensor_reader._grid_sign_inverted else "normal",
+                    "negated" if self._sensor_reader.grid_sign_negated else "normal",
                     power.solar_power, power.grid_power, power.battery_power,
                 )
                 self._negative_balance_count = 0
@@ -2842,7 +3326,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
     HOME_SPIKE_THRESHOLD_W = 2000.0            # >2 kW one-cycle jump = likely sensor lag
     HOME_HOLD_SPIKE_MAX = 2                    # hold at most 2 cycles; a real rise is then accepted
 
-    def _smooth_home_consumption(self, power) -> None:
+    def _smooth_home_consumption(self, power: PowerReadings) -> None:
         """Hold the last positive home-consumption value through transient dips to 0 (#237, #444).
 
         The energy balance clamps ``home_consumption_power`` to 0 when instantaneous
@@ -2947,7 +3431,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
         ("battery", "battery_power_all_unavailable"),
     )
 
-    def _hold_shown_home(self, power) -> None:
+    def _hold_shown_home(self, power: PowerReadings) -> None:
         """(#1047) Show the last home value while an input of it reads dark.
 
         Home is the remainder of the balance. When every read of solar,
@@ -2983,6 +3467,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
         power.home_shown_w = None
         seen = getattr(self, "_shown_home_input_seen", None)
         if seen is None:
+            self._shown_home_input_seen: dict[Any, Any]
             seen = self._shown_home_input_seen = {}
         holding = False
         # (#1186) …and while a dark unit of an input is held: home is built
@@ -3038,7 +3523,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
     BATTERY_STOP_MATCH = 0.3          # |step − discharge| ≤ 30 % of the step
     BATTERY_STOP_HOLD_S = 90.0        # a slow register reports well within this
 
-    def _battery_stop_not_reported(self, power, now: float) -> bool:
+    def _battery_stop_not_reported(self, power: PowerReadings, now: float) -> bool:
         """(#1105) Every input is live, but the battery's reading is older
         than the meter's. PROD 13.10 19:29: the pack stopped at its reserve;
         the meter showed the 1.6 kW import at once, the Huawei register still
@@ -3084,7 +3569,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
     SNAPSHOT_EV_LAG_MAX_CYCLES = 12          # ~2 min @ 10 s cycles
     SNAPSHOT_EV_LAG_POWER_FLOOR_W = 100.0
 
-    def _build_power_snapshot(self, power) -> dict:
+    def _build_power_snapshot(self, power: PowerReadings) -> dict[str, Any]:
         """(#699) The cards' balance set — the LAST SELF-CONSISTENT one.
 
         Publishing the raw per-cycle values reproduces the bug this fixes:
@@ -3338,7 +3823,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
         ed = getattr(self, "_energy_dashboard_config", None)
         paired = (getattr(ed, "ev_power", None)
                   if counter == getattr(ed, "ev_energy", None) else None)
-        device_of = _entity_device_lookup(getattr(self, "hass", None))
+        device_of = _entity_device_lookup(cast(Any, getattr(self, "hass", None)))
         here = device_of(counter)
         found = set()
         for cid, card in cards.items():
@@ -3361,6 +3846,23 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
         and only then may it pull the EV rows down."""
         own = self._own_ev_counters()
         return bool(own) and all(own.values())
+
+    def _take_boot_presence(self) -> None:
+        """(#1499) The module verdict for a cycle that runs before setup has
+        taken its own — the first refresh, and any cycle before the
+        platforms are built. Same rules as the setup one (``install_presence``),
+        asked after this cycle's sensor read, so a battery SEM reads counts.
+        Once setup has taken its verdict (or failed to), nothing is formed
+        here again: the platforms' answer stands, and a failed one keeps
+        every entity. A verdict that cannot be formed is None — UNKNOWN,
+        which runs as before."""
+        if getattr(self, "_setup_verdict_taken", False):
+            return
+        try:
+            self.boot_presence = SEMCoordinator.install_presence(self)
+        except Exception:  # noqa: BLE001 — no verdict is UNKNOWN, never a crash
+            self.boot_presence = None
+            _LOGGER.debug("#1499 boot module verdict failed", exc_info=True)
 
     def install_presence(self) -> Dict[Module, Presence]:
         """(#923) What this install has right now — see install_modules.py."""
@@ -3399,7 +3901,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
         if changed:
             hass = getattr(self, "hass", None)
             try:
-                hass.async_create_task(storage.async_save_energy_now())
+                hass.async_create_task(storage.async_save_energy_now())  # type: ignore[union-attr]  # a None raises and is caught below
             except Exception:  # noqa: BLE001 — saved with the next cycle's write
                 pass
         return {name: (value if value is not None else stored.get(name))
@@ -3457,12 +3959,12 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
         # Only asked for a saved "generic" platform, the one case it decides.
         if str((self.config or {}).get("battery_charge_platform") or ""
                ).strip().lower() == "generic":
-            def _num(v):
+            def _num(v: Any) -> bool:
                 return isinstance(v, (int, float)) and not isinstance(v, bool)
             if (_num(getattr(sensors, "_last_valid_soc", None))
                     or _num(getattr(sensors, "_soc_step_candidate", None))
                     or (_num(getattr(self, "_detected_battery_capacity_kwh", None))
-                        and self._detected_battery_capacity_kwh > 0)):
+                        and self._detected_battery_capacity_kwh > 0)):  # type: ignore[operator]  # _num says it is a number
                 facts["battery"] = True
         if sensors is not None:
             config = self.config or {}
@@ -3656,7 +4158,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
         self._check_module_growth()
         return self._energy_dashboard_config is not None
 
-    def _align_battery_slots(self, dashboard_config) -> None:
+    def _align_battery_slots(self, dashboard_config: EnergyDashboardConfig) -> None:
         """(#1195) Put the per-battery lists in the order of the batteries
         just read (``battery_controls.align_battery_slots``). A loaded entry
         reloads when its battery list changed; at setup nothing is built."""
@@ -3704,7 +4206,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
             storage.set_battery_sign_basis(basis)
         if await storage.async_save_energy_now() is not True:
             return
-        new_options = {**(entry.options or {}), "battery_sign_user_flip": False,
+        new_options = {**(entry.options or cast("dict[str, Any]", {})), "battery_sign_user_flip": False,
                        BATTERY_FLIP_SENSORS_KEY: []}
         self._skip_options_reload = dict(new_options)
         try:
@@ -3825,13 +4327,14 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
         return self._ev_taper_detector_default
 
     @_ev_taper_detector.setter
-    def _ev_taper_detector(self, value) -> None:
+    def _ev_taper_detector(self, value: Any) -> None:
         # Writes go to the default backing detector (construction + a test
         # harness that disables taper via ``= None``). When per-charger
         # detectors exist the getter still resolves the primary from them.
         self._ev_taper_detector_default = value
 
-    def _reset_per_charger_estimate_state(self, cid: str, was_connected: bool) -> None:
+    def _reset_per_charger_estimate_state(self, cid: str, was_connected: bool,
+                                          now_connected: Optional[bool] = None) -> None:
         """#708 — clear THIS charger's energy-accounted-SOC anchor and
         estimate-stop/resume flags on ITS OWN disconnect transition.
 
@@ -3842,12 +4345,14 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
         session fields (the SOC anchor) to the same detector class, so a
         secondary charger's stale anchor could otherwise survive into its
         next session and falsely cap the SOC target as already met. Call
-        this from inside the per-charger loop, where ``was_connected`` /
-        ``self._last_ev_connected`` are already swapped to THIS charger's
-        values, so the reset is scoped correctly regardless of which
+        this from inside the per-charger loop with THIS charger's
+        ``was_connected`` and ``now_connected`` (#1462: passed in, not
+        swapped), so the reset is scoped correctly regardless of which
         charger is primary.
         """
-        if not (was_connected and not self._last_ev_connected):
+        if now_connected is None:
+            now_connected = self._last_ev_connected
+        if not (was_connected and not now_connected):
             return
         det = (getattr(self, "_ev_taper_detectors", None) or {}).get(cid)
         if det is not None:
@@ -3866,7 +4371,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
         so this field can't leak between chargers (the #315 class)."""
         pcc = getattr(self, "_current_pcc", None)
         if pcc is not None and pcc.state is not None:
-            return pcc.state.stalled_since
+            return cast("Optional[float]", pcc.state.stalled_since)
         return self._ev_stalled_since_default
 
     @_ev_stalled_since.setter
@@ -3882,7 +4387,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
         """#589 Surface-A — enable-delay timer, backed by _current_pcc.state."""
         pcc = getattr(self, "_current_pcc", None)
         if pcc is not None and pcc.state is not None:
-            return pcc.state.enable_surplus_since
+            return cast("Optional[float]", pcc.state.enable_surplus_since)
         return self._ev_enable_surplus_since_default
 
     @_ev_enable_surplus_since.setter
@@ -3898,7 +4403,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
         """#589 Surface-A — disable-delay hold timer, backed by _current_pcc.state."""
         pcc = getattr(self, "_current_pcc", None)
         if pcc is not None and pcc.state is not None:
-            return pcc.state.charge_started_at
+            return cast("Optional[float]", pcc.state.charge_started_at)
         return self._ev_charge_started_at_default
 
     @_ev_charge_started_at.setter
@@ -3930,7 +4435,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
         """#589 Surface-A — consecutive failed re-enables, backed by _current_pcc.state."""
         pcc = getattr(self, "_current_pcc", None)
         if pcc is not None and pcc.state is not None:
-            return pcc.state.reenable_attempts
+            return cast(int, pcc.state.reenable_attempts)
         return self._ev_reenable_attempts_default
 
     @_ev_reenable_attempts.setter
@@ -3946,7 +4451,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
         """#589 Surface-A — "car full" latch, backed by _current_pcc.state."""
         pcc = getattr(self, "_current_pcc", None)
         if pcc is not None and pcc.state is not None:
-            return pcc.state.charge_refused
+            return cast(bool, pcc.state.charge_refused)
         return self._ev_charge_refused_default
 
     @_ev_charge_refused.setter
@@ -3962,7 +4467,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
         """#589 Surface-A — solar stability timestamp, backed by _current_pcc.state."""
         pcc = getattr(self, "_current_pcc", None)
         if pcc is not None and pcc.state is not None:
-            return pcc.state.last_set_amps_ts
+            return cast("Optional[float]", pcc.state.last_set_amps_ts)
         return self._ev_last_set_amps_ts_default
 
     @_ev_last_set_amps_ts.setter
@@ -4016,7 +4521,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
         dies with the context, so it cannot leak into the next charger."""
         pcc = getattr(self, "_current_pcc", None)
         if pcc is not None:
-            return pcc.vehicle_soc
+            return cast("Optional[float]", pcc.vehicle_soc)
         return self._cycle_vehicle_soc_default
 
     @_cycle_vehicle_soc.setter
@@ -4027,10 +4532,11 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
         else:
             self._cycle_vehicle_soc_default = value
 
-    def _collect_trace(self, sem_data, power, charging_context) -> None:
+    def _collect_trace(self, sem_data: SEMData, power: PowerReadings, charging_context: ChargingContext) -> None:
         # ``charging_context`` reserved for a future management-layer capture.
         try:
             self._trace.begin(wall_iso=dt_util.now().isoformat())
+            trace: Any
             trace = self._trace.current()
             self._trace_ev(trace, sem_data, power)
             self._trace_battery(trace, sem_data, power)
@@ -4044,7 +4550,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
             # mismatch streak still count (H1). commit() no-ops if no begin.
             self._trace.commit()
 
-    def _trace_perception(self, trace) -> None:
+    def _trace_perception(self, trace: CycleTrace) -> None:
         """#589 — Perception-layer cross-checks (Layer 0): do the sign-corrected
         readings agree with the energy counters? Reads the observe-only sign
         audits (which already ran in read_power) and files one CrossCheck per
@@ -4095,7 +4601,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
             pre_debounced=True,
         )
 
-    def _trace_ev(self, trace, sem_data, power) -> None:
+    def _trace_ev(self, trace: CycleTrace, sem_data: SEMData, power: PowerReadings) -> None:
         st = trace.subsystem("ev")
         soc = round(float(getattr(power, "battery_soc", 0.0) or 0.0), 1)
         connected = bool(getattr(power, "ev_connected", False))
@@ -4103,13 +4609,8 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
             night = bool(self.time_manager.is_night_mode())
         except Exception:
             night = None
+        mgmt: dict[str, Any]
         mgmt = {"soc": soc, "connected": connected, "night": night}
-        # #743 — the curtailment probe's last tick, when the feature has
-        # ever run. Opt-in, so an install that never enabled it keeps the
-        # record it always had.
-        curtailment = getattr(self, "_curtailment_last", None)
-        if curtailment:
-            mgmt["curtailment"] = dict(curtailment)
         # (#1080) the closed-meter grant, only once it has ever been non-zero
         absorb = getattr(self, "_absorb_last", None)
         if absorb and absorb.get("grant_w"):
@@ -4180,22 +4681,31 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
         # this check exists to catch, so it is asked per charger, each against
         # its OWN topology and its OWN draw, and the fleet is degraded if any
         # charger is.
+        # (#1476) Each against the phases it runs on NOW, not the configured
+        # count: a charger SEM switched to one phase draws a third of what
+        # three phases would, and a correct charge read as stalled.
+        from .ev_phases import active_phases_of, running_phases
         per_match = ev_match_per_charger(
             getattr(self, "_ev_devices", None),
             getattr(power, "ev_power_per_charger", None),
             connected,
             int(self.config.get("ev_phases", 3) or 3),
             int(self.config.get("ev_voltage", 230) or 230),
+            # unknown: the device's own (configured) count
+            phases_for=lambda cid: active_phases_of(self, cid),
         )
         if per_match:
             verdicts = [v for v in per_match.values() if v is not None]
             match = (None if not verdicts else all(verdicts))
             stalled = sorted(c for c, v in per_match.items() if v is False)
         else:
+            _pcfg = (self.config.get("ev_chargers") or [{}])[0]
+            _pcfg = _pcfg if isinstance(_pcfg, dict) else {}
             match = ev_layer_match(
                 amps, observed,
-                int(self.config.get("ev_phases", 3) or 3),
-                int(self.config.get("ev_voltage", 230) or 230),
+                running_phases(self, _pcfg.get("id") or "ev_charger", _pcfg),
+                int(_pcfg.get("ev_voltage")
+                    or self.config.get("ev_voltage", 230) or 230),
                 connected,
             )
             stalled = []
@@ -4208,7 +4718,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
             idata["per_charger_match"] = per_match
         st.integration = LayerRecord(i_status, detail, idata)
 
-    def _trace_battery(self, trace, sem_data, power) -> None:
+    def _trace_battery(self, trace: CycleTrace, sem_data: SEMData, power: PowerReadings) -> None:
         st = trace.subsystem("battery")
         soc = round(float(getattr(power, "battery_soc", 0.0) or 0.0), 1)
         status = getattr(sem_data, "status", None)
@@ -4243,7 +4753,8 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
         # match: an explicit force command must be observed (force_charge →
         # charging, force_discharge → discharging). Normal/idle → None.
         _bd = getattr(self, "_last_battery_decisions", None) or {}
-        _intents = {d.get("intent") for d in _bd.values()}
+        # (#1569) a forced op SEM could not send was never commanded
+        _intents = {d.get("intent") for d in _bd.values() if not d.get("unsent")}
         b_intent = ("force_discharge" if "force_discharge" in _intents
                     else "force_charge" if "force_charge" in _intents else "normal")
         b_match = battery_layer_match(b_intent, charge_w, discharge_w)
@@ -4253,7 +4764,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
             {"charge_w": charge_w, "discharge_w": discharge_w, "match": b_match},
         )
 
-    def _trace_loads(self, trace, sem_data) -> None:
+    def _trace_loads(self, trace: CycleTrace, sem_data: SEMData) -> None:
         sc = getattr(sem_data, "surplus_control", None)
         if sc is None:
             return
@@ -4338,7 +4849,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
                 {"observed_on": observed_on, "draw_w": draw, "match": d_match},
             )
 
-    def _trace_heat_pump(self, trace, sem_data) -> None:
+    def _trace_heat_pump(self, trace: CycleTrace, sem_data: SEMData) -> None:
         hp = getattr(sem_data, "heat_pump", None)
         if hp is None or not bool(getattr(hp, "heat_pump_registered", False)):
             return  # no heat pump configured — nothing to trace
@@ -4358,15 +4869,15 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
             i_status, obs, {"sg_ready_state": sg, "match": hp_match},
         )
 
-    def trace_recent(self, n: int = 30):
+    def trace_recent(self, n: int = 30) -> list[dict[str, Any]]:
         """Serialised recent cycle traces for the diagnose service."""
         return self._trace.recent(n)
 
-    def trace_latest_mismatch(self):
+    def trace_latest_mismatch(self) -> dict[str, Any] | None:
         """Most recent layer-boundary fault, if any (health signal)."""
         return self._trace.latest_mismatch()
 
-    def trace_health(self):
+    def trace_health(self) -> dict[str, Any]:
         """Debounced health: is a layer-boundary mismatch persistent?"""
         return self._trace.health()
 
@@ -4440,7 +4951,8 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
         if book is None:
             return
         from .repair_issues import (
-            clear_external_write_seen, raise_external_write_seen)
+            UNAVAILABLE_REPAIR_THRESHOLD_S, clear_external_write_seen,
+            raise_external_write_seen)
         try:
             specs = self._external_control_specs()
             suspects: Dict[str, bool] = {}
@@ -4457,8 +4969,26 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
                             int(getattr(a, "write_not_taken_strikes", 0) or 0)
                             >= SUSPECT_STRIKES
                             for _bid, a in self._live_battery_adapters())
-            book.update(self.hass, specs, time.monotonic(), dt_util.now(),
+            _now_mono = time.monotonic()
+            book.update(self.hass, specs, _now_mono, dt_util.now(),
                         suspects)
+            # (#1479) A yield whose signal has not been read since the start
+            # holds SEM's writes. Say so once, and louder once it has waited
+            # as long as a missing sensor does before its Repair: a signal
+            # that never loads (renamed, removed) keeps SEM's hands still.
+            for key, spec in specs.items():
+                waited = book.waiting_s(key, _now_mono)
+                if waited is None:
+                    continue
+                long_wait = waited >= UNAVAILABLE_REPAIR_THRESHOLD_S
+                log_on_change(
+                    _LOGGER, f"external_control_wait:{key}",
+                    logging.WARNING if long_wait else logging.INFO,
+                    "%s: %s cannot be read%s — SEM holds its commands to "
+                    "it until it can (yield to another party, #1479)",
+                    key, spec.entity,
+                    f" for {UNAVAILABLE_REPAIR_THRESHOLD_S // 60}+ minutes; "
+                    "check the entity" if long_wait else " yet")
             # Every device SEM knows, not only those with a mode: a device
             # set back to none still gets its Repair cleared, and no memo is
             # needed to remember what was raised.
@@ -4499,16 +5029,29 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
         return (not getattr(self, "_observer_mode", False)
                 and self.external_yielding(f"charger:{cid}"))
 
-    def _yield_or_stabilise(self, cid: str, decision, view, adapter,
-                            now_mono: float):
+    def _yield_or_stabilise(self, cid: str, decision: Any, view: Any, adapter: Any,
+                            now_mono: float) -> Any:
         """(#1391) The stability layer for a charger SEM steers; for one it
         yields to another party, the yielded decision instead. SEM sends
         that charger nothing, so its start ladder, its "SEM starts charging"
         line and its amps would describe acts that never happen. Observer
         mode is not a yield (``_refresh_external_control``): it runs the
         charger's normal decision."""
+        from .restart_hold import holding
+        if holding(self, cid, now_mono):
+            return decision     # (#1538) left as it is: nothing to smooth
         if self._yields_charger(cid):
-            self._charge_stability.stand_aside(cid)
+            # (#1479) Only a yield SEM knows of forgets the charger's start
+            # offers. While its signal is not read yet, SEM does not know
+            # whether another party steers: the facts restored at the start
+            # (#610 backoff, give-up streak) stay for a first "off". The
+            # condition timers start again, since nobody watches them now.
+            book = getattr(self, "_external_control", None)
+            if (isinstance(book, ExternalControlBook) and book.waiting_s(
+                    f"charger:{cid}", now_mono) is not None):
+                self._charge_stability.restart_condition_timers(cid)
+            else:
+                self._charge_stability.stand_aside(cid)
             return yielded_charger_decision(decision)
         return self._charge_stability.filter(
             decision, view, adapter,
@@ -4516,7 +5059,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
             now_ts=now_mono,
         )
 
-    def observer_withheld_commands(self) -> dict:
+    def observer_withheld_commands(self) -> dict[str, Any]:
         """(#855, audit F7) THIS cycle's withheld hardware commands, keyed by
         device — the "exact service calls it withheld" half of the seam's
         promise. Collected from both discovery shapes, deduped by identity;
@@ -4526,7 +5069,8 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
         single = getattr(self, "_ev_device", None)
         if single is not None and not any(d is single for d in devs):
             devs.append(single)
-        out: dict = {}
+        out: dict[str, Any]
+        out = {}
         for dev in devs:
             cmds = getattr(dev, "withheld_commands", None)
             if cmds:
@@ -4656,7 +5200,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
         return False
 
     @staticmethod
-    def _refresh_step_down(sc, cfg) -> None:
+    def _refresh_step_down(sc: Any, cfg: dict[str, Any]) -> None:
         """(#1323) Push each heat pump row's ``heat_pump_step_down`` onto
         its controller. Off for a row that does not name an action."""
         from ..devices.heat_pump_controller import step_down_action
@@ -4682,7 +5226,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
                 out[str(did)] = memo
         return out
 
-    def _setpoint_devices(self):
+    def _setpoint_devices(self) -> Any:
         devs = getattr(self._surplus_controller, "_devices", None)
         return devs.items() if isinstance(devs, dict) else ()
 
@@ -4828,7 +5372,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
             dev.cop_learned = _cl.learned_points(states[did])
             dev.cop_learn_summary = _cl.summary(states[did], has_meter=True)
 
-    def _record_drift_rows(self, dev, now) -> None:
+    def _record_drift_rows(self, dev: Any, now: datetime) -> None:
         """(#1081) Restore a unit's stored drift rows once, then fold each
         finished free-running hour into them. RECORD ONLY — the plan reads
         none of it. A unit without a band has no such methods."""
@@ -4839,7 +5383,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
             states = getattr(self, "_drift_states", None)
             if states is None:
                 try:
-                    states = self._storage.get_drift_state()
+                    states = self._storage.get_drift_state()  # type: ignore[union-attr]  # a None raises and is caught below
                 except Exception:  # noqa: BLE001 — no store is a fresh start
                     states = {}
                 self._drift_states = states
@@ -4966,6 +5510,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
             self._sensor_reader.restore_sign_state(
                 self._storage.get_sign_state(),
                 basis=self._storage.get_battery_sign_basis(),   # (#1208)
+                fresh=self._storage.no_energy_file is True,     # (#1525)
             )
 
             # (#638 night 2) Restore the measured W/A — in-memory only,
@@ -5052,6 +5597,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
                         "Could not lift the discharge limit of a battery no "
                         "longer in the Energy Dashboard (%s): %s (#1195)",
                         entity, err)
+            self._dropped_battery_limit_entities: list[Any]
             self._dropped_battery_limit_entities = []
 
         # (#1081) a unit's own setpoint, remembered across a restart, and the
@@ -5150,6 +5696,10 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
                 if flipped:
                     power = self._sensor_reader.read_power()
 
+            # (#1499) Before setup has taken its module verdict, this cycle
+            # forms one: on its reads, before any reader of it below.
+            self._take_boot_presence()
+
             # (#1140) …and this cycle's reads are in: a sensor, battery entity
             # or device SEM no longer uses has nobody left to clear its Repair.
             try:
@@ -5168,6 +5718,9 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
             # cycle's own reading, before any consumer — the state machine,
             # decide(), the plan tick, session tracking, the entities.
             self._confirm_ev_connection(power)
+            # (#1509) …and whether a saved car level is this plug-in's,
+            # before anything reads a car's level.
+            self._note_plug_facts(power)
 
             # Smooth transient one-cycle home-consumption dips to 0 (#237).
             # Under a large load (EV ramp) the source sensors update on slightly
@@ -5210,10 +5763,10 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
                 _tariff = self._tariff_provider.get_tariff_data()
                 self._energy_calculator._import_rate = _tariff.current_import_rate
                 self._energy_calculator._export_rate = _tariff.current_export_rate
-                self._energy_calculator.set_value_rates(_tariff)
                 if self._tariff_rate_warned:
                     _LOGGER.info("Tariff rate update recovered")
                     self._tariff_rate_warned = False
+                self._check_price_repairs()
             except (ValueError, TypeError, AttributeError) as e:
                 # Surface once at warning (#259): on failure cost calculations silently
                 # keep using stale rates, so users get wrong cost feedback with no signal.
@@ -5246,6 +5799,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
             # any time the battery had been overnight-grid-charged
             # (raw ``daily_grid_import`` includes the battery-bound
             # slice; the flow attribution doesn't).
+            self._attach_charger_priorities(power)
             power_flows = self._flow_calculator.calculate_power_flows(power)
 
             # Step 2b: Calculate energy from power integration. The
@@ -5276,7 +5830,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
             # kWh totals. ``energy_flows.grid_to_home + grid_to_ev``
             # feeds the autarky calculator below.
             energy_flows = self._flow_calculator.integrate_energy_flows(
-                book_flows, self.update_interval.total_seconds(),
+                book_flows, self.update_interval.total_seconds(),  # type: ignore[union-attr]  # a None raises and is caught below
             )
             # (#1324) With meters set up the split adds up to the day's rows,
             # on one base all day (#1382). The integrator keeps its raw sums;
@@ -5303,7 +5857,19 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
                 power, energy, energy_flows,
             )
 
-            # Step 4.4: The energy plan stamp/replan trigger — BEFORE the
+            # Step 4.5: Update session tracking (before charging decisions)
+            # Multi-charger (#112): track sessions for each charger (#1462)
+            self._track_charger_sessions(power, book_flows)
+
+            # Step 4.5: Battery session tracking. (#1185) The books' watts.
+            self._update_battery_session_tracking(book_power)
+            self._save_battery_session_state()   # (#1436)
+
+            # Step 4.6: EV taper detection and intelligence (#106)
+            ev_intelligence = self._update_ev_intelligence(power, energy)
+            self._last_ev_intelligence = ev_intelligence  # For notifications (#106)
+
+            # Step 4.7: The energy plan stamp/replan trigger — BEFORE the
             # charging decisions (#638 night 3). The EV chain used to run
             # first, so the cycle in which a car connected was decided
             # against the stale plan: a 10 s `active` blip in observer mode;
@@ -5313,147 +5879,13 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
             # `energy`) exist since Step 2; the scheduler's decision it
             # reads is last cycle's either way (the battery pipeline runs
             # later in both orderings).
+            # (#1509 round 3) …and AFTER the steps above, so the plan reads
+            # the car as the decisions do: a new level is taken in by the
+            # taper step (its measured ceiling), a plug-in or unplug by the
+            # session step, today's kWh per charger by both. Before them, a
+            # car that read 2 % lower was planned on the old level while the
+            # decision charged on the new one, for one cycle at the dear rate.
             self._energy_plan_tick(power, energy)
-
-            # Step 4.5: Update session tracking (before charging decisions)
-            # Multi-charger (#112): track sessions for each charger
-            if self._ev_devices:
-                # Collect per-charger power to proportionally attribute flows (#15)
-                charger_powers: Dict[str, float] = {}
-                for cid, ev_dev in self._ev_devices.items():
-                    # (#643) canonical smoothed per-charger read — the raw
-                    # entity blips to 0 mid-charge on UDP-polled chargers.
-                    charger_powers[cid] = self._charger_power_w(cid, power, ev_dev)
-                total_charger_power = sum(charger_powers.values())
-
-                for cid, ev_dev in self._ev_devices.items():
-                    if cid not in self._session_data_per_charger:
-                        self._session_data_per_charger[cid] = SessionData()
-                    if cid not in self._last_ev_connected_per_charger:
-                        self._last_ev_connected_per_charger[cid] = False
-                    # #351 M3 — prefer the flow_calculator's native
-                    # priority-correct per-charger attribution
-                    # (``book_flows.per_charger[cid]``) when populated.
-                    # Higher-priority chargers got first claim on solar
-                    # there; this re-proportionalisation by power share
-                    # would otherwise mix the priority signal back out.
-                    # Falls back to the proportional split when
-                    # per_charger isn't populated (single-charger or
-                    # missing per-charger power data).
-                    pc_flows = (book_flows.per_charger or {}).get(cid)
-                    if pc_flows is not None:
-                        from .types import PowerFlows as _PF
-                        charger_flows = _PF(
-                            solar_to_ev=pc_flows.solar_to_ev,
-                            grid_to_ev=pc_flows.grid_to_ev,
-                            battery_to_ev=pc_flows.battery_to_ev,
-                            solar_to_home=book_flows.solar_to_home,
-                            solar_to_battery=book_flows.solar_to_battery,
-                            solar_to_grid=book_flows.solar_to_grid,
-                            grid_to_home=book_flows.grid_to_home,
-                            grid_to_battery=book_flows.grid_to_battery,
-                            battery_to_home=book_flows.battery_to_home,
-                        )
-                    elif total_charger_power > 0:
-                        # Legacy fallback — fraction of fleet (pre-Step 5
-                        # behaviour, kept for single-charger installs and
-                        # cases where per_charger wasn't populated).
-                        frac = charger_powers[cid] / total_charger_power
-                        from .types import PowerFlows as _PF
-                        charger_flows = _PF(
-                            solar_to_ev=book_flows.solar_to_ev * frac,
-                            grid_to_ev=book_flows.grid_to_ev * frac,
-                            battery_to_ev=book_flows.battery_to_ev * frac,
-                            solar_to_home=book_flows.solar_to_home,
-                            solar_to_battery=book_flows.solar_to_battery,
-                            solar_to_grid=book_flows.solar_to_grid,
-                            grid_to_home=book_flows.grid_to_home,
-                            grid_to_battery=book_flows.grid_to_battery,
-                            battery_to_home=book_flows.battery_to_home,
-                        )
-                    else:
-                        charger_flows = book_flows
-                    # Swap context for per-charger session tracking
-                    saved_dev, saved_sess, saved_conn = (
-                        self._ev_device, self._session_data, self._last_ev_connected
-                    )
-                    # (#1405) No car level is set here: nothing in session
-                    # tracking reads one, and the old override wrote the
-                    # very value ``_own_vehicle_soc`` reads.
-                    ev_chargers_cfg = self.config.get("ev_chargers", [])
-                    charger_cfg = next((c for c in ev_chargers_cfg if c.get("id") == cid), {})
-                    self._ev_device = ev_dev
-                    # (#846) the device's way back to the coordinator, so the
-                    # adapter's amps↔watts conversions can consult the
-                    # measured-W/A learner and the phase BELIEF.
-                    try:
-                        ev_dev._coordinator = self
-                    except Exception:  # noqa: BLE001
-                        pass
-                    self._session_data = self._session_data_per_charger[cid]
-                    self._last_ev_connected = self._last_ev_connected_per_charger[cid]
-                    # Per-charger plug/charging state (#193): power.ev_connected is
-                    # the OR of all chargers' plug sensors, so without this override
-                    # every charger would report connected as soon as ANY car plugs in.
-                    saved_ev_connected, saved_ev_charging = power.ev_connected, power.ev_charging
-                    # #351 M7 — without this override the session-end check
-                    # (which reads ``power.ev_connected``) would see the
-                    # fleet-OR and never fire on THIS charger's unplug while
-                    # another car remains connected. The map is the reader's
-                    # per-charger answer, CONFIRMED for this cycle by
-                    # ``_confirm_ev_connection`` (#638) — re-reading the plug
-                    # entity here smuggled the raw answer back in behind the
-                    # debounce, so a missed UDP poll ended the session.
-                    # (#1150) …and in a fleet, a charger with no plug sensor
-                    # of its own answers from its own draw, never from the
-                    # fleet OR (a sibling's car is not its session).
-                    from .ev_availability import charger_state
-                    power.ev_connected = charger_state(
-                        cid, power, self.config, "connected")
-                    # ev_charging for this charger: the reader's per-charger
-                    # answer, from the shared status words. (#1038) This used
-                    # to re-read the sensor as ``== "on"``, so an Ohme at
-                    # ``charging`` read as not charging. Nothing in session
-                    # tracking reads it today; it is set so a future reader
-                    # gets this charger's answer, not the fleet's.
-                    power.ev_charging = charger_state(
-                        cid, power, self.config, "charging")
-                    was_connected_this_cid = self._last_ev_connected
-                    # (#1153) a sensor-less charger's "no car" is no unplug
-                    from .ev_availability import has_plug_sensor
-                    self._update_session_tracking(
-                        power, charger_flows,
-                        plug_known=(bool(power.ev_connected)
-                                    or has_plug_sensor(charger_cfg, self.config)),
-                    )
-                    self._reset_per_charger_estimate_state(cid, was_connected_this_cid)
-                    # Save back per-charger state
-                    self._session_data_per_charger[cid] = self._session_data
-                    self._last_ev_connected_per_charger[cid] = self._last_ev_connected
-                    # Restore
-                    self._ev_device, self._session_data, self._last_ev_connected = (
-                        saved_dev, saved_sess, saved_conn
-                    )
-                    power.ev_connected, power.ev_charging = saved_ev_connected, saved_ev_charging
-                # Primary charger session = first charger's session
-                primary_id = next(iter(self._ev_devices))
-                self._session_data = self._session_data_per_charger.get(
-                    primary_id, self._session_data
-                )
-                self._last_ev_connected = self._last_ev_connected_per_charger.get(
-                    primary_id, self._last_ev_connected
-                )
-            else:
-                self._update_session_tracking(power, book_flows)
-
-            # Step 4.5: Battery session tracking. (#1185) The books' watts:
-            # its total and its split by source come from the same read.
-            self._update_battery_session_tracking(book_power, book_flows)
-            self._save_battery_session_state()   # (#1436)
-
-            # Step 4.6: EV taper detection and intelligence (#106)
-            ev_intelligence = self._update_ev_intelligence(power, energy)
-            self._last_ev_intelligence = ev_intelligence  # For notifications (#106)
 
             # (``energy_flows`` was already computed up at step 2c so
             # ``calculate_performance`` could feed the autarky calculator
@@ -5468,25 +5900,17 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
             # ``calculate_available_power`` + ``calculate_charging_current``
             # bare-variable pair was dead-code after Phase B (their result
             # was passed in and ignored) and has been removed.
-            # Step 5.9: VPP grid-event dispatch (#580) — pure decision core +
-            # per-cycle overrides. Runs BEFORE the charging context / EV /
-            # battery / surplus steps so an active event can veto the EV
-            # (charge-mode override), force the battery (per-battery mode
-            # override) and shed loads (peak-shed posture) THIS cycle.
-            # Wrapped: a VPP fault must never break the coordinator cycle.
-            try:
-                await self._run_vpp_dispatch(power, energy)
-            except Exception as e:  # noqa: BLE001
-                _LOGGER.warning("VPP dispatch error: %s", e, exc_info=True)
-                self._vpp_ev_override = None
-                self._vpp_battery_override = None
-                self._vpp_shed_loads = False
-
             await self._ensure_export_guard()   # (#955) before anything reads it
             charging_context = self._build_charging_context(power, energy)
-            charging_state = self._state_machine.update_state(charging_context)
+            # (#1530) The night lane: is the fleet's night charge on this
+            # cycle. The loop below asks it; the state name is only said
+            # from it, for the screen, and gates nothing. (#1553) Open
+            # until the last charger has its own "At least".
+            night_lane = self._read_night_lane(charging_context, energy, power)
+            charging_state = self._state_machine.update_state(
+                charging_context, night_lane)
             # (#1084) what this cycle knew, for every command it changes
-            self._stamp_decision_inputs(power, charging_context)
+            self._stamp_decision_inputs(power, charging_context, energy)
 
             # Step 7.5a: Unified EV control via CurrentControlDevice
             # (#1130) The pack's assist offered this cycle — read later by
@@ -5542,18 +5966,15 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
                 num_chargers = len(self._ev_devices)
 
                 # Night target: use per-charger targets if configured (#193).
-                # TARIFF_WAITING_FOR_CHEAP is also a night state (#247) — compute
-                # the per-charger targets so a waiting charger can still re-plan.
+                # The lane is open while a charger waits for a cheap hour too
+                # (#247), so a waiting charger can still re-plan.
                 self._night_target_per_charger_map = {}
                 # Per-charger night plans are rebuilt inside the loop each
                 # night cycle; clear first so day cycles (and chargers whose
                 # target was reached) don't serve yesterday's stale plan to
                 # the per-charger today_plan composer (#464).
                 self._night_plan_per_charger = {}
-                if num_chargers >= 1 and charging_state in (
-                    ChargingState.NIGHT_CHARGING_ACTIVE,
-                    ChargingState.TARIFF_WAITING_FOR_CHEAP,
-                ):
+                if num_chargers >= 1 and night_lane.open:
                     # (#629 slice 1) per-charger night-need computation
                     # extracted to ev_night_targets.build_night_target_map.
                     from .ev_night_targets import build_night_target_map
@@ -5619,9 +6040,10 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
                 # and both registration sites set it — but that invariant
                 # lives in other files, so this does not rely on it.
                 _charger_ids = set((self._ev_devices or {}).keys())
+                _legacy_ev: Any
                 _legacy_ev = getattr(self, "_ev_device", None)
                 if _legacy_ev is not None:
-                    _charger_ids.add(getattr(_legacy_ev, "device_id", None))
+                    _charger_ids.add(cast(str, getattr(_legacy_ev, "device_id", None)))
                 # (#885) The sun a senior load may still claim. Capped at the
                 # real headroom so a reservation can never exceed what the
                 # roof is producing; an active load is already inside
@@ -5658,6 +6080,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
                 _pack_for_loads_w = _senior_view.pack_w
                 # (#1435) What each charger took this cycle, by rank: a
                 # senior ranked below it never gets that power.
+                self._charger_takes_per_cycle: list[Any]
                 self._charger_takes_per_cycle = []
                 # v1.6.9: per-charger effective states are captured below
                 # so the notification dispatch can fire per charger.
@@ -5685,10 +6108,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
                     # directly; post-B the named mode is authoritative —
                     # ``solar_only`` and ``off`` skip; the other three
                     # modes participate.
-                    if charging_state in (
-                        ChargingState.NIGHT_CHARGING_ACTIVE,
-                        ChargingState.TARIFF_WAITING_FOR_CHEAP,
-                    ):
+                    if night_lane.open:
                         per_cfg = _chargers_by_id.get(cid, {})
                         if self._night_gate_skips(cid, per_cfg, _now_override):
                             # #740 night sibling: skip means "no night
@@ -5796,10 +6216,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
                         effective_state = self._apply_per_charger_off_override(
                             charging_state, per_mode
                         )
-                        _night_state = charging_state in (
-                            ChargingState.NIGHT_CHARGING_ACTIVE,
-                            ChargingState.TARIFF_WAITING_FOR_CHEAP,
-                        )
+                        _night_state = night_lane.open
                         # (#1308) *Finish by departure*: the one plan made
                         # by day, in the gap after the night end.
                         _gap = (not _night_state
@@ -5829,6 +6246,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
                                 # gated (see ev_overlay).
                                 try:
                                     from .energy_plan_actuation import apply_ev_overlay
+                                    from .ev_phases import running_phases
                                     _gate = self._energy_plan_gate(f"ev:{cid}")
                                     # Same measured W/A the demand was packed
                                     # with — floor amps derived from the same
@@ -5848,8 +6266,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
                                         # learned ladder, not one bucket.
                                         wpa_table=self._wpa_table_for(cid),
                                         nominal_wpa=(
-                                            float(self._active_phases_for(cid, charger_cfg)
-                                                  or charger_cfg.get("ev_phases") or 3)
+                                            float(running_phases(self, cid, charger_cfg))
                                             * float(charger_cfg.get("ev_voltage") or 230)),
                                         # (#1415) a peak limit or a phase
                                         # guard: no departure wait
@@ -6065,14 +6482,13 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
                         _note_thin_sun(                          # (#1411)
                             self, cid, decision, sun_w=_spare_sun_of(view),
                             is_night=bool(view.fleet.is_night))
-                        from .vpp_dispatch import vpp_pause_override
                         from .active_phase_guard import filter_charger_decision
                         from . import charger_owner as _owner
                         # (#1391) A charger SEM yields to another party
                         # gets no start ladder and shows no act of SEM's.
                         _yielded = self._yields_charger(cid)
 
-                        def _plan_override_step(d, cid=cid):
+                        def _plan_override_step(d: Any, cid: str = cid) -> Any:
                             try:
                                 from . import plan_override as _po
                                 return _po.apply_to_charger_decision(
@@ -6082,11 +6498,31 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
                                               cid, exc_info=True)
                                 return d
 
-                        async def _phase_step(decision, cid=cid,
-                                              charger_cfg=charger_cfg,
-                                              adapter=adapter, view=view,
-                                              _decide_code=_decide_code,
-                                              _yielded=_yielded):
+                        def _restart_step(d: Any, cid: str = cid, view: ChargerView = view,
+                                          adapter: ChargerAdapter = adapter,
+                                          reconciler: Any = reconciler,
+                                          charger_cfg: dict[str, Any] = charger_cfg,
+                                          _yielded: bool = _yielded) -> Any:
+                            # (#1538) a car that charged through a restart
+                            # is left as it is until SEM can decide
+                            from .restart_hold import step as _hold_step
+                            try:
+                                return _hold_step(
+                                    self, cid, d, view, adapter, reconciler,
+                                    charger_cfg=charger_cfg, power=power,
+                                    now=_now_mono_cycle, yielded=_yielded,
+                                    skipped=_po.skips_charger(
+                                        self._plan_overrides, cid, _now_override))
+                            except Exception:  # noqa: BLE001 — a failed look is no wait
+                                _LOGGER.warning(
+                                    "restart wait skipped for %s", cid, exc_info=True)
+                                return d
+
+                        async def _phase_step(decision: Any, cid: str = cid,
+                                              charger_cfg: dict[str, Any] = charger_cfg,
+                                              adapter: ChargerAdapter = adapter, view: ChargerView = view,
+                                              _decide_code: str = _decide_code,
+                                              _yielded: bool = _yielded) -> Any:
                             # (#804 Phase B/C) The phase sequencer may hold
                             # the decision at IDLE while a switch walks its
                             # stop→switch→settle sequence. AFTER the safety
@@ -6097,6 +6533,9 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
                             # does not drive.
                             if _yielded:
                                 return decision
+                            from .restart_hold import holding
+                            if holding(self, cid, _now_mono_cycle):
+                                return decision     # (#1538) no switch: it stops the car
                             return await self._phase_switch_tick(
                                 cid, charger_cfg, decision, view.power,
                                 _now_mono_cycle,
@@ -6132,26 +6571,28 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
                         # only weakens a charge. ``resolve`` keeps the trail
                         # of who changed the decision.
                         decision, _trail = await _owner.resolve(decision, [
-                            (_owner.SRC_VPP_PAUSE, _owner.CommandClass.SAFETY,
-                             lambda d: vpp_pause_override(
-                                 d, getattr(self, "_vpp_ev_override", None) == "pause")),
                             (_owner.SRC_PLAN_SKIP, _owner.CommandClass.USER,
                              _plan_override_step),
+                            (_owner.SRC_RESTART, _owner.CommandClass.PLAN,
+                             _restart_step),
                             # Hysteresis stability layer (#461 flapping) or
                             # the yield: BEFORE state display + actuation so
                             # the sensor, strategy and contactor agree.
                             (_owner.SRC_STABILITY, _owner.CommandClass.SUN,
-                             lambda d, cid=cid, view=view, adapter=adapter:
+                             lambda d, cid=cid, view=view, adapter=adapter:  # type: ignore[misc]  # the defaults bind this pass's values
                              self._yield_or_stabilise(
                                  cid, d, view, adapter, _now_mono_cycle)),
                             (_owner.SRC_PHASE_GUARD, _owner.CommandClass.SAFETY,
-                             lambda decision, adapter=adapter, view=view, cid=cid:
+                             lambda decision, adapter=adapter, view=view, cid=cid,  # type: ignore[misc]  # the defaults bind this pass's values
+                             charger_cfg=charger_cfg:
                              filter_charger_decision(
                                  self, decision, adapter=adapter, power=view.power,
                                  # (#804 B4d) the live phase belief — a 3→1
                                  # switch tightens the per-phase clamp at once.
                                  believed_phases=getattr(
-                                     self, "_phase_believed", {}).get(cid))),
+                                     self, "_phase_believed", {}).get(cid),
+                                 # (#1420) its "lower before the stop" switch
+                                 charger_cfg=charger_cfg)),
                             (_owner.SRC_PHASE_SEQUENCER,
                              _owner.CommandClass.HARD_LIMIT, _phase_step),
                         ])
@@ -6228,6 +6669,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
                                 charging=decision.intent in (
                                     _CI.CHARGE_AT_AMPS, _CI.CHARGE_MAX),
                                 skipped=_skipped,
+                                no_car=view.power.car_absent is True,
                             )
                         else:
                             # (#1403) CHARGE_MAX reads "Charging at full
@@ -6337,6 +6779,23 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
                                 yielded=_ylds,
                                 phase_override=_pg_reason,
                             )
+                            # (#1476) The phases this charger's amps run on,
+                            # not the device's configured count: a charger on
+                            # one phase claimed three phases' worth of sun,
+                            # peak and night room from the chargers after it.
+                            # The larger of the count the decision was priced
+                            # on (the view's) and the count after this cycle's
+                            # phase tick: a belief that rose this cycle (the
+                            # switch reads three now) must not under-credit a
+                            # charge at full power for one cycle (review).
+                            from .ev_phases import running_phases as _ph_now
+                            try:
+                                _priced_ph = max(
+                                    int(view.config.get("ev_phases")
+                                        or adapter.phases),
+                                    _ph_now(self, cid, charger_cfg))
+                            except (AttributeError, TypeError, ValueError):
+                                _priced_ph = int(getattr(adapter, "phases", 3) or 3)
                             # Add this charger's just-committed draw to the shared night
                             # peak budget so lower-priority chargers size against the
                             # remaining headroom (#274/H1). Estimate from the setpoint
@@ -6352,7 +6811,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
                                     from .charger_types import commanded_power_w
                                     self._night_committed_w += commanded_power_w(
                                         decision,
-                                        phases=adapter.phases,
+                                        phases=_priced_ph,
                                         voltage=adapter.voltage,
                                         max_current_a=adapter.max_current_a,
                                     )
@@ -6362,7 +6821,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
                                     self._night_committed_w += _yielded_draw_w(view)
                                 else:
                                     self._night_committed_w += max(0.0, (
-                                        ev_dev._current_setpoint * ev_dev.phases * ev_dev.voltage
+                                        ev_dev._current_setpoint * _priced_ph * ev_dev.voltage
                                     ))
                             except (AttributeError, TypeError):
                                 pass
@@ -6385,7 +6844,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
                                 _yielded_draw_w(view) if _yielded else
                                 solar_commitment_w(
                                     decision,
-                                    phases=adapter.phases,
+                                    phases=_priced_ph,
                                     voltage=adapter.voltage,
                                     max_current_a=adapter.max_current_a,
                                 ))
@@ -6397,7 +6856,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
                             from .charger_types import commanded_power_w as _cpw
                             self._peak_committed_w_per_cycle += float(_cpw(
                                 decision,
-                                phases=adapter.phases,
+                                phases=_priced_ph,
                                 voltage=adapter.voltage,
                                 max_current_a=adapter.max_current_a,
                             ) or 0.0)
@@ -6439,155 +6898,21 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
                         try:
                             if _owner.after_charger_cycle(
                                     self, cid, adapter, view.power, _pg_reason,
-                                    yielded=_yielded, now=time.time()):
+                                    yielded=_yielded, now=time.time(),
+                                    # (#1420) a lower current, not a stop
+                                    step_down=_owner.is_guard_step_down(decision)):
                                 await self._flush_guard_stops()
                         except Exception as e:  # noqa: BLE001
                             _LOGGER.error("phase guard hand-back record failed "
                                           "for %s: %s", cid, e)
+                if getattr(self, "_restart_wait_began", False):
+                    # (#1538) on disk now: a crash must not begin it again
+                    self._restart_wait_began = False
+                    await self._flush_guard_stops()
                 # (#1381) one charger per cycle gets its guard stop undone
                 from . import charger_owner as _owner_step
                 try:
                     if await _owner_step.fleet_step(self, now=time.time()):
-                        await self._flush_guard_stops()
-                except Exception as e:  # noqa: BLE001 — never breaks the cycle
-                    _LOGGER.error("phase guard hand-back failed: %s", e)
-                self._save_ev_session_state()
-            elif self._ev_device:
-                # Single-charger legacy path — also flipped to the new pipeline.
-                # Build a synthetic per-charger view from the global config.
-                from .actuate import actuate
-                from .active_phase_guard import yield_override_reason
-                from .build_view import build_charger_view
-                from .charger_adapters import adapter_for
-                from .decide import decide as decide_v2
-
-                cid = getattr(self._ev_device, "device_id", "ev_charger") or "ev_charger"
-                adapter_cache = getattr(self, "_charger_adapters", None)
-                if adapter_cache is None:
-                    adapter_cache = {}
-                    self._charger_adapters = adapter_cache
-                adapter = adapter_cache.get(cid)
-                if adapter is None or adapter._device is not self._ev_device:
-                    adapter = adapter_for(self._ev_device)
-                    adapter_cache[cid] = adapter
-
-                # Per-charger reconciler (#392): same cache as the multi-charger path.
-                rec_cache = getattr(self, "_charger_reconcilers", None)
-                if rec_cache is None:
-                    rec_cache = {}
-                    self._charger_reconcilers = rec_cache
-                reconciler = rec_cache.get(cid)
-                if reconciler is None:
-                    from .charger_reconciler import (
-                        DEFAULT_IDLE_DISABLE_THRESHOLD,
-                        ChargerReconciler,
-                    )
-                    reconciler = ChargerReconciler(
-                        charger_id=cid,
-                        heartbeat_s=float(getattr(self._ev_device, "watchdog_refresh_interval_s", 5.0)),
-                        idle_disable_threshold=DEFAULT_IDLE_DISABLE_THRESHOLD,
-                    )
-                    rec_cache[cid] = reconciler
-
-                # Resolve mode from global config (no per-charger cfg in this branch).
-                per_mode = self._effective_charge_mode_for(
-                    self._primary_charger_cfg()
-                )
-                # (#1381 D20/D22) the same Now as the fleet path: the
-                # user's timed full power, ended on a known unplug
-                try:
-                    from . import plan_override as _po1
-                    self._now_follow_car(
-                        cid, _now_car_gone(self, power, self._primary_charger_cfg(), cid))
-                    per_mode = _po1.charger_mode_for(
-                        self._plan_overrides, cid, per_mode, dt_util.now())
-                except Exception:  # noqa: BLE001 — a bad override is no override
-                    pass
-                view = build_charger_view(
-                    self._cycle_fleet_state,
-                    charger_id=cid,
-                    # #576 — this charger's slot in the one priority list.
-                    ev_priority=self._ev_priority_for(cid),
-                    wpa_table=self._wpa_table_for(cid),
-                    active_phases=self._active_phases_for(cid),   # (#1412)
-                    thin_sun=_thin_sun_of(           # (#1411)
-                        self, cid, self._primary_charger_cfg()),
-                    charger_cfg={},
-                    mode=per_mode,
-                    daily_ev_kwh=getattr(energy, "daily_ev", 0.0),
-                    target_kwh=getattr(charging_context, "night_target_kwh", None),
-                    deadline_amps=int(getattr(charging_context, "night_deadline_amps", 0) or 0),
-                    departure_floor=bool(getattr(charging_context, "night_departure_floor", False)),
-                    top_up_amps=int(getattr(charging_context, "night_top_up_amps", 0) or 0),
-                    # (#638) This legacy single-charger branch drives the
-                    # PRIMARY charger, whose plan ``_build_charging_context``
-                    # already computed and parked on ``_cycle_night_plan``
-                    # earlier this cycle — so it reads the same object the
-                    # multi-charger loop does, through the same factory, and
-                    # the planner's own words survive to the published reason.
-                    # Reading ``night_tariff_wait`` off the context instead
-                    # would carry the bit but drop the sentence.
-                    plan=verdict_from_night_plan(self._cycle_night_plan),
-                    night_deliverable_kwh=self._night_deliverable_kwh(
-                        self._primary_charger_cfg()
-                    ),
-                    # #548 — max-SOC ceiling; stop surplus charging at the car's max.
-                    soc_ceiling_reached=bool(
-                        getattr(charging_context, "soc_limit_active", False)
-                    ),
-                )
-                decision = decide_v2(view)
-                _note_thin_sun(                                  # (#1411)
-                    self, cid, decision, sun_w=_spare_sun_of(view),
-                    is_night=bool(view.fleet.is_night))
-                from .active_phase_guard import filter_charger_decision
-                from . import charger_owner as _owner
-                # (#1381, charger owner S3) the same chain as the fleet path,
-                # minus the steps this legacy branch never had.
-                decision, _trail = await _owner.resolve(decision, [
-                    # Hysteresis stability layer (#461 flapping) — the
-                    # single-charger legacy branch needs the same protection,
-                    # and the same #1391 yield.
-                    (_owner.SRC_STABILITY, _owner.CommandClass.SUN,
-                     lambda d: self._yield_or_stabilise(
-                         cid, d, view, adapter, _now_mono_cycle)),
-                    (_owner.SRC_PHASE_GUARD, _owner.CommandClass.SAFETY,
-                     lambda decision: filter_charger_decision(
-                         self, decision, adapter=adapter, power=view.power,
-                         # (#804 B4d) the legacy single-charger path never
-                         # runs phase switching, so the belief is always
-                         # absent here — passed for one uniform call shape,
-                         # resolves to the nameplate fallback.
-                         believed_phases=getattr(
-                             self, "_phase_believed", {}).get("ev_charger"))),
-                ])
-                _owner.note_trail(self, cid, _trail)
-                _ylds = self.external_yielding(f"charger:{cid}")
-                _pg_reason = yield_override_reason(          # (#1420)
-                    self, decision, adapter=adapter, power=view.power,
-                    yielded=_ylds)
-                try:
-                    await actuate(
-                        decision, adapter, view.power, reconciler=reconciler,
-                        observer=self._observer_mode,
-                        controller=self._surplus_controller,
-                        yielded=_ylds,
-                        phase_override=_pg_reason,
-                    )
-                except (HomeAssistantError, ServiceValidationError) as e:
-                    _LOGGER.error("EV control service failed: %s", e)
-                except ValueError as e:
-                    _LOGGER.warning("EV control invalid value: %s", e)
-                # (#1381, charger owner S5) as in the fleet path, on its own:
-                # a hand-back failure is not an EV control error and never
-                # skips the save
-                try:
-                    _changed = _owner.after_charger_cycle(
-                        self, cid, adapter, view.power, _pg_reason,
-                        yielded=self._yields_charger(cid), now=time.time())
-                    _changed = bool(
-                        await _owner.fleet_step(self, now=time.time())) or _changed
-                    if _changed:
                         await self._flush_guard_stops()
                 except Exception as e:  # noqa: BLE001 — never breaks the cycle
                     _LOGGER.error("phase guard hand-back failed: %s", e)
@@ -6923,6 +7248,9 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
                         sem_ev_chargers(self), power)
                     if getattr(d, "device_id", None)
                 ],
+                # (#1362) the reserve the user set, to ask whether the packs
+                # stop there; none set, or no battery: not asked
+                set_reserve=_set_reserve_for(self),
             )
 
             # Step 12: Notifications (extracted for readability, #29)
@@ -6932,13 +7260,6 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
                 charging_context.calculated_current,
                 charging_context.available_power,
             )
-
-            # (#1019) Hints — after the notifications, off unless a switch
-            # says otherwise; never raises into the cycle.
-            try:
-                await self._evaluate_hints(power, energy, costs, performance, tariff_data)
-            except Exception:  # noqa: BLE001
-                _LOGGER.debug("hint evaluation failed", exc_info=True)
 
             # Step 13: Persist data
             if self._storage:
@@ -6960,6 +7281,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
                 # (#635) per-charger detectors persist too — the restore has
                 # always read chargers.<cid>; without this every restart
                 # blanked the estimated SOC (not anchored → sensor None).
+                _cid: Any
                 for _cid, _det in (getattr(self, "_ev_taper_detectors", None) or {}).items():
                     self._storage.set_per_charger_intelligence_state(_cid, _det.get_state())
                 # Persist per-charger daily EV energy so it survives restarts (so the
@@ -7031,6 +7353,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
                             self._storage.set_legionella_run_hours(float(_run_h))
                     except (AttributeError, TypeError, ValueError):
                         pass
+                await self._write_level_events()             # (#1509)
                 # (#1252) a real write, at most every 5 min: the delayed
                 # one re-arms each cycle and only lands at a clean stop.
                 await self._storage.async_save_energy_throttled()
@@ -7159,6 +7482,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
                 # integration so users can compare on the dashboard. The
                 # SEM-integrated value above stays load-bearing for the
                 # solar-share / cost calculations.
+                _per_charger_cfg: dict[str, Any]
                 _per_charger_cfg = next(
                     (c for c in (self.config.get("ev_chargers") or [])
                      if c.get("id") == cid), {}
@@ -7205,6 +7529,10 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
                         int(float(getattr(ev_dev, "_current_setpoint", 0) or 0)),
                         float(_per_charger_cfg.get("ev_voltage")
                               or self.config.get("ev_voltage") or 230),
+                        # (#1494) the tick's rule: a charge known to run on
+                        # one phase reads 1 on a grid above 230 V, not 2
+                        one_phase=(getattr(self, "_phase_believed", None)
+                                   or {}).get(cid) == 1,
                     ))
                 _ps_entity, _ps_valid = validate_phase_switch_entity(
                     _per_charger_cfg.get("ev_phase_switch_entity"),
@@ -7336,7 +7664,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
                 # values, falling back to global config. One car per charger (#245).
                 _pcfg = self._primary_charger_cfg()
 
-                def _per_car(key, default):
+                def _per_car(key: str, default: int) -> Any:
                     v = _pcfg.get(key)
                     return v if v is not None else self.config.get(key, default)
 
@@ -7380,12 +7708,6 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
                 if _night_plan.next_cheap_start is not None:
                     result["ev_next_cheap_window"] = _night_plan.next_cheap_start.isoformat()
 
-            # VPP grid-event dispatch state (#580) — feeds sensor.sem_vpp_event
-            # (state + per-event accounting attributes). Always present so the
-            # sensor reads "idle" rather than unavailable when VPP is off.
-            result.update(getattr(self, "_vpp_publish", None)
-                          or {"vpp_event": "idle", "vpp_event_observer": True})
-
             # (#778) Planning evidence — measured, not assumed. Written out
             # EXPLICITLY rather than looped: #657's guard cannot see keys
             # published through a dynamic loop, and it is right not to — a
@@ -7397,7 +7719,6 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
             result["battery_capacity_samples"] = _pe.get("battery_capacity_samples")
             result["battery_capacity_drift_pct"] = _pe.get("battery_capacity_drift_pct")
             result["battery_capacity_reason"] = _pe.get("battery_capacity_reason")
-            # (#820) what pacing decided this cycle (None until first run)
             # (#915) A report built at BOOT is unjudged (no live states yet),
             # and one built seconds after boot can still miss a slow modbus
             # integration's entities ("not loaded"). Heal it here rather
@@ -7419,6 +7740,11 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
                 self._verify_battery_writes(result)
             except Exception:  # noqa: BLE001
                 pass
+            # (#1544) …and do the battery entities the user picked fit?
+            try:
+                self._check_battery_picks()
+            except Exception:  # noqa: BLE001 — a check never costs a cycle
+                _LOGGER.debug("battery picks not checked", exc_info=True)
             # (#827) a brand whose discharge rate SEM cannot set says so.
             try:
                 _cav = self._battery_discharge_rate_caveat()
@@ -7439,12 +7765,6 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
                         result["ev_watts_per_amp_replay"] = dict(_rep)
             except Exception:  # noqa: BLE001
                 pass
-            _cp = getattr(self, "_charge_pacing_state", None)
-            if _cp:
-                result["charge_pacing"] = dict(_cp)
-                # scalar twin: the sensor's generic value path reads
-                # data[key] directly, and a dict is not a state.
-                result["battery_charge_pacing"] = _cp.get("action") or "idle"
             _eg = getattr(self, "_export_guard_state", None)
             if _eg:
                 result["export_guard"] = dict(_eg)
@@ -7515,7 +7835,9 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
             result["battery_operating_mode"] = getattr(
                 self, "_battery_operating_mode", None)
             _fss = getattr(self, "_forecast_sell_status", None) or {}
-            result["battery_sell_state"] = _fss.get("state")
+            from .forecast_sell import shown_sell_state   # (#1569)
+            result["battery_sell_state"] = shown_sell_state(
+                _fss, getattr(self, "_battery_arbitrage_active", False) is True)
             result["battery_sell_until"] = _fss.get("until")
             result["battery_sell_rate_w"] = _fss.get("rate_w")
 
@@ -7591,17 +7913,12 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
             # curve + today's summary so the price card can render a live chart.
             # (#1418) The provider's whole list, which it bounds by time: a
             # cap of 48 points here was 12 h of a 15-minute market.
+            # (#1501) …each price with the fees, as the sensor's value: the
+            # raw list drew the future a third below the past.
             try:
                 _td = self._tariff_provider.get_tariff_data()
-                result["tariff_upcoming"] = [
-                    {"t": p.timestamp.isoformat(), "price": round(p.price, 4),
-                     # (#994) None is a value the price card must render,
-                     # not an AttributeError that drops the whole curve.
-                     "level": (p.level.value if p.level is not None
-                               else (getattr(p, "level_absence", None)
-                                     or _td.level_absence))}
-                    for p in (_td.upcoming_prices or [])
-                ]
+                result["tariff_upcoming"] = (
+                    self._tariff_provider.published_curve(_td))
                 # (#1390) A schedule or a two-rate tariff has no curve in
                 # ``upcoming``, and ``schedule_today`` ends at midnight: the
                 # plan card drew tomorrow from the plan's night hours alone,
@@ -7638,12 +7955,11 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
                 # Solar — read directly from the forecast reader's cached data
                 _peak_t = None
                 _solar_remaining = None
-                try:
-                    _fcd = self._forecast_reader.forecast_data
+                # (arch audit) through the one forecast read
+                _fcd = available_forecast(self)
+                if _fcd is not None:
                     _peak_t = _fcd.peak_time_today
                     _solar_remaining = _fcd.forecast_remaining_today_kwh
-                except AttributeError:
-                    pass
                 # Night window — get HH:MM endpoints, resolve to datetime.
                 # If we're past the window's start today, the next window opens
                 # tomorrow (handled by get_offset_time returning today's time
@@ -7670,7 +7986,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
                 _battery_empty_eta = None
                 try:
                     _bat_kw = (power.battery_power or 0.0) / 1000.0
-                    _bat_cap = self.config.get("battery_capacity_kwh", 15.0)
+                    _bat_cap = saved_home_size(self.config, 15.0)
                     _bat_soc = power.battery_soc if power.battery_soc is not None else None
                     # The battery-empty ETA references the real discharge
                     # floor — the reserve, where the inverter stops — not the
@@ -7735,6 +8051,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
                     # primary-pipeline plan (single-charger installs never
                     # populate the per-charger dict). Both dicts are rebuilt
                     # each cycle, so day cycles see None here.
+                    _np_c: Any
                     _np_c = self._night_plan_per_charger.get(_cid)
                     if _np_c is None and _cid == _primary_cid:
                         _np_c = self._cycle_night_plan
@@ -7809,13 +8126,19 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
                                         and _ev_rate_kw > 0):
                                     # (#1308) only the hours that night can
                                     # charge in, as the night plan counts them
+                                    _w_end: Any
+                                    _w_end = window_charge_end(
+                                        _ev_deadline_dt, _night_start,
+                                        _night_end_dt,
+                                        bool(_pcfg.get("finish_by_departure")))
+                                    from .day_ledger import tariff_edges
                                     _afford = affordable_start(
-                                        _night_start,
-                                        window_charge_end(
-                                            _ev_deadline_dt, _night_start,
-                                            _night_end_dt,
-                                            bool(_pcfg.get("finish_by_departure"))),
-                                        _ev_remaining, _ev_rate_kw, _lvl)
+                                        _night_start, _w_end,
+                                        _ev_remaining, _ev_rate_kw, _lvl,
+                                        # (#1456) a change inside an hour
+                                        tariff_edges(getattr(
+                                            self, "_tariff_provider", None),
+                                            _night_start, _w_end))
                                     if _afford is not None and _afford > _night_start:
                                         _ev_wait_preview = True
                                         _ev_next_cheap_preview = _afford
@@ -7843,12 +8166,17 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
                             # the natural ETA for an active session. Falls
                             # back to Min if Max isn't set so something is
                             # still surfaced.
-                            _ev_target = (
-                                _pcfg.get("daily_ev_target_max")
-                                or _pcfg.get("daily_ev_target")
-                                or self.config.get("daily_ev_target_max")
-                                or self.config.get("daily_ev_target", 10)
+                            # (#1539) A charger's own "At least" of 0 is a
+                            # value: it no longer reads as the default.
+                            from ..consts.ev_charge_modes import (
+                                at_least_is_set,
+                                at_least_kwh,
                             )
+                            _ev_target = _pcfg.get("daily_ev_target_max") or (
+                                None if at_least_is_set(_pcfg)
+                                else self.config.get("daily_ev_target_max"))
+                            if not _ev_target:
+                                _ev_target = at_least_kwh(self.config, _pcfg)
                             _ev_daily = (
                                 self._charger_daily_kwh(_cid, energy)
                                 if _cid else (getattr(energy, "daily_ev", 0.0) or 0.0)
@@ -7927,24 +8255,13 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
                     self._compose_tomorrow_preview(power))
             except Exception:  # noqa: BLE001 — a preview never costs a cycle
                 result["energy_plan_tomorrow"] = None
-            # (#820) Charge pacing on TODAY's remaining day, every cycle.
-            # (The first build hooked it to the tomorrow PREVIEW — a
-            # night-only ledger — so it had no input in daylight; caught on
-            # PROD the morning after.) Decision always computed+published;
-            # the write additionally needs the master switch, a named entity,
-            # and non-observer.
+            # (#1529) Charge pacing is removed. A cap it left on the
+            # battery's charge-power limit goes back, once.
             try:
-                await self._run_charge_pacing(power)
-            except Exception as _e:  # noqa: BLE001 — pacing never costs a cycle
-                # (#762 pattern) a feature that dies silently every cycle is
-                # a dead sensor with no explanation — warn ONCE per distinct
-                # error, then stay quiet. This is how the rig's 'unavailable'
-                # was run down on 26.08.
-                _sig = f"{type(_e).__name__}: {_e}"[:160]
-                if _sig != getattr(self, "_charge_pacing_last_error", None):
-                    self._charge_pacing_last_error = _sig
-                    _LOGGER.warning("charge pacing skipped this cycle: %s",
-                                    _sig, exc_info=True)
+                await self._put_back_retired_charge_cap()
+            except Exception:  # noqa: BLE001 — a put-back never costs a cycle
+                _LOGGER.debug("retired charge cap: put-back failed",
+                              exc_info=True)
             # (#755 pillar 4) Last night's verdict, on its OWN key. It has to
             # outlive the plan: ``energy_plan`` empties out in daylight, which
             # is exactly when somebody reads what the night taught.
@@ -7958,10 +8275,10 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
                 self._today_surplus_hours = [False] * 24
                 self._today_ev_hours = [False] * 24
                 self._tracker_date = today_date
-                # (#1022) the solar downtime figure is per day — same clock
-                _rdr = getattr(self, "_sensor_reader", None)
-                if _rdr is not None and hasattr(_rdr, "reset_solar_downtime"):
-                    _rdr.reset_solar_downtime()
+                # (#1569) The solar downtime figure is per day, and the
+                # reader starts each date's count itself, at the top of
+                # the read. A reset here came after the analytics had
+                # settled the new day with yesterday's minutes.
             # (#645) Decay is checked against its OWN persisted date, NOT the
             # in-memory tracker above — a restart re-initialises the tracker to
             # today and would swallow the rollover.
@@ -8047,8 +8364,22 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
                         "battery, EV) is unaffected.", e, exc_info=True,
                     )
                 return core_result
-            _LOGGER.error("Error updating SEM data: %s", e, exc_info=True)
-            raise UpdateFailed(f"Update failed: {e}") from e
+            # (#1523) No error line of SEM's own here. It was written on
+            # every failed cycle, every ten seconds. Home Assistant's
+            # coordinator writes one when the failing starts ("Error
+            # fetching … data") and one when it works again ("Fetching …
+            # data recovered"), through this logger. Its line has no
+            # traceback, so the error says where it was raised.
+            _what = f"{type(e).__name__}: {e} ({failure_site(e)})"
+            if self.last_update_success:
+                # the first failed cycle: the traceback, for a debug log
+                _LOGGER.debug("SEM update failed: %s", _what, exc_info=True)
+            raise UpdateFailed(
+                f"Update failed: {_what}",
+                translation_domain=DOMAIN,
+                translation_key="update_failed",
+                translation_placeholders={"error": _what},
+            ) from e
 
     # (#824) The capabilities SEM commands on a charger, and the phrase that
     # goes into the Repair so it says what was actually lost rather than
@@ -8061,7 +8392,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
     #: (#915) strikes before a not-reflected battery write becomes a Repair
     BATTERY_WRITE_STRIKES: int = 3
 
-    def _verify_battery_writes(self, result: dict) -> None:
+    def _verify_battery_writes(self, result: dict[str, Any]) -> None:
         """(#915) Did each battery's last control write TAKE?
 
         (#1124) EVERY battery is asked. Through ``_primary_battery_adapter()``
@@ -8096,7 +8427,110 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
             else True if any(v is True for v in verdicts) else None)
         result["battery_control_write_strikes"] = strikes
 
-    def _battery_discharge_rate_caveat(self):
+    def _check_battery_picks(self) -> None:
+        """(#1544) Three things a battery entity the user picked can get
+        wrong, each told once as a Repair and cleared once it fits. Reads
+        only: no command changes here.
+
+        * a select that does not list the option SEM needs (held back by the
+          adapter, ``select_misfits``);
+        * a hold option whose own words order a discharge or a charge;
+        * a discharge limit the entity shows and the battery ignores
+          (``limit_ignored``), in a home with one battery."""
+        from . import repair_issues as _ri
+        from .battery_adapters.hold_select import refused_hold_option
+        told: dict[str, Any]
+        told = self.__dict__.setdefault("_battery_picks_told", {})
+
+        def _tell(key: str, story: Any, raise_: Any, clear: Any) -> None:
+            """Raise on a new story, clear once per lifetime and on the edge
+            (the Repair of the last lifetime outlives a reload)."""
+            if story != told.get(key, "?"):
+                told[key] = story
+                if story is None:
+                    clear()
+                else:
+                    raise_()
+
+        refused = refused_hold_option(self.config)
+        _tell("hold", refused,
+              lambda: _ri.raise_battery_hold_option_wrong(
+                  self.hass, entity_id=refused[0], option=refused[1]),  # type: ignore[index]  # raised only with a story
+              lambda: _ri.clear_battery_hold_option_wrong(self.hass))
+
+        misfits: dict[str, Any] = {}
+        ignoring: Any = None
+        left: Any = None
+        for _bid, ad in self._live_battery_adapters():
+            # (#1362) a hold select SEM put back and the battery is not back
+            story = getattr(ad, "put_back_left", None)
+            if isinstance(story, tuple) and len(story) == 3:
+                left = story
+            ask = getattr(ad, "select_misfits", None)
+            found = ask() if callable(ask) else None
+            if isinstance(found, dict):
+                misfits.update(found)
+            ask = getattr(ad, "limit_ignored", None)
+            if callable(ask) and ask() is True:
+                ignoring = ad
+
+        for ent in self._battery_repair_entities() | set(misfits):
+            if ent.split(".", 1)[0] not in ("select", "input_select"):
+                continue
+            fit: Any = misfits.get(ent)
+            if fit is not None and fit != told.get(f"option:{ent}"):
+                # one Repair per fault: nothing is written any more
+                _ri.clear_battery_control_write_not_taken(self.hass, ent)
+            _tell(f"option:{ent}", fit,
+                  lambda e=ent, f=fit: _ri.raise_battery_option_not_listed(
+                      self.hass, e, wanted=", ".join(f[0]),
+                      options=", ".join(f[1])),
+                  lambda e=ent: _ri.clear_battery_option_not_listed(self.hass, e))
+
+        _tell("put_back", left[:2] if left else None,   # the read may flip
+              lambda: _ri.raise_battery_put_back_not_done(
+                  self.hass, entity_id=left[0], back=left[1], shown=left[2]),
+              lambda: _ri.clear_battery_put_back_not_done(self.hass))
+
+        if ignoring is not None and not self._one_battery_home():
+            ignoring = None
+        limit_ent = str(getattr(ignoring, "_discharge_control_entity", "") or "")
+        _tell("limit", limit_ent or None,
+              lambda: _ri.raise_battery_limit_not_followed(
+                  self.hass, limit_ent,
+                  limit=f"{ignoring.last_discharge_limit_w:.0f} W",
+                  power=f"{abs(ignoring._pack_w or 0.0):.0f} W"),
+              lambda: _ri.clear_battery_limit_not_followed(self.hass))
+
+    def _one_battery_home(self) -> bool:
+        """(#1544) Is there one battery, as far as SEM can tell?
+
+        With several, one power sensor may add up what a limit holds one by
+        one (two at 1000 W each read 2000 W). No reading says that a sensor
+        does so, so a home that shows any sign of a second battery is not
+        judged: two batteries read, two battery rows in the Energy
+        Dashboard, or a battery sensor that is a group of several (Home
+        Assistant's sum helper names its members in ``entity_id``). One
+        template sensor over several, in one row, shows none of these."""
+        from ..ha_energy_reader import battery_units
+        if len(self._live_battery_adapters()) != 1:
+            return False
+        ed = getattr(getattr(self, "_sensor_reader", None),
+                     "_energy_dashboard_config", None)
+        units = battery_units(ed)
+        rows = [getattr(ed, key, None) for key in (
+            "battery_charge_energy_list", "battery_discharge_energy_list")]
+        if any(isinstance(r, (list, tuple)) and len(r) > 1
+               for r in (units, *rows)):
+            return False
+        for eid in (*units, self.config.get("battery_power_sensor")):
+            state = self.hass.states.get(eid) if isinstance(eid, str) and eid else None
+            members = getattr(state, "attributes", {}).get("entity_id")
+            if isinstance(members, (list, tuple)) and len(members) > 1:
+                return False
+        return True
+
+    def _battery_discharge_rate_caveat(self) -> Any | None:
         """(#827) The note of a battery whose discharge rate the inverter
         sets, not SEM (a Deye in Selling First) — (#1124) whichever battery
         it is. Through the first battery alone, a Deye second in the list
@@ -8107,7 +8541,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
                 return cav()
         return None
 
-    def _charge_command_share(self, power=None):
+    def _charge_command_share(self, power: PowerReadings | None = None) -> tuple[float, list[Any]] | None:
         """(#1367) ``(share, unable_ids)``: the part of the fleet's kWh whose
         adapter has a charge command set up, and the packs that take none. None
         when SEM could not ask (no adapter built yet, or one failed to
@@ -8122,16 +8556,23 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
         packs = getattr(power, "batteries", None) or {}
         if len(packs) > len(adapters):
             return None
+        able: list[Any]
+        unable: list[Any]
         able, unable = [], []
         # (#1346) packs whose inverter refused the charge command lately
         self._charge_refused_ids = set()
         # (#1413) packs whose charge SEM gave up lately: no charge target set
         self._charge_unset_ids = set()
+        from .battery_adapters import stand_in
         for bid, ad in adapters:
             try:
                 # a configuration fact, never a live gate (the plan is
                 # stamped once a night)
                 ok = ad.charge_command_configured
+                # (#1570) a generic stand-in for a brand still loading
+                # answers for itself: could not ask
+                if ok is False and stand_in(ad):
+                    return None
             except Exception:  # noqa: BLE001 — could not ask
                 return None
             if not isinstance(ok, bool):
@@ -8158,7 +8599,41 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
                  else len(able) / len(adapters))
         return share, unable
 
-    def _legionella_cheap_hours_left(self, hw) -> Optional[float]:
+    def _sale_command_set(self, power: PowerReadings | None = None) -> bool | None:
+        """(#1570) Does any battery take a sale command? The sale's twin of
+        :meth:`_charge_command_share`, read when the plan is made.
+
+        It asks ``supports_forced_discharge``, the rule the actuator drops a
+        sale by (``unsent_why``): no sale control set, or one withdrawn after
+        refusals (#840). False only when every battery says no. None when SEM
+        could not ask (no adapter built yet, a pack read with no adapter, an
+        answer that is no bool, a generic stand-in the cycle will still swap
+        for its brand's, ``stand_in``): the plan then plans the sale as
+        before.
+        The user's mode and "may sell" switch are not asked: they change
+        between plans, and the live sale reads them each cycle."""
+        adapters = self._live_battery_adapters()
+        if not adapters:
+            return None
+        packs = getattr(power, "batteries", None) or {}
+        if len(packs) > len(adapters):
+            return None
+        from .battery_adapters import stand_in
+        for _bid, ad in adapters:
+            try:
+                ok = ad.supports_forced_discharge
+                # a stand-in's "no" is its own, not the battery's (review)
+                if ok is False and stand_in(ad):
+                    return None
+            except Exception:  # noqa: BLE001 — could not ask
+                return None
+            if not isinstance(ok, bool):
+                return None
+            if ok:
+                return True
+        return False
+
+    def _legionella_cheap_hours_left(self, hw: Any) -> Optional[float]:
         """(#1368) The cheap hours between now and the Legionella run's due
         time, from the tariff's own schedule or forecast. None = not known
         (no provider, a tank on its own tariff, no run yet, due later than
@@ -8189,7 +8664,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
         except Exception:  # noqa: BLE001 — not known
             return None
 
-    def _legionella_good_hour_now(self, true_surplus_w, tariff_data,
+    def _legionella_good_hour_now(self, true_surplus_w: float, tariff_data: Any,
                                   share: float = 0.8) -> bool:
         """(#1369) A sunny hour for the hot water tank: the loads' free
         surplus (which already counts what running loads draw) covers its
@@ -8209,7 +8684,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
         except Exception:  # noqa: BLE001 — a wrong read is "not a good hour"
             return False
 
-    def _live_battery_adapters(self):
+    def _live_battery_adapters(self) -> list[tuple[Any, Any]]:
         """(#1124) ``(battery_id, adapter)`` for the batteries of the last
         cycle — every cached adapter before the first one has run."""
         adapters = getattr(self, "_battery_adapters", None) or {}
@@ -8235,6 +8710,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
         "deye_system_work_mode_entity",
         "battery_charge_select_entity",       # (#1346)
         "battery_hold_select_entity",         # (#1362)
+        "battery_power_direction_entity",     # (#1544)
     )
 
     def _sweep_orphan_repairs(self) -> None:
@@ -8282,7 +8758,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
         if judged:
             self._sensor_reader.forget_unread(read)
 
-    def _battery_repair_entities(self) -> set:
+    def _battery_repair_entities(self) -> set[str]:
         """(#1140) Every entity a battery Repair may name: the ones the
         config names, and the ones the built adapters hold."""
         found = set()
@@ -8299,7 +8775,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
                     found.add(v)
         return found
 
-    def _driven_device_ids(self) -> set:
+    def _driven_device_ids(self) -> set[str]:
         """(#1140) Every id a ``charger_actuation_failed`` Repair may name:
         the devices registered for control now (chargers, and loads driven by
         current under their own id), every saved charger (a parked one comes
@@ -8324,13 +8800,14 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
             ids.add("ev_charger")
         return ids
 
-    def _raise_or_clear_battery_write_repair(self, adapter, verdict) -> None:
+    def _raise_or_clear_battery_write_repair(self, adapter: Any, verdict: Any) -> None:
         """(#915) Turn the adapter's read-back verdict into a Repair, once,
         and clear it the moment a write to that entity is reflected again."""
         from . import repair_issues as _ri
         entity_id = str(getattr(adapter, "last_unverified_entity", "") or "")
         raised = getattr(self, "_battery_write_repair_raised", None)
         if raised is None:
+            self._battery_write_repair_raised: set[Any]
             raised = self._battery_write_repair_raised = set()
         strikes = int(getattr(adapter, "write_not_taken_strikes", 0) or 0)
         if verdict is True:
@@ -8339,6 +8816,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
             # before a restart or an options reload was never cleared.
             done = getattr(self, "_battery_write_reconciled", None)
             if done is None:
+                self._battery_write_reconciled: set[Any]
                 done = self._battery_write_reconciled = set()
             proved = str(getattr(adapter, "last_verified_entity", "") or "")
             # (#1124, class 83) A reflected write is evidence about the
@@ -8383,6 +8861,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
             # files at once.
             silent_since = getattr(self, "_battery_write_silent_since", None)
             if silent_since is None:
+                self._battery_write_silent_since: dict[Any, Any]
                 silent_since = self._battery_write_silent_since = {}
             _st = self.hass.states.get(entity_id)
             _sv = str(getattr(_st, "state", "") or "").strip().lower()
@@ -8404,7 +8883,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
     #: (#1412) what the phase switch entity is for, in the Repair's words
     _PHASE_SWITCH_CAPABILITY = "switch between 1 and 3 phases"
 
-    def _check_phase_switch_values(self, cid, charger_cfg, result) -> None:
+    def _check_phase_switch_values(self, cid: str, charger_cfg: dict[str, Any], result: dict[str, Any]) -> None:
         """(#1412) The 1-phase and 3-phase values must fit the number they
         are written to.
 
@@ -8430,7 +8909,9 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
             return
         raised = getattr(self, "_phase_values_repair_raised", None)
         if raised is None:
+            self._phase_values_repair_raised: set[Any]
             raised = self._phase_values_repair_raised = set()
+            self._phase_values_repair_reconciled: set[tuple[str, str]]
             self._phase_values_repair_reconciled = set()
         key = (str(cid), str(entity))
         problem = (getattr(self, "_phase_values_problem", None) or {}).get(cid)
@@ -8463,7 +8944,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
                 self.hass, str(cid), str(entity))
         self._phase_values_repair_reconciled.add(key)
 
-    def _check_charger_control_entities(self, cid, charger_cfg, result) -> None:
+    def _check_charger_control_entities(self, cid: str, charger_cfg: dict[str, Any], result: dict[str, Any]) -> None:
         """Pre-flight the entities SEM COMMANDS on this charger (#824).
 
         Not error handling: @onkelfu's template number carried an
@@ -8506,7 +8987,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
             verdict = validate_control_entity(
                 charger_cfg.get(key),
                 lambda eid: (
-                    self.hass.states.get(eid).state
+                    self.hass.states.get(eid).state  # type: ignore[union-attr]  # asked for None on the next line
                     if self.hass.states.get(eid) is not None else None
                 ),
                 not_now=(
@@ -8530,12 +9011,13 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
                 # that fixing the helper caused — was never cleared.
                 done = getattr(self, "_control_repair_reconciled", None)
                 if done is None:
+                    self._control_repair_reconciled: set[Any]
                     done = self._control_repair_reconciled = set()
                 if ((cid, entity_id) in self._control_repair_raised
                         or (cid, entity_id) not in done):
                     self._control_repair_raised.discard((cid, entity_id))
                     _ri.clear_charger_control_entity_broken(
-                        self.hass, str(cid), entity_id)
+                        self.hass, str(cid), cast(str, entity_id))
                 done.add((cid, entity_id))
                 continue
 
@@ -8550,7 +9032,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
                 _ri.raise_charger_control_entity_broken(
                     self.hass, str(cid),
                     name=charger_display_name(self.hass, charger_cfg),  # (#1053)
-                    entity_id=entity_id,
+                    entity_id=cast(str, entity_id),
                     capability=capability,
                     reason=verdict.reason or "unavailable",
                 )
@@ -8563,7 +9045,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
         )
         result[f"charger_{cid}_control_reason"] = broken_now
 
-    def _heat_pump_ledger_view(self, hp_controller):
+    def _heat_pump_ledger_view(self, hp_controller: Any) -> tuple[dict[str, float], float, float, dict[str, str | None]]:
         """(#769) The heat pump's ledger row, its shifted part, and (#1432)
         when its day, month and year began — all read from ONE day key, the
         day the pump itself rolls on.
@@ -8595,7 +9077,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
         return hp_ledger, hp_shifted_today, hp_shifted_total, hp_starts
 
     @staticmethod
-    def _heat_pump_sensor_state(hp_controller) -> tuple[str, int, bool]:
+    def _heat_pump_sensor_state(hp_controller: Any) -> tuple[str, int, bool]:
         """Extract (mode, sg_ready_state_value, solar_boost) from a
         registered HeatPumpController for the sensor surface (#570).
 
@@ -8620,1174 +9102,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
         solar_boost = bool(getattr(hp_stat, "is_solar_boosted", False))
         return mode, sg_value, solar_boost
 
-    async def _update_analytics_phases(
-        self,
-        power: PowerReadings,
-        energy: Any,
-        energy_flows: Any,
-        performance: Any,
-        available_power: float,
-    ) -> tuple:
-        """Run analytics phases: forecast, tariff, surplus, PV, assistant (#29).
-
-        Extracted from _async_update_data to reduce cyclomatic complexity.
-        Each phase is independent and fails gracefully.
-        """
-        # (#1369) "no" until this cycle's surplus pass says otherwise
-        self._legionella_good_hour = False
-        self._legionella_sun_holds = False
-        self._legionella_cheap_hour = False
-        # Forecast (Phase 0.3)
-        forecast_data = ForecastSensorData()
-        try:
-            forecast = self._cycle_forecast
-            if forecast.available:
-                forecast_data.forecast_today_kwh = forecast.forecast_today_kwh
-                forecast_data.forecast_tomorrow_kwh = forecast.forecast_tomorrow_kwh
-                # (#884) The day-2 figure and WHY it is absent. Carried
-                # explicitly because ForecastSensorData is hand-copied from
-                # ForecastData field by field — a fourth place a new value
-                # must be named before it reaches anyone.
-                forecast_data.forecast_d2_kwh = forecast.forecast_d2_kwh
-                forecast_data.forecast_d2_path = forecast.forecast_d2_path
-                forecast_data.forecast_remaining_today_kwh = forecast.forecast_remaining_today_kwh
-                forecast_data.forecast_power_now_w = forecast.power_now_w
-                forecast_data.forecast_power_next_hour_w = forecast.power_next_hour_w
-                forecast_data.forecast_peak_power_today_w = forecast.peak_power_today_w
-                forecast_data.forecast_peak_time_today = forecast.peak_time_today or ""
-                forecast_data.forecast_peak_power_path = getattr(
-                    forecast, "peak_power_path", "unsupported_by_source")
-                forecast_data.forecast_source = forecast.source
-                # (#819) carry the install's available sources through to
-                # the dashboard picker
-                forecast_data.forecast_sources_available = list(
-                    getattr(forecast, "sources_available", []) or [])
-                forecast_data.forecast_available = forecast.available
-                daily_ev_target = self.config.get("daily_ev_target", 10)
-                forecast_data.charging_recommendation = self._forecast_reader.get_charging_recommendation(
-                    daily_ev_target, energy.daily_ev,
-                )
-        except (ValueError, TypeError) as e:
-            _LOGGER.debug("Forecast data parsing error: %s", e)
-        except AttributeError as e:
-            _LOGGER.debug("Forecast source not available: %s", e)
-
-        # Forecast tracker — update BEFORE applying dampening to remaining/surplus
-        tracker_data = {}
-        try:
-            # Dynamic weather entity detection — find any weather.* entity,
-            # skip forecast_* subentities (HA auto-generated, unusable)
-            weather_state = None
-            for state in self.hass.states.async_all("weather"):
-                if state.entity_id.startswith("weather.forecast_"):
-                    continue
-                weather_state = state
-                break
-            weather_condition = weather_state.state if weather_state else STATE_UNKNOWN
-            # (#743, 1.8 half) a day the probe CONFIRMED curtailed teaches
-            # nothing: measured solar is clamped to consumption, and learning
-            # from it sinks the dampening factor — every dampened consumer
-            # (fleet remaining-solar, forecast night target) then under-plans
-            # exactly the hidden kilowatts the probe reveals.
-            if getattr(self, "_curtailment_day", None) == dt_util.now().date():
-                _LOGGER.debug(
-                    "Forecast tracker: skipping today's sample — curtailment "
-                    "confirmed, measured solar is not the sky's answer (#743)")
-            else:
-                self._forecast_tracker.update(
-                    forecast_data.forecast_today_kwh, energy.daily_solar, weather_condition,
-                    day_counts=self._solar_day_counts(power),
-                )
-            tracker_data = self._forecast_tracker.get_data()
-            # (#544) forecast_corrected_tomorrow removed — dead sensor.
-
-            # (#778) The horizon ledger. The tracker above scores ONE horizon —
-            # what we said about today. This scores the others: what we said
-            # two days ago about today, and whether that deserved believing.
-            # Settling runs every cycle (idempotent, so the last value before
-            # midnight becomes the day's final); the forecasts are recorded
-            # once a day, which fixes the convention to "what we believed at
-            # the start of the day" for every horizon alike.
-            try:
-                self._record_forecast_horizons(forecast_data, energy, dt_util.now(), power)
-            except (AttributeError, TypeError, ValueError, KeyError) as _fe:
-                # Narrow deliberately. A broad `except Exception` here caught a
-                # NameError for two hours on .175 and reported it as a DEBUG
-                # line, so the suite stayed green while six sensors sat
-                # unavailable. A programming error must not be indistinguishable
-                # from a missing sensor reading.
-                _LOGGER.warning(
-                    "forecast ledger update skipped (%s): %s",
-                    type(_fe).__name__, _fe,
-                )
-        except (ValueError, TypeError, AttributeError) as e:
-            _LOGGER.debug("Forecast tracker update failed: %s", e)
-
-        # Apply real-time dampening to the *planning* view of remaining solar
-        # (surplus + best-window). (#598) The dampened value is kept LOCAL and
-        # deliberately NOT written back to
-        # ``forecast_data.forecast_remaining_today_kwh`` — that field feeds the
-        # user-facing "Remaining" tile, which must stay on the SAME (raw) basis
-        # as the "Forecast today" tile beside it. Dampening the display field
-        # while today stays raw produced a self-contradictory pair at dawn
-        # (e.g. today 70.8 kWh / remaining 35 kWh with almost nothing produced,
-        # because the morning dampening factor sits near its 0.5 clamp floor).
-        # The EV/battery control path re-derives its own dampened remaining from
-        # the raw ``_cycle_forecast`` (see _build_fleet_cycle_state), so it is
-        # unaffected by keeping the display field raw.
-        try:
-            if forecast_data.forecast_available:
-                dampening = self._forecast_tracker.dampening_factor
-                forecast_data.forecast_dampening_factor = dampening
-                dampened_remaining = round(
-                    forecast_data.forecast_remaining_today_kwh * dampening, 2
-                )
-                if intraday_forecast_on(self):
-                    # (#1068) one producer: the outlook reads what the
-                    # plan's day reads, evidenced floor included.
-                    dampened_remaining = (
-                        self._forecast_tracker.corrected_remaining_kwh(
-                            forecast_data.forecast_remaining_today_kwh))
-                battery_target_soc = self.config.get("battery_priority_soc", 90)
-                battery_need_kwh = max(0, (battery_target_soc - power.battery_soc) / 100 * self.battery_capacity_kwh)
-                predicted_home = self._predictor.predict_consumption_today_kwh(dt_util.now())
-                remaining_home = predicted_home if predicted_home > 0 else energy.daily_home * 0.5
-                forecast_data.forecast_surplus_kwh = max(
-                    0, dampened_remaining - remaining_home - battery_need_kwh
-                )
-                # Surplus window uses dampened remaining
-                forecast_sig = f"{dampened_remaining:.1f}:{forecast_data.forecast_peak_time_today}"
-                if forecast_sig != getattr(self, '_last_forecast_sig', ''):
-                    self._last_forecast_sig = forecast_sig
-                    self._cached_surplus_window = self._estimate_best_surplus_window(
-                        self._cycle_forecast, power, energy, dampened_remaining
-                    )
-                forecast_data.best_surplus_window = getattr(self, '_cached_surplus_window', '')
-        except (ValueError, TypeError, AttributeError) as e:
-            _LOGGER.debug("Forecast dampening failed: %s", e)
-
-        # Tariff (Phase 1)
-        tariff_data = TariffSensorData()
-        try:
-            tariff = self._tariff_provider.get_tariff_data()
-            tariff_data.tariff_current_import_rate = tariff.current_import_rate
-            tariff_data.tariff_current_export_rate = tariff.current_export_rate
-            # (#1077) the tiered fee's position, for the fees sensor
-            _ytd = getattr(tariff, "export_ytd_kwh", 0.0)
-            _fee = getattr(tariff, "feed_in_fee_rate", 0.0)
-            tariff_data.tariff_export_ytd_kwh = (
-                round(float(_ytd), 1) if isinstance(_ytd, (int, float)) else 0.0)
-            tariff_data.tariff_feed_in_fee_rate = (
-                float(_fee) if isinstance(_fee, (int, float)) else 0.0)
-            _tier = getattr(tariff, "next_fee_tier_kwh", None)
-            tariff_data.tariff_next_fee_tier_kwh = (
-                float(_tier) if isinstance(_tier, (int, float)) else None)
-            # (#994) ``price_level`` is tri-state now. ``.value`` on None
-            # raised AttributeError — caught by this block's own except — so
-            # a flat or not-yet-loaded tariff silently dropped the WHOLE
-            # payload (rates, min/max, windows) and published the dataclass
-            # defaults: a confident "normal" beside a classifier_path of
-            # "unknown". Found on the .175 rig within a minute of deploying.
-            tariff_data.tariff_price_level = (
-                tariff.price_level.value if tariff.price_level is not None
-                else tariff.level_absence)
-            tariff_data.tariff_provider = tariff.provider
-            tariff_data.tariff_is_dynamic = tariff.is_dynamic
-            tariff_data.tariff_today_min_price = tariff.today_min_price
-            tariff_data.tariff_today_max_price = tariff.today_max_price
-            tariff_data.tariff_today_avg_price = tariff.today_avg_price
-            tariff_data.tariff_classifier_path = tariff.classifier_path
-            if tariff.next_cheap_window_start:
-                tariff_data.tariff_next_cheap_start = tariff.next_cheap_window_start.isoformat()
-        except (ValueError, TypeError, AttributeError) as e:
-            _LOGGER.debug("Tariff read failed: %s", e)
-
-        # Vacation mode (#594) — resolve + apply BEFORE the surplus
-        # allocation below so this cycle's activation pass already sees the
-        # gate on the heat-pump / hot-water controllers. Own try: a failure
-        # here must not take out the surplus phase.
-        try:
-            await self._apply_vacation_mode()
-        except Exception as e:  # noqa: BLE001 — never break the cycle
-            _LOGGER.debug("Vacation mode apply failed: %s", e)
-        # (#1323) …and the outdoor outlook, for a unit that picks heat or
-        # cool itself. A stamp like the vacation flag: the device reports
-        # its mode to layer 1, nothing is switched here.
-        try:
-            self._stamp_outdoor_outlook()
-        except Exception as e:  # noqa: BLE001 — never break the cycle
-            _LOGGER.debug("Outdoor outlook stamp failed: %s", e)
-
-        # Surplus controller (Phase 0.2)
-        surplus_data = SurplusControlData()
-        surplus_data.vacation_active = self._vacation_active
-        try:
-            # #508 W7 — feed the TRUE house surplus, not the EV budget.
-            # ``grid_export_power`` is what the house is exporting after the
-            # EV and battery take their share (less the import, #1102 below);
-            # add back this controller's
-            # own active device draw so the signal is feedback-free (a
-            # device it turned on doesn't shrink the surplus it reads next
-            # cycle and oscillate). Heat pump / hot water now boost on real
-            # spare solar instead of competing for the EV's allocation.
-            # #576 — above the reserve zone, offer the loads the power that
-            # would otherwise charge the battery (the inverter self-consumes
-            # the residual), so the surplus loads — walked by their own
-            # priority — outrank battery charging and the battery is the sink.
-            # Gated only by the reserve floor (``battery_priority_soc``): below
-            # it the battery still fills first. Battery control already ran this
-            # cycle (Step 7.5c+d, above), so ``_last_battery_decisions`` reflects
-            # THIS cycle: an explicit/scheduled FORCE_CHARGE (or FORCE_DISCHARGE
-            # arbitrage) is honored — no reclaim.
-            # Same definition the EV reclaim gate uses — one source of truth.
-            battery_commanded = self._battery_commanded()
-            # #576 — pass the export surplus and the reclaimable battery-charge
-            # power SEPARATELY (plus the battery's slot in the priority walk).
-            # The controller offers the reclaim only to loads ABOVE the battery
-            # and hands it back at the battery's slot, so its drag position
-            # decides who charges before the battery.
-            # (#938) The reclaim is the pool's SECOND addend and the #620 bound
-            # covered only the first: a battery charging from the GRID at night
-            # (an inverter TOU window — nothing SEM commanded, so U6 did not
-            # apply) handed a Solar-only pump 3 kW of "surplus" with the sun at
-            # 0 W. Two independent ceilings, both physics: only the share of
-            # the charge the meter is not importing is solar-funded, and the
-            # pool as a whole never exceeds the sun (``surplus + reclaim ≤
-            # solar``). The sun ceiling fails closed (a dark solar sensor
-            # reads 0 W); the import ceiling rides on the last readable
-            # meter value through a dark cycle — the reader's 0.0 fallback
-            # would credit the whole charge for one blink (#925: a dark
-            # meter is no evidence either way) — and is blind only until
-            # the meter has been read once this lifetime.
-            _grid_known = not bool(getattr(power, "grid_power_unavailable", False))
-            reclaim_import_w = held_grid_import(
-                getattr(self, "_reclaim_import_w", None),
-                grid_import_w=float(getattr(power, "grid_import_power", 0.0) or 0.0),
-                grid_import_known=_grid_known,
-            )
-            self._reclaim_import_w = reclaim_import_w
-            _now_mono = time.monotonic()
-            # (#1102) The import the loads' pool carries: export alone read
-            # 2 kW of import as 0 W and a 3 kW boiler rode its own add-back.
-            # The mean of two minutes (a kettle's 20 s is not a deficit);
-            # while a car may charge, only an import that LASTED (lowest
-            # reading of two minutes — a charger's power sensor can trail
-            # the meter at a start, a ramp or a stop) less the car's highest
-            # draw of the same two minutes; none on a dark meter. A charger
-            # leaves a running load above it its sun (#885).
-            if not hasattr(self, "_loads_import_window"):
-                self._loads_import_window = {}
-                self._loads_car_start = {}
-                self._loads_car_window = {}
-            if not hasattr(self, "_loads_discharge_window"):
-                self._loads_discharge_window = {}
-            # FLEET-READ: every charger's grid draw is its own, not the loads'
-            ev_live_w = float(getattr(power, "ev_power", 0.0) or 0.0)
-            # a car plugged in or out, SEM's offer moving, or the car's draw
-            # falling — each comes before a lagging power sensor reads it.
-            # Not ``ev_charging``: #739 holds it False until that sensor
-            # reads 500 W, so it lags with it.
-            car_active = car_may_be_charging(
-                self._loads_car_start, _now_mono,
-                # FLEET-READ: any plugged car may start and lag
-                plugged=bool(getattr(power, "ev_connected", False)),
-                commanded_amps=getattr(
-                    self, "_last_commanded_amps_fleet", 0),
-                ev_draw_w=ev_live_w,
-            )
-            loads_import_w = sustained_import(
-                self._loads_import_window, _now_mono,
-                grid_import_w=float(getattr(power, "grid_import_power", 0.0) or 0.0),
-                grid_import_known=_grid_known,
-                car_active=car_active,
-            )
-            ev_draw_w = sustained_car_draw(
-                self._loads_car_window, _now_mono,
-                ev_draw_w=ev_live_w, car_active=car_active,
-            )
-            # (#1112) The pack's discharge is the other power the sun did
-            # not make: in a battery home it covers a load the sun no
-            # longer funds and the meter reads 0 W. Held the same two
-            # minutes as the import; a dark battery reading adds nothing.
-            loads_discharge_w = sustained_import(
-                self._loads_discharge_window, _now_mono,
-                grid_import_w=float(
-                    getattr(power, "battery_discharge_power", 0.0) or 0.0),
-                grid_import_known=not bool(
-                    getattr(power, "battery_power_all_unavailable", False)),
-                car_active=car_active,
-            ) or 0.0
-            loads_export_w = float(getattr(power, "grid_export_power", 0.0) or 0.0)
-            loads_draw_w = self._surplus_controller.active_surplus_draw_w()
-            # (#620) Feedback-free SOLAR surplus, physically bounded by the live
-            # solar production — one invariant ("surplus ≤ sun") that pins the
-            # figure to 0 overnight and kills phantom surplus from the add-back,
-            # a noisy sensor, or battery→grid flow (@onkelfu's night report).
-            true_surplus_w = solar_bounded_surplus(
-                grid_export_w=loads_export_w,
-                active_draw_w=loads_draw_w,
-                solar_w=getattr(power, "solar_power", None),
-                grid_import_w=loads_import_w,
-                ev_draw_w=ev_draw_w,
-                battery_discharge_w=loads_discharge_w,
-            )
-            # (#1331) the Why card's "Surplus" for loads, battery and export
-            self._loads_true_surplus_w = true_surplus_w
-            _dlog = getattr(self._surplus_controller, "decision_log", None)
-            if _dlog is not None:
-                _dlog.set_input("surplus_w", true_surplus_w)
-            # (#1102) …and the reclaim takes off only the import this side
-            # could not, so a running load does not pay it twice.
-            absorbed_w = import_absorbed_by_loads_w(
-                grid_export_w=loads_export_w,
-                active_draw_w=loads_draw_w,
-                grid_import_w=loads_import_w,
-                ev_draw_w=ev_draw_w,
-            )
-            if _grid_known:
-                self._reclaim_import_seen_mono = _now_mono
-            _seen = getattr(self, "_reclaim_import_seen_mono", None)
-            import_held_s = 0.0 if (_grid_known or _seen is None) else _now_mono - _seen
-            reclaim_raw_w = reclaimable_battery_w(
-                battery_charge_power=float(getattr(power, "battery_charge_power", 0.0) or 0.0),
-                soc=float(getattr(power, "battery_soc", 0.0) or 0.0),
-                priority_soc=float(self.config.get("battery_priority_soc", 30)),
-                battery_commanded=battery_commanded,
-                grid_import_w=reclaim_import_w,
-                absorbed_w=absorbed_w,
-            )
-            reclaim_w = solar_bounded_reclaim(
-                reclaim_raw_w,
-                surplus_w=true_surplus_w,
-                solar_w=getattr(power, "solar_power", None),
-            )
-            # (#625) per-cycle registry priority sync + peak posture — both
-            # extracted; see UnifiedDeviceRegistry.sync_cycle_priorities and
-            # surplus_controller.effective_peak_state for the full rationale.
-            _reg = getattr(self, "_device_registry", None)
-            battery_priority = (
-                _reg.sync_cycle_priorities(
-                    getattr(power, "battery_soc", None) is not None,
-                    self._charger_priority_rows(),
-                ) if _reg is not None else None
-            )
-            peak_state = effective_peak_state(
-                self._load_manager.get_state() if self._load_manager else None,
-                bool(getattr(self, "_vpp_shed_loads", False)),
-            )
-            # (#576) stash the priority-walk inputs for the 3-layer trace so
-            # "why did the pool pump stop early?" is answerable: the battery's
-            # slot, how much charge power it yielded, and whether it's commanded.
-            self._cycle_reclaim = {
-                "reclaim_w": round(float(reclaim_w)),
-                # (#938) what the pack was charging at before the solar/import
-                # ceilings — a night with reclaim_w 0 and reclaim_raw_w 3000
-                # reads as "grid charge, not surplus" in the trace.
-                "reclaim_raw_w": round(float(reclaim_raw_w)),
-                # (#938) how long the import ceiling has been riding on a
-                # held value — 0 while the meter is readable (class 79: a
-                # held value's consumer can read how long it has been held).
-                "import_held_s": round(float(import_held_s)),
-                "battery_priority": battery_priority,
-                "battery_commanded": battery_commanded,
-                # (#1102) the import the loads carried this cycle (sustained,
-                # less the chargers' share and the deadband) — "the boiler
-                # stopped when the car started" reads from a dump.
-                "loads_deficit_w": round(loads_import_deficit_w(
-                    loads_import_w, ev_draw_w=ev_draw_w,
-                    battery_discharge_w=loads_discharge_w)),
-            }
-            # ONE pipeline, observer or not. Layers 1+2 (management + decision)
-            # always run against the live sensors; the ``observer`` flag cuts the
-            # trigger at the single execution seam (``reconcile_load`` logs the
-            # command it WOULD send instead of actuating). No separate read-only
-            # path — a clean layer cut makes observation a one-flag branch, and
-            # HA-TEST gets the full real decision trace with zero hardware risk.
-            #
-            # (#620/#625) battery context for the device battery tiers —
-            # pure computation extracted to build_battery_tier_context.
-            btc = build_battery_tier_context(
-                self.config, getattr(power, "battery_soc", None), true_surplus_w,
-                # (#885) The charger loop ran earlier this cycle and has
-                # already been offered its share of the pack; the loads see
-                # what is left, and the same floor the EV side respects.
-                assist_committed_w=float(
-                    getattr(self, "_assist_committed_w_per_cycle", 0.0) or 0.0),
-                dynamic_floor_pct=(
-                    (getattr(self, "_planning_evidence", None) or {})
-                    .get("battery_dynamic_floor_pct")),
-                # (#1114) a load above the battery reads the charger's gate
-                reclaim_w=reclaim_w,
-            )
-            # (#653) Tick the appliance scheduler BEFORE allocation.
-            #
-            # ``schedule_appliance`` registers a ``ScheduleDevice`` with the
-            # surplus controller and the deadline force-start works, but the
-            # lifecycle half was never called from anywhere — so a dishwasher
-            # that finished at 15:00 stayed ``_started`` for the rest of the
-            # day. That is not merely a stale status: ``ScheduleDevice``
-            # refuses to deactivate while ``_started`` and ``adjust_power``
-            # keeps returning ``rated_power``, so the finished appliance held
-            # its full allocation against every lower-priority load until the
-            # next restart. Ticking here (before ``update``) means a run that
-            # completed this cycle has already released its claim by the time
-            # the controller allocates.
-            self._tick_appliance_scheduler()
-            allocation = await self._surplus_controller.update(
-                true_surplus_w,
-                price_level=tariff_data.tariff_price_level,
-                import_price=getattr(tariff_data, "tariff_current_import_rate", None),
-                peak_state=peak_state,
-                reclaim_w=reclaim_w,
-                battery_priority=battery_priority,
-                battery_soc=btc.soc,
-                # (#885) the EFFECTIVE floor, not the raw buffer: each
-                # load stops where the house's overnight need begins.
-                battery_buffer_soc=btc.effective_floor_soc,
-                battery_reserve_soc=btc.reserve_soc,
-                battery_assist_budget_w=btc.assist_budget_w,
-                battery_assist_budget_above_w=btc.assist_budget_above_battery_w,
-                observer=self._observer_mode,
-                # (#633) overnight sources are NIGHT sources.
-                is_night=bool(self.time_manager.is_night_mode()),
-                # (#638 G4) joint-plan window verdicts; empty unless the
-                # actuation switch is on AND tonight's plan covers the load.
-                plan_windows=self._energy_plan_load_windows(
-                    self._surplus_controller.get_devices_sorted()),
-                # (#864) the security layer's live slot allowance.
-                peak_slot_allowed_w=getattr(self, "_peak_slot_allowed_w", None),
-                grid_import_w=float(getattr(
-                    power, "grid_import_power", 0.0) or 0.0),
-                # (#925 audit) the twin flag travels with the watts
-                grid_import_known=not bool(getattr(
-                    power, "grid_power_unavailable", False)),
-                # (#953) how long the FREE window still has to run — the
-                # "finish" gate on the cheap-hours grid top-up.
-                daylight_remaining_s=self._daylight_remaining_s_now(),
-                # (#1335) solar production itself, for the no-sun stop. A
-                # dark solar sensor reads 0.0, so its flag travels with it:
-                # no reading is not night.
-                solar_w=(None if (
-                    getattr(power, "solar_power_unavailable", False) is True
-                    or getattr(power, "solar_power_read", True) is False)
-                    else getattr(power, "solar_power", None)),
-                # (#871, arc #921) the loads absorb before anything is clipped
-                grid_closed=bool(getattr(
-                    (getattr(self, "_sink_verdicts", None) or {}).get("grid_export"),
-                    "state", "open") == "closed"),
-                # (#1321) the user's one-offs on loads ("run now"/"not now"),
-                # purged of expired ones at the top of this cycle.
-                load_overrides=self._load_override_payloads(),
-            )
-            # (#1369) May a Legionella run due within a day start now? Only
-            # in an hour the sun alone could carry it, or a cheap one.
-            self._legionella_good_hour = self._legionella_good_hour_now(
-                true_surplus_w, tariff_data)
-            self._legionella_sun_holds = self._legionella_good_hour_now(
-                true_surplus_w, tariff_data, share=0.5)
-            # (#1368) the tank's own price level is cheap this cycle
-            try:
-                from .device_tariff import device_price_level as _dpl
-                from .price_view import answer_for_level as _afl
-                _hw = (getattr(self._surplus_controller, "_devices", {}) or {}).get("hot_water")
-                self._legionella_cheap_hour = bool(_hw is not None and _afl(
-                    _dpl(_hw, getattr(tariff_data, "tariff_price_level", None))).is_cheap)
-            except Exception:  # noqa: BLE001 — unread is "not cheap"
-                self._legionella_cheap_hour = False
-            surplus_data.surplus_total_w = allocation.total_surplus_w
-            surplus_data.surplus_distributable_w = allocation.distributable_surplus_w
-            surplus_data.surplus_regulation_offset_w = allocation.regulation_offset_w
-            surplus_data.surplus_allocated_w = allocation.allocated_w
-            surplus_data.surplus_unallocated_w = allocation.unallocated_w
-            surplus_data.surplus_active_devices = allocation.active_devices
-            surplus_data.surplus_total_devices = allocation.total_devices
-
-            # (#559 Phase 0) debounced surplus availability for user
-            # automations (peak_only devices are self-managed — this is
-            # their interface to the surplus). Event fires on transitions
-            # only, so flapping clouds can't storm the automation bus.
-            threshold_w = float(self.config.get("surplus_event_threshold", 1500))
-            transition = self._surplus_availability.update(
-                allocation.unallocated_w, threshold_w, time.monotonic()
-            )
-            surplus_data.surplus_available = self._surplus_availability.available
-            if transition:
-                self.hass.bus.async_fire(
-                    f"{DOMAIN}_surplus",
-                    {
-                        "available": transition.available,
-                        "surplus_w": round(transition.surplus_w),
-                        "unallocated_w": round(allocation.unallocated_w),
-                        "threshold_w": round(transition.threshold_w),
-                    },
-                )
-                _LOGGER.info(
-                    "Surplus %s (unallocated %.0fW vs threshold %.0fW) — "
-                    "event fired",
-                    "available" if transition.available else "gone",
-                    allocation.unallocated_w, threshold_w,
-                )
-        except (ValueError, TypeError) as e:
-            _LOGGER.debug("Surplus controller update failed: %s", e)
-
-        # Device runtimes. (#620) The load "day" rolls over at
-        # SUNRISE, not calendar midnight: if the counter reset at 00:00, a
-        # Tier-2 battery-eligible load would see 0/target in the small hours
-        # and drain the battery overnight to refill a brand-new day's target
-        # BEFORE the day's surplus has any chance.
-        #
-        # (#704) The day comes from the SAME TimeManager meter-day class the
-        # EV uses (#279) — stateless, so it is restart-proof by construction.
-        # The previous inline latch (hold the day while is_night_mode()) fell
-        # back to the CALENDAR date when a mid-night restart cleared it: a
-        # boot at 02:00 stamped the new day, reset every deficit hours early,
-        # and re-armed exactly the battery drain this boundary exists to
-        # prevent. Also feeds the #703 force-expiry boundary via
-        # ``device._daily_runtime_meter_day`` — one class, one day.
-        try:
-            meter_day = self.time_manager.get_current_meter_day_sunrise_based()
-            self._load_meter_day = meter_day   # observability/back-compat
-            for device in self._surplus_controller._devices.values():
-                device.update_daily_runtime(meter_day)
-            # (#769) The tick that accrued the energy is the tick that files
-            # it. Same meter day, so the device's four horizons all rest on
-            # the one day boundary.
-            self._file_device_energy(meter_day, power)
-            # (#773) The W twin of the daily residual: home minus the live
-            # device draws SEM can see. A device with no readable power
-            # contributes nothing — its draw simply stays inside the
-            # baseload, which is exactly what "SEM cannot see it" means.
-            # NOT clamped at zero: negative is the diagnostic's sharpest
-            # finding (a double-count or a sign error), and the drift/
-            # partition checks depend on seeing it.
-            # (#1044) Home members only: ``home`` has already taken out
-            # the draw of the chargers ``ev_power`` read.
-            # (#1394) Both sides as a 120 s mean: ``home`` mixes meter
-            # reads up to ~20 s apart, so one cycle's subtraction meets a
-            # plug's new draw against the house's old one. See
-            # ``baseload_window``.
-            from .baseload_window import BaseloadWindow, live_baseload
-            _window = getattr(self, "_baseload_window", None)
-            if not isinstance(_window, BaseloadWindow):
-                _window = self._baseload_window = BaseloadWindow()
-            _controlled_w = 0.0
-            for device in home_members(
-                    self._surplus_controller._devices.values(),
-                    chargers_outside_home(sem_ev_chargers(self), power)):
-                try:
-                    _controlled_w += float(device.observed_power_w() or 0.0)
-                except (AttributeError, TypeError, ValueError):
-                    continue
-            energy.true_baseload_power = round(live_baseload(
-                _window, time.monotonic(),
-                float(power.home_consumption_power or 0.0), _controlled_w), 1)
-        except (AttributeError, TypeError) as e:
-            _LOGGER.debug("Device runtime update failed: %s", e)
-
-        # PV analytics (Phase 5)
-        pv_data = PVAnalyticsData()
-        try:
-            pv = self._pv_analyzer.update(
-                daily_solar_kwh=energy.daily_solar,
-                monthly_solar_kwh=energy.monthly_solar,
-                current_solar_power_w=power.solar_power,
-                forecast_today_kwh=forecast_data.forecast_today_kwh,
-            )
-            pv_data.pv_daily_specific_yield = pv.daily_specific_yield
-            pv_data.pv_performance_vs_forecast = pv.performance_vs_forecast
-            pv_data.pv_estimated_annual_degradation = pv.estimated_annual_degradation
-            pv_data.pv_degradation_trend = pv.degradation_trend
-            # (#422) Carry the attribution across too. Copying four of the
-            # analyzer's thirteen fields is what left "why is degradation
-            # blank?" unanswerable from a diagnostics dump.
-            pv_data.pv_yield_path = pv.yield_path
-            pv_data.pv_performance_path = pv.performance_path
-            pv_data.pv_degradation_path = pv.degradation_path
-            pv_data.pv_system_age_path = pv.system_age_path
-        except (ValueError, TypeError, AttributeError) as e:
-            _LOGGER.debug("PV analytics update failed: %s", e)
-
-        # Energy assistant (Phase 6)
-        assistant_data = EnergyAssistantSensorData()
-        try:
-            # (#1046) the car's flows on the EV day — the hours "Today" counts.
-            # None on the upgrade day: its rows start at the restart, so the
-            # calendar flows say more.
-            ev_flows = self._energy_calculator.ev_day_flows()
-            if ev_flows is None:
-                ev_flows = (energy_flows.solar_to_ev, energy_flows.grid_to_ev,
-                            energy_flows.battery_to_ev)
-            ev_solar, ev_grid, ev_battery = ev_flows
-            assistant = self._energy_assistant.analyze(
-                daily_solar_kwh=energy.daily_solar,
-                daily_home_kwh=energy.daily_home,
-                daily_ev_kwh=energy.daily_ev,
-                daily_grid_import_kwh=energy.daily_grid_import,
-                daily_grid_export_kwh=energy.daily_grid_export,
-                daily_battery_export_kwh=energy.daily_grid_export_battery,
-                daily_battery_charge_kwh=energy.daily_battery_charge,
-                daily_battery_discharge_kwh=energy.daily_battery_discharge,
-                solar_to_ev_kwh=ev_solar,
-                grid_to_ev_kwh=ev_grid,
-                battery_to_ev_kwh=ev_battery,
-                self_consumption_rate=performance.self_consumption_rate,
-                autarky_rate=performance.autarky_rate,
-                current_price_level=tariff_data.tariff_price_level,
-                forecast_remaining_kwh=forecast_data.forecast_surplus_kwh,
-                forecast_tomorrow_kwh=forecast_data.forecast_tomorrow_kwh,
-                best_surplus_window=forecast_data.best_surplus_window,
-                peak_time_today=forecast_data.forecast_peak_time_today,
-                battery_soc=power.battery_soc,
-            )
-            assistant_data.energy_optimization_score = assistant.optimization_score
-            assistant_data.energy_tip = assistant.current_tip or "No recommendations"
-            assistant_data.energy_tip_category = assistant.tip_category or "none"
-            assistant_data.energy_ev_solar_percentage = assistant.ev_solar_percentage
-        except (ValueError, TypeError, AttributeError) as e:
-            _LOGGER.debug("Energy assistant update failed: %s", e)
-
-        # Heat pump data (#437): populate ``registered`` from the
-        # surplus controller's device list so the dashboard auto-hide
-        # can distinguish "no controller registered" from "in NORMAL
-        # state". When a HeatPumpController IS registered, its current
-        # sg_ready_state / mode / boost flags will override below.
-        registered_flag = (
-            "heat_pump" in getattr(
-                getattr(self, "_surplus_controller", None),
-                "_devices",
-                {},
-            )
-        )
-        # #432: compute the registration status string + live entity
-        # state attributes so users with non-standard SG-Ready wiring
-        # (ESP relays, Shellies, Modbus-bridged template switches) can
-        # self-diagnose via ``sensor.sem_heat_pump_registration_status``.
-        # Reads the saved option values once per cycle + queries
-        # ``hass.states.get()`` for each configured entity.
-        hp_relay1 = self.config.get("heat_pump_relay1_entity") or None
-        hp_relay2 = self.config.get("heat_pump_relay2_entity") or None
-        hp_climate = self.config.get("heat_pump_climate_entity") or None
-
-        def _entity_state(eid: Optional[str]) -> Optional[str]:
-            """Return the live HA state of an entity, or "entity_missing"
-            if the entity id is set but does not exist in ``hass.states``."""
-            if not eid:
-                return None
-            st = self.hass.states.get(eid)
-            return st.state if st else "entity_missing"
-
-        if registered_flag:
-            if hp_relay1 and hp_relay2 and hp_climate:
-                _hp_status = "registered_sg_ready_and_climate"
-            elif hp_relay1 and hp_relay2:
-                _hp_status = "registered_sg_ready"
-            elif hp_climate:
-                _hp_status = "registered_climate_only"
-            else:
-                # Defensive — registration flag true but no config matches.
-                # Surfaces as a useful "investigate" signal.
-                _hp_status = "registered_unknown_mode"
-        else:
-            if hp_relay1 and not hp_relay2 and not hp_climate:
-                _hp_status = "partial_sg_ready_only_relay1"
-            elif hp_relay2 and not hp_relay1 and not hp_climate:
-                _hp_status = "partial_sg_ready_only_relay2"
-            else:
-                _hp_status = "not_configured"
-
-        relay1_state = _entity_state(hp_relay1)
-        relay2_state = _entity_state(hp_relay2)
-        climate_state = _entity_state(hp_climate)
-
-        # v1.7.2-beta.2: surface the #421 audit's ``_last_*_path``
-        # recorders to a user-visible diagnostic surface. The
-        # controller already records these on every cycle; we just
-        # publish them through. Falls back to ``"no_controller"`` when
-        # heat-pump isn't registered so the diagnostic surface stays
-        # consistent (vs missing keys).
-        hp_controller = None
-        if registered_flag and hasattr(self, "_surplus_controller"):
-            hp_controller = self._surplus_controller._devices.get("heat_pump")
-
-        def _hp_attr(name: str) -> Optional[str]:
-            if hp_controller is None:
-                return "no_controller" if registered_flag else None
-            return getattr(hp_controller, name, None)
-
-        hp_current_temp: Optional[float] = None
-        if hp_controller is not None:
-            hp_current_temp = asked_temperature(hp_controller)  # #1380
-
-        # #570: wire the registered controller's LIVE SG-Ready state into
-        # the sensor surface — the override the comment above promised but
-        # that was never implemented. Without this, heat_pump_mode /
-        # heat_pump_sg_ready_state / heat_pump_solar_boost stayed at the
-        # dataclass defaults (normal / 2 / False) forever.
-        hp_mode, hp_sg_state, hp_solar_boost = self._heat_pump_sensor_state(
-            hp_controller
-        )
-
-        # (#769) Read the ledger row back out. The device booked the kWh
-        # (#768) and the seam filed it; here it becomes four horizons plus
-        # the SEM-caused split. ``shifted`` sums the SG-Ready states that
-        # mean "SEM asked for this" — energy booked in NORMAL is energy the
-        # pump's own thermostat would have taken anyway, and keeping the two
-        # apart is what makes "SG-Ready shifted X kWh" a measurement.
-        hp_ledger, hp_shifted_today, hp_shifted_total, hp_starts = (
-            self._heat_pump_ledger_view(hp_controller))
-
-        # (#1081 Slice A) heat's real price is price / COP, not the raw
-        # electricity price — cheaper on a mild day than a cold one even
-        # at the same rate. The device's own tariff (#812) if it has one,
-        # else the house's; never invents a price when neither can say.
-        try:
-            self._feed_cop_learners()          # (#1081)
-        except Exception:  # noqa: BLE001 — learning never costs a cycle
-            _LOGGER.debug("COP learner failed", exc_info=True)
-        _hp_cop, _hp_cop_source, _hp_cop_outdoor = self._heat_pump_cop_view(
-            hp_controller)
-        from .heat_cost import heat_pump_price as _heat_pump_price_fn
-        _hp_price = None
-        if hp_controller is not None:
-            try:
-                _dtariffs = getattr(
-                    getattr(self, "_surplus_controller", None),
-                    "device_tariffs", None)
-                _hp_tariff = (_dtariffs.plan_tariff(hp_controller)
-                             if _dtariffs is not None else None)
-                _hp_price = _heat_pump_price_fn(
-                    _hp_tariff, getattr(self, "_tariff_provider", None),
-                    dt_util.now())
-            except Exception:  # noqa: BLE001 — a missing price is no price
-                _hp_price = None
-        from .heat_cost import cost_of_heat as _cost_of_heat_fn
-        _hp_cost_of_heat = _cost_of_heat_fn(_hp_price, _hp_cop)
-
-        heat_pump_data = HeatPumpSensorData(
-            heat_pump_registered=registered_flag,
-            heat_pump_mode=hp_mode,
-            heat_pump_sg_ready_state=hp_sg_state,
-            heat_pump_solar_boost=hp_solar_boost,
-            heat_pump_registration_status=_hp_status,
-            heat_pump_relay1_entity=hp_relay1,
-            heat_pump_relay2_entity=hp_relay2,
-            heat_pump_climate_entity=hp_climate,
-            heat_pump_relay1_state=relay1_state,
-            heat_pump_relay2_state=relay2_state,
-            heat_pump_climate_state=climate_state,
-            heat_pump_activation_path=_hp_attr("_last_activation_path"),
-            heat_pump_deactivation_path=_hp_attr("_last_deactivation_path"),
-            heat_pump_relay_path=_hp_attr("_last_relay_path"),
-            heat_pump_temperature_reading_path=_hp_attr("_last_temperature_reading_path"),
-            heat_pump_offpeak_path=_hp_attr("_last_offpeak_path"),
-            heat_pump_current_temperature=hp_current_temp,
-            heat_pump_energy_today=hp_ledger["daily_kwh"],
-            heat_pump_energy_month=hp_ledger["monthly_kwh"],
-            heat_pump_energy_year=hp_ledger["yearly_kwh"],
-            heat_pump_energy_total=hp_ledger["lifetime_kwh"],
-            heat_pump_energy_shifted_today=hp_shifted_today,
-            heat_pump_energy_shifted_total=hp_shifted_total,
-            heat_pump_day_start=hp_starts.get("day"),
-            heat_pump_month_start=hp_starts.get("month"),
-            heat_pump_year_start=hp_starts.get("year"),
-            heat_pump_energy_source=getattr(
-                hp_controller, "daily_energy_source", "none"
-            ) or "none",
-            heat_pump_energy_measured=bool(getattr(
-                hp_controller, "daily_energy_is_measured", False
-            )),
-            heat_pump_cop=_hp_cop,
-            heat_pump_cop_source=_hp_cop_source,
-            heat_pump_cop_outdoor_c=_hp_cop_outdoor,
-            heat_pump_cost_of_heat=_hp_cost_of_heat,
-        )
-
-        # ── Hot water data (#454) ───────────────────────────────────
-        # Same pattern as heat_pump_data above: pull live state from
-        # the registered controller (if any) into a sensor dataclass
-        # so the Diagnose modal + future UI surfaces show concrete
-        # decision branches instead of black-box state.
-        hw_controller = None
-        hw_entity_cfg = self.config.get("hot_water_entity") or None
-        if hasattr(self, "_surplus_controller"):
-            hw_controller = self._surplus_controller._devices.get("hot_water")
-
-        def _hw_attr(name: str) -> Optional[str]:
-            if hw_controller is None:
-                return "no_controller" if hw_entity_cfg else None
-            return getattr(hw_controller, name, None)
-
-        hw_current_temp: Optional[float] = None
-        hw_hours_since_leg: Optional[float] = None
-        hw_leg_active: bool = False
-        if hw_controller is not None:
-            # #508 C1 — drive the legionella state machine every cycle.
-            # check_legionella_cycle() had no production caller, so the
-            # disinfection cycle never ran and hours_since_legionella was
-            # pinned at the 999 sentinel forever. Running it each cycle
-            # advances the hold-timer and fires completion correctly.
-            if hasattr(hw_controller, "check_legionella_cycle"):
-                try:
-                    # (#1335) state only — layer 1 switches the run
-                    await hw_controller.check_legionella_cycle(
-                        good_hour=bool(getattr(self, "_legionella_good_hour", False)),
-                        sun_holds=bool(getattr(self, "_legionella_sun_holds", False)),
-                        cheap_hour=bool(getattr(self, "_legionella_cheap_hour", False)),
-                        cheap_hours_left=self._legionella_cheap_hours_left(hw_controller))
-                except Exception as e:  # noqa: BLE001 — never break the cycle
-                    _LOGGER.debug("Legionella cycle check failed: %s", e)
-            # (#1369) a due Legionella run skipped under the user's own stop:
-            # say it once in Repairs, clear it when the stop no longer blocks
-            try:
-                from .repair_issues import (
-                    clear_legionella_below_stop, raise_legionella_below_stop)
-                _did = str(getattr(hw_controller, "device_id", "hot_water"))
-                _blocked = (getattr(hw_controller, "legionella_blocked_by_stop", False) is True
-                            and getattr(hw_controller, "_last_legionella_path", "") == "blocked_by_stop")
-                _up = getattr(self, "_legionella_stop_repair_up", None)
-                if _blocked and _up is not True:
-                    raise_legionella_below_stop(
-                        self.hass, _did,
-                        name=str(getattr(hw_controller, "name", _did)),
-                        stop_c=float(hw_controller.user_stop_c() or 0.0),
-                        target_c=float(hw_controller.legionella_target_temp))
-                    self._legionella_stop_repair_up = True
-                elif (getattr(hw_controller, "legionella_blocked_by_stop", False) is not True
-                      and _up is not False):
-                    clear_legionella_below_stop(self.hass, _did)
-                    self._legionella_stop_repair_up = False
-            except Exception as e:  # noqa: BLE001 — never break the cycle
-                _LOGGER.debug("Legionella stop repair failed: %s", e)
-            # (#1396) the tank's own maximum is below the Legionella target:
-            # say it in Repairs, clear it when the target fits
-            try:
-                from .repair_issues import (
-                    clear_legionella_above_unit_max, raise_legionella_above_unit_max)
-                _did = str(getattr(hw_controller, "device_id", "hot_water"))
-                _max = getattr(hw_controller, "legionella_above_unit_max", None)
-                _max = _max if isinstance(_max, (int, float)) and not isinstance(_max, bool) else None
-                _up = getattr(self, "_legionella_max_repair_up", None)
-                if _max is not None and _up is not True:
-                    raise_legionella_above_unit_max(
-                        self.hass, _did,
-                        name=str(getattr(hw_controller, "name", _did)),
-                        max_c=float(_max),
-                        target_c=float(hw_controller.legionella_target_temp))
-                    self._legionella_max_repair_up = True
-                elif _max is None and _up is not False:
-                    clear_legionella_above_unit_max(self.hass, _did)
-                    self._legionella_max_repair_up = False
-            except Exception as e:  # noqa: BLE001 — never break the cycle
-                _LOGGER.debug("Legionella max repair failed: %s", e)
-            # (#1369) heating that does not warm the tank is a fault
-            if hasattr(hw_controller, "check_heating_works"):
-                try:
-                    changed = hw_controller.check_heating_works()
-                    if changed is not None:
-                        from .repair_issues import (
-                            clear_heater_no_rise, raise_heater_no_rise)
-                        did = str(getattr(hw_controller, "device_id", "hot_water"))
-                        if changed:
-                            raise_heater_no_rise(
-                                self.hass, did,
-                                name=str(getattr(hw_controller, "name", did)),
-                                minutes=int(getattr(
-                                    hw_controller, "HEAT_CHECK_MINUTES_USED", 120)),
-                                temp_c=float(getattr(hw_controller, "heating_fault_temp", 0.0)))
-                            _LOGGER.warning(
-                                "%s drew power for two hours and did not warm",
-                                getattr(hw_controller, "name", did))
-                        else:
-                            clear_heater_no_rise(self.hass, did)
-                except Exception as e:  # noqa: BLE001 — never break the cycle
-                    _LOGGER.debug("Heating check failed: %s", e)
-            hw_current_temp = asked_temperature(hw_controller)  # #1380
-            try:
-                hw_hours_since_leg = float(hw_controller.hours_since_legionella) if hasattr(hw_controller, "hours_since_legionella") else None
-            except (ValueError, TypeError, AttributeError):
-                hw_hours_since_leg = None
-            hw_leg_active = bool(getattr(hw_controller, "_legionella_cycle_active", False))
-
-        hot_water_data = HotWaterSensorData(
-            hot_water_registered=hw_controller is not None,
-            hot_water_entity=hw_entity_cfg,
-            hot_water_temperature_sensor=self.config.get("hot_water_temperature_sensor") or None,
-            hot_water_current_temperature=hw_current_temp,
-            hot_water_solar_target=(
-                float(hw_controller.solar_target_temp) if hw_controller else None
-            ),
-            hot_water_legionella_target=(
-                float(hw_controller.legionella_target_temp) if hw_controller else None
-            ),
-            hot_water_hours_since_legionella=hw_hours_since_leg,
-            hot_water_legionella_cycle_active=hw_leg_active,
-            hot_water_activation_path=_hw_attr("_last_activation_path"),
-            hot_water_deactivation_path=_hw_attr("_last_deactivation_path"),
-            hot_water_temperature_safety_path=_hw_attr("_last_temperature_safety_path"),
-            hot_water_temperature_reading_path=_hw_attr("_last_temperature_reading_path"),
-            hot_water_legionella_path=_hw_attr("_last_legionella_path"),
-        )
-
-        # #546 — KEBA failsafe Repair, ONLY in don't-arm mode
-        # (``keba_arm_failsafe`` off). Default is managed-neutralize: SEM arms a
-        # long non-tripping failsafe itself, so there's nothing for the user to
-        # fix → no Repair. In don't-arm mode SEM leaves the box's failsafe alone,
-        # so surface a Repair while it reads on (guides disabling it at the box).
-        try:
-            from . import repair_issues as _ri_fs
-            if bool(self.config.get("keba_arm_failsafe", True)):
-                # Managed mode (default) → SEM arms the failsafe itself; nothing
-                # for the user to fix. Clear any stale Repair from a prior
-                # don't-arm config.
-                _ri_fs.clear_keba_failsafe_active(self.hass)
-            else:
-                # Don't-arm mode → SEM leaves the box's failsafe alone; surface a
-                # Repair while it reads on so the user disables it at the charger.
-                _keba_devs = [
-                    d for d in (self._ev_devices or {}).values()
-                    if str(getattr(d, "charger_service", "") or "").lower().startswith("keba.")
-                ]
-                if not _keba_devs and str(
-                    getattr(self._ev_device, "charger_service", "") or ""
-                ).lower().startswith("keba."):
-                    _keba_devs = [self._ev_device]
-                if _keba_devs:
-                    _fs_on = _ri_fs.detect_keba_failsafe_state(self.hass)
-                    if _fs_on is True:
-                        # H1 — name the KEBA device, not just the first charger.
-                        _ri_fs.raise_keba_failsafe_active(
-                            self.hass, charger_name=_keba_devs[0].name,
-                        )
-                    elif _fs_on is False:
-                        _ri_fs.clear_keba_failsafe_active(self.hass)
-                    # _fs_on None (sensor absent/unavailable) → hold, don't clear.
-                else:
-                    # M1 — no KEBA configured (anymore) → clear stale Repair.
-                    _ri_fs.clear_keba_failsafe_active(self.hass)
-        except Exception as _e_fs:  # noqa: BLE001 — never fail the cycle over a repair
-            _LOGGER.debug("KEBA failsafe repair check failed: %s", _e_fs)
-
-        # #432 — relay unavailability tracking + Repair issue. Mirrors the
-        # SensorReader pattern (``_sensor_unavailable_since``). Per-relay
-        # outage timer; if a configured relay stays unavailable past the
-        # 5-minute threshold, file a Repair so the user knows WHICH relay
-        # to investigate (ESP / Shelly / Modbus template switch). Cleared
-        # the moment the entity returns a real state.
-        try:
-            import time as _ri_time
-            from . import repair_issues as _ri
-            _now_mono = _ri_time.monotonic()
-            if not hasattr(self, "_heat_pump_relay_unavailable_since"):
-                self._heat_pump_relay_unavailable_since = {}
-            tracked = self._heat_pump_relay_unavailable_since
-            # v1.7.2-beta.5 (2026-06-08): one-time orphan sweep per
-            # coordinator instance. Cleans repairs left behind from a
-            # PRIOR config (e.g. user replaced `switch.old_entity` with
-            # `switch.new_entity` — the old repair stayed stuck in the
-            # registry because the per-cycle clear only addresses
-            # currently-configured entities). RienduPre #448.
-            if not getattr(self, "_heat_pump_orphan_sweep_done", False):
-                _ri.clear_orphan_heat_pump_relay_repairs(
-                    self.hass,
-                    currently_configured_ids={
-                        eid for eid in (hp_relay1, hp_relay2) if eid
-                    },
-                )
-                self._heat_pump_orphan_sweep_done = True
-            # v1.7.2-beta.2 (2026-06-07): the prior in-memory ``raised``
-            # set was reset on every reload, so once a config change
-            # cleared the underlying condition AFTER a reload, the
-            # ``clear_*`` calls never fired and the Repair stuck in the
-            # registry forever. ``async_create_issue`` and
-            # ``async_delete_issue`` are both idempotent — call them
-            # unconditionally based on current state. The only thing we
-            # still need to track in-memory is the *since-when*
-            # threshold for the unavailable timer.
-            for slot, eid, state in (
-                ("relay1", hp_relay1, relay1_state),
-                ("relay2", hp_relay2, relay2_state),
-            ):
-                if not eid:
-                    # No entity configured for this slot — clear any
-                    # stale issue from before the config change and
-                    # forget the timer.
-                    _ri.clear_heat_pump_relay_unavailable(
-                        self.hass, slot, eid or "",
-                    )
-                    continue
-                key = f"{slot}:{eid}"
-                is_bad = state in (None, "unavailable", "unknown", "entity_missing")
-                if is_bad:
-                    if key not in tracked:
-                        tracked[key] = _now_mono
-                    outage_s = _now_mono - tracked[key]
-                    if outage_s >= _ri.UNAVAILABLE_REPAIR_THRESHOLD_S:
-                        # Idempotent — re-raises with current minute
-                        # count on every cycle past threshold; HA
-                        # collapses identical creates.
-                        _ri.raise_heat_pump_relay_unavailable(
-                            self.hass, slot, eid,
-                            minutes_unavailable=int(outage_s // 60),
-                        )
-                else:
-                    tracked.pop(key, None)
-                    # Idempotent — no-op if the issue isn't currently
-                    # in the registry. Crucial across reloads.
-                    _ri.clear_heat_pump_relay_unavailable(
-                        self.hass, slot, eid,
-                    )
-            # Partial SG-Ready repair — fires when exactly one relay is
-            # set with no climate fallback. Same idempotent pattern: no
-            # in-memory flag, just always raise/clear based on current
-            # status. ``_hp_status`` is already computed above from the
-            # live config.
-            partial = _hp_status in (
-                "partial_sg_ready_only_relay1",
-                "partial_sg_ready_only_relay2",
-            )
-            if partial:
-                _ri.raise_heat_pump_partial_sg_ready(self.hass)
-            else:
-                _ri.clear_heat_pump_partial_sg_ready(self.hass)
-            # (#801) A contact pointing at a text/number/select entity needs
-            # BOTH values SEM must write. The config flow refuses to save one
-            # of them empty, but the dashboard Config card writes each field
-            # through set_option on its own — so the rule is enforced HERE,
-            # against the live config, where both surfaces meet. Idempotent,
-            # same as its siblings above.
-            from ..consts.devices import CONTACT_VALUE_SERVICES as _CVS
-            for _slot, _eid in (("relay1", hp_relay1), ("relay2", hp_relay2)):
-                _missing = []
-                if _eid and str(_eid).split(".", 1)[0] in _CVS:
-                    for _kind in ("on", "off"):
-                        if not str(self.config.get(
-                                f"heat_pump_{_slot}_{_kind}_value") or "").strip():
-                            _missing.append(_kind.upper())
-                if _missing:
-                    _ri.raise_heat_pump_contact_values_missing(
-                        self.hass, contact=_slot, entity_id=_eid,
-                        missing=" and ".join(_missing))
-                else:
-                    _ri.clear_heat_pump_contact_values_missing(
-                        self.hass, contact=_slot)
-        except Exception as e:  # noqa: BLE001 — never fail a cycle over a repair
-            _LOGGER.debug("Heat-pump repair tracking failed: %s", e)
-
-        # ── Hot water repair tracking (#454) ────────────────────────
-        # Mirror of the heat-pump repair block. Two distinct Repair
-        # surfaces:
-        #   * boiler-control entity unavailable for >5 min
-        #   * temperature sensor unavailable for >5 min
-        # Both auto-raise/clear idempotently — no in-memory ``raised``
-        # flag (lesson from beta.2/5 — flags don't survive reload).
-        try:
-            import time as _ri_time
-            from . import repair_issues as _ri
-            _now_mono = _ri_time.monotonic()
-            if not hasattr(self, "_hot_water_unavailable_since"):
-                self._hot_water_unavailable_since = {}
-            tracked_hw = self._hot_water_unavailable_since
-            # One-time orphan sweep per coordinator instance (catches
-            # stale repairs from a prior config).
-            if not getattr(self, "_hot_water_orphan_sweep_done", False):
-                _ri.clear_orphan_hot_water_repairs(
-                    self.hass,
-                    currently_configured_entity=hw_entity_cfg,
-                    currently_configured_temp_sensor=self.config.get(
-                        "hot_water_temperature_sensor"
-                    ) or None,
-                )
-                self._hot_water_orphan_sweep_done = True
-
-            hw_temp_sensor_cfg = self.config.get("hot_water_temperature_sensor") or None
-            for kind, eid in (
-                ("entity", hw_entity_cfg),
-                ("temp_sensor", hw_temp_sensor_cfg),
-            ):
-                if not eid:
-                    # Slot not configured — defensive clear of any
-                    # stale repair from before the config change.
-                    if kind == "entity":
-                        _ri.clear_hot_water_entity_unavailable(self.hass, eid or "")
-                    else:
-                        _ri.clear_hot_water_temperature_sensor_unavailable(self.hass, eid or "")
-                    continue
-                key = f"{kind}:{eid}"
-                st = self.hass.states.get(eid)
-                state_str = st.state if st else "entity_missing"
-                is_bad = state_str in (None, "unavailable", "unknown", "entity_missing")
-                if is_bad:
-                    if key not in tracked_hw:
-                        tracked_hw[key] = _now_mono
-                    outage_s = _now_mono - tracked_hw[key]
-                    if outage_s >= _ri.UNAVAILABLE_REPAIR_THRESHOLD_S:
-                        mins = int(outage_s // 60)
-                        if kind == "entity":
-                            _ri.raise_hot_water_entity_unavailable(
-                                self.hass, eid, minutes_unavailable=mins,
-                            )
-                        else:
-                            _ri.raise_hot_water_temperature_sensor_unavailable(
-                                self.hass, eid, minutes_unavailable=mins,
-                            )
-                else:
-                    tracked_hw.pop(key, None)
-                    if kind == "entity":
-                        _ri.clear_hot_water_entity_unavailable(self.hass, eid)
-                    else:
-                        _ri.clear_hot_water_temperature_sensor_unavailable(self.hass, eid)
-        except Exception as e:  # noqa: BLE001 — never fail a cycle over a repair
-            _LOGGER.debug("Hot-water repair tracking failed: %s", e)
-
-        # Phase 8: Consumption/solar predictor (#3)
-        try:
-            now = dt_util.now()
-            # (#1082) the hour's temperature teaches the load-per-degree
-            # slope always; the plans use it only behind the soak flag
-            _t_now = self._outdoor_temperature_or_none()
-            self._predictor.set_temperature(
-                self._temperature_at,
-                bool((self.config or {}).get(CONF_TEMPERATURE_LOAD_FORECAST,
-                                             DEFAULT_TEMPERATURE_LOAD_FORECAST)))
-            self._maybe_refresh_temperature_forecast()
-            self._predictor.observe(
-                now,
-                consumption_w=power.home_consumption_power,
-                solar_w=power.solar_power,
-                temp_c=_t_now,
-            )
-            # Feed EV consumption predictor (#106) — deduplicates by day
-            if hasattr(energy, "daily_ev") and energy.daily_ev > 0:
-                self._predictor.observe_ev(now, energy.daily_ev)
-        except (ValueError, TypeError) as e:
-            _LOGGER.debug("Predictor observation failed: %s", e)
-
-        return (
-            forecast_data, tracker_data, tariff_data, surplus_data,
-            pv_data, assistant_data, heat_pump_data,
-            hot_water_data,
-        )
-
-    def _tick_appliance_scheduler(self) -> None:
-        """Advance appliance schedules one cycle (#653).
-
-        The scheduler is lazily created by the ``schedule_appliance``
-        service, so on the overwhelming majority of installs this is a
-        single ``getattr`` returning ``None``. It is deliberately
-        fail-soft: a scheduler fault must not take the coordinator cycle
-        down with it, because the cycle is also what publishes every
-        sensor in the integration.
-        """
-        scheduler = getattr(self, "_appliance_scheduler", None)
-        if scheduler is None:
-            return
-        try:
-            scheduler.update_schedules()
-        except Exception as err:
-            # Covered by test_a_scheduler_fault_does_not_kill_the_cycle.
-            _LOGGER.warning("Appliance scheduler tick failed: %s", err)
-
-    def _per_battery_config(self, idx: int, count: int = 1) -> dict:
+    def _per_battery_config(self, idx: int, count: int = 1) -> dict[str, Any]:
         """Config for the battery at position ``idx`` with per-battery
         control entities overlaid (#523 multi-battery).
 
@@ -9826,7 +9141,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
         where nothing was captured.
         """
         cfg = self.config
-        overrides: dict = {}
+        overrides: dict[str, Any] = {}
         # Control-entity overlays (force-discharge / discharge-limit /
         # strategy). (#1089) Only while more than one battery runs NOW: a
         # home down to one battery shows the one shared entity, and a slot
@@ -9865,7 +9180,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
         # readers resolve it (``reserve_soc_of``, mode → ``auto``).
         return {**cfg, **overrides} if overrides else cfg
 
-    def _charge_end_soc(self, cfg: dict) -> "float | None":
+    def _charge_end_soc(self, cfg: dict[str, Any]) -> "float | None":
         """(#1166) The pack's own end-of-charge level, or ``None``.
 
         Read from ``battery_charge_end_soc_entity`` — this battery's, via
@@ -9883,227 +9198,13 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
         except (TypeError, ValueError, AttributeError):
             return None
 
-    def _discharge_end_soc(self, cfg: dict) -> "float | None":
+    def _discharge_end_soc(self, cfg: dict[str, Any]) -> "float | None":
         """(#1358) See ``_discharge_end_reading``."""
         return _discharge_end_reading(self, cfg)
 
     def _battery_floor(self) -> "tuple[float, str]":
         """(#1358) See ``_battery_floor_for``."""
         return _battery_floor_for(self)
-
-    def _finish_manual_battery_modes(
-        self, battery_items, soc_read: dict, count: int,
-        power_read: "dict | None" = None, site=None,
-    ) -> None:
-        """(#1131) Put a battery back on Auto when its manual job is done.
-
-        Force charge stayed on at 100 %: the house took 1 % and SEM bought it
-        back from the grid at once, for as long as nobody changed the mode.
-        Force discharge did the same at the reserve with the next day's sun.
-        Each is one job; ``manual_mode_done`` says when it is finished.
-
-        A mode write, not a command — the same as picking Auto by hand, so the
-        cycle that follows decides as Auto and stops the forced op SEM
-        started (#1066). It reads the user's mode, before the VPP override is
-        laid over it: a grid event's force charge is the event's, and never
-        moves the select. The store written is the one ``_per_battery_config``
-        reads, so the control on screen shows it.
-
-        One control, one job: with a per-battery select each battery ends its
-        own mode; the one shared select ends only when EVERY battery it drives
-        is done (review: b1 full must not stop b2's charge at 60 %). The done
-        state must hold ``BATTERY_SOC_STEP_CONFIRM_READS`` cycles in a row, so
-        one bad read (a unit's 0 % blink) does not end a sale for good.
-
-        (#1164) A pack whose inverter stops below 100 % never got there, so
-        its Force charge never ended. A charge is also done once the pack
-        has taken no more for ``MANUAL_CHARGE_STALL_S`` at a high level,
-        while SEM's charge was on (``charge_stall_read``). The window runs
-        on this cycle's readings against what the actuator last sent: the
-        command before this cycle is what the pack was answering.
-        ``power_read`` says, per battery id, whether that battery's own
-        power sensor was read; the window ends on any other answer. So does
-        a gap of more than ``MANUAL_CHARGE_STALL_GAP_S`` between two checks.
-        (#1167) It is a map and nothing else: one fleet flag let a dark
-        sensor on one pack stop the check of every pack.
-
-        (#1166) A pack whose inverter stops it below 90 % stalls from its
-        own end level (``battery_charge_end_soc_entity``, per battery) less
-        a small margin; with no level read, 90 % as before.
-
-        (#1165) A sale ends the same way when the inverter stops it above
-        the reserve (its own lower level): the pack sends no more while the
-        home buys from the grid with no sun (``sale_stall_read``). ``site``
-        is this cycle's ``(grid import W, sun W)``, or ``None`` when those
-        reads are no measurement. It is the home's, not a pack's: it says
-        no export limit can be what holds the pack back.
-        """
-        from .decide_battery import (
-            charge_stall_read, charge_stall_soc, charge_stall_step, forced_ops,
-            manual_mode_done, sale_stall_read, sale_stall_step,
-        )
-        from ..consts.core import BATTERY_SOC_STEP_CONFIRM_READS
-        if self.config_entry is None or not battery_items:
-            self._manual_charge_stalls = {}
-            self._manual_sale_stalls = {}
-            return          # too early to persist anything
-        streaks = getattr(self, "_manual_done_streaks", None)
-        if not isinstance(streaks, dict):
-            streaks = self._manual_done_streaks = {}
-        per_battery = has_per_battery_controls(self, count)
-        if per_battery and count < 2:
-            # A cold start runs one synthetic battery on the fleet level
-            # while the per-battery selects own each unit: no unit's level
-            # is known, so no unit's job is finished.
-            streaks.clear()
-            self._manual_charge_stalls = {}
-            self._manual_sale_stalls = {}
-            return
-        stalls = getattr(self, "_manual_charge_stalls", None)
-        stalls = stalls if isinstance(stalls, dict) else {}
-        sales = getattr(self, "_manual_sale_stalls", None)
-        sales = sales if isinstance(sales, dict) else {}
-        power_read = power_read if isinstance(power_read, dict) else {}
-        adapters = getattr(self, "_battery_adapters", None)
-        adapters = adapters if isinstance(adapters, dict) else {}
-        # Observer sends nothing, so nothing was asked of the pack.
-        commands = not bool(getattr(self, "_observer_mode", False))
-        now_s = _manual_stall_clock()
-        from . import plan_override as _po
-        _ov_now = dt_util.now()
-        _ovs = getattr(self, "_plan_overrides", None)
-        _ovs = _ovs if isinstance(_ovs, dict) else {}
-        new_stalls: dict = {}
-        new_sales: dict = {}
-        stalled_ids: set = set()
-        done: list = []
-
-        def _asked(adapter, attr):
-            # What actuate_battery last SENT this battery (0 when it sent a
-            # stop, held one, or sent anything else).
-            w = getattr(adapter, attr, 0.0)
-            return (0.0 if isinstance(w, bool) or not isinstance(w, (int, float))
-                    else w)
-
-        def _own_limit(adapter):
-            # (#1165 review) The discharge limit SEM last wrote (-1: none).
-            # A value that is no number may be a limit: read it as 0 W.
-            # One entity for both the limit and the sale power the adapter
-            # really writes is the sale's own register: the sale wrote over
-            # that limit (#1175). A sale by a service writes no entity.
-            sale_eid = getattr(adapter, "sale_setpoint_entity", None)
-            sale_eid = sale_eid() if callable(sale_eid) else ""
-            limit_eid = getattr(adapter, "_discharge_control_entity", None)
-            if limit_eid and limit_eid == sale_eid:
-                return -1.0
-            w = getattr(adapter, "last_discharge_limit_w", -1.0)
-            return (0.0 if isinstance(w, bool) or not isinstance(w, (int, float))
-                    else w)
-
-        for idx, (battery_id, runtime) in enumerate(battery_items):
-            cfg = self._per_battery_config(idx, count)
-            mode = str(cfg.get("battery_mode", "auto") or "auto").lower()
-            soc = getattr(runtime, "last_known_soc", None)
-            is_read = bool(soc_read.get(battery_id, False))
-            own_w = getattr(runtime, "last_known_w", None)
-            own_power_read = power_read.get(battery_id) is True
-            adapter = adapters.get(battery_id)
-            stalled = False
-            # (#1085) A one-off "force" rides the same road as Force charge,
-            # so it must end the same way: at the target, or on a stall.
-            _ov = _po.active_override(_ovs, battery_id, _ov_now)
-            by_override = (_ov is not None and _ov.action == "force"
-                           and mode != "off")
-            if mode == "force_charge" or by_override:
-                window, stalled = charge_stall_step(
-                    stalls.get(battery_id), now_s, soc, charge_stall_read(
-                        soc, own_w, soc_read=is_read,
-                        power_read=own_power_read,
-                        asked_w=_asked(adapter, "_sem_charge_asked_w"),
-                        sem_charging=(forced_ops(adapter)[0]
-                                      if commands else None),
-                        stall_soc=charge_stall_soc(
-                            self._charge_end_soc(cfg))))
-                if window is not None:
-                    new_stalls[battery_id] = window
-            elif mode == "force_discharge":
-                window, stalled = sale_stall_step(
-                    sales.get(battery_id), now_s, soc, sale_stall_read(
-                        soc, own_w, soc_read=is_read,
-                        power_read=own_power_read,
-                        asked_w=_asked(adapter, "_sem_discharge_asked_w"),
-                        sem_selling=(forced_ops(adapter)[1]
-                                     if commands else None),
-                        site=site, limit_w=_own_limit(adapter)))
-                if window is not None:
-                    new_sales[battery_id] = window
-            if stalled:
-                stalled_ids.add(battery_id)
-            done.append((mode, manual_mode_done(
-                mode, soc, soc_read=is_read, reserve=reserve_soc_of(cfg),
-                charge_stalled=stalled and mode == "force_charge",
-                sale_stalled=stalled and mode == "force_discharge")))
-            if by_override:
-                okey = ("override", battery_id)
-                if manual_mode_done("force_charge", soc, soc_read=is_read,
-                                    reserve=reserve_soc_of(cfg),
-                                    charge_stalled=stalled):
-                    n_ov = streaks.get(okey, (None, 0))[1] + 1
-                    if n_ov >= BATTERY_SOC_STEP_CONFIRM_READS:
-                        streaks.pop(okey, None)
-                        self._plan_overrides = _po.clear_override(
-                            self._plan_overrides, battery_id)
-                        if self._storage is not None:
-                            self._storage.set_plan_overrides(
-                                _po.serialize(self._plan_overrides))
-                        _LOGGER.info(
-                            "Battery %s: forced charge finished at %s%% — "
-                            "plan override ended (#1085)", battery_id, soc)
-                    else:
-                        streaks[okey] = ("force_charge", n_ov)
-                else:
-                    streaks.pop(okey, None)
-        self._manual_charge_stalls = new_stalls
-        self._manual_sale_stalls = new_sales
-        # Each control and the batteries it drives.
-        groups = ({idx: [idx] for idx in range(len(done))} if per_battery
-                  else {None: list(range(len(done)))})
-        for key, members in groups.items():
-            mode = done[members[0]][0]
-            if not all(done[i][1] for i in members):
-                streaks.pop(key, None)
-                continue
-            prev_mode, prev_n = streaks.get(key, (None, 0))
-            n_reads = prev_n + 1 if prev_mode == mode else 1
-            if n_reads < BATTERY_SOC_STEP_CONFIRM_READS:
-                streaks[key] = (mode, n_reads)
-                continue
-            streaks.pop(key, None)
-            from .. import persist_global_option, persist_per_battery_option
-            if key is None:
-                persist_global_option(
-                    self.hass, self.config_entry, self, "battery_mode",
-                    DEFAULT_BATTERY_MODE)
-            else:
-                slugs = getattr(self, "battery_control_slugs", None)
-                n = max(count, len(slugs) if isinstance(slugs, tuple) else 0)
-                persist_per_battery_option(
-                    self.hass, self.config_entry, self, key, "battery_modes",
-                    DEFAULT_BATTERY_MODE, n)
-            _LOGGER.info(
-                "Battery %s: %s finished at %s%s — mode back to %s (#1131)",
-                "all" if key is None else battery_items[key][0], mode,
-                ", ".join(f"{float(battery_items[i][1].last_known_soc):.0f}%"
-                          for i in members),
-                ((" (the pack took no more charge, #1164)"
-                  if mode == "force_charge" else
-                  " (the pack sent no more, #1165)")
-                 if any(battery_items[i][0] in stalled_ids for i in members)
-                 else ""),
-                DEFAULT_BATTERY_MODE)
-            for i in members:
-                self._manual_charge_stalls.pop(battery_items[i][0], None)
-                self._manual_sale_stalls.pop(battery_items[i][0], None)
 
     def _arbitrage_enabled(self, battery_count: int = 0) -> bool:
         """(#533 / #638 C6+C7) Can battery→grid arbitrage act on THIS install?
@@ -10169,6 +9270,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
         # ends every pack's sale on it
         sales = getattr(self, "_device_sales_obj", None)
         if not isinstance(sales, dict):
+            self._device_sales_obj: dict[Any, Any]
             sales = self._device_sales_obj = {}
         ctx["device_sales"] = sales
         # (#1183) Which brand drives this battery is asked of its own
@@ -10192,7 +9294,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
                 )
         return ctx
 
-    def _battery_own_entities(self, index: int) -> tuple:
+    def _battery_own_entities(self, index: int) -> tuple[Any, ...]:
         """(#1183) The entities that are the battery at ``index``'s alone.
 
         Its Energy Dashboard sensor (``battery_units``, the order of its
@@ -10201,7 +9303,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
         per-battery control list. Never a shared key: in a home of several
         batteries the global keys may be another battery's.
         """
-        own: list = []
+        own: list[Any] = []
         ed = getattr(self, "_energy_dashboard_config", None)
         units = battery_units(ed)
         if 0 <= index < len(units):
@@ -10218,7 +9320,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
         return tuple(dict.fromkeys(
             eid for eid in own if isinstance(eid, str) and eid))
 
-    def _charge_target_hold(self):
+    def _charge_target_hold(self) -> Any:
         """(#1180) The charge-target number as SEM found it, for the whole
         entry. Persisted, like the pacer's capture (#949): an HA restart
         never unloads the entry, so the number still carries SEM's value
@@ -10230,6 +9332,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
         from .battery_adapters.charge_target import ChargeTargetHold
         entry_id = str(getattr(
             getattr(self, "config_entry", None), "entry_id", "") or "")
+        store: Any
         store = None
         if entry_id:
             try:
@@ -10242,7 +9345,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
             configured=(self.config.get("battery_target_soc_entity", ""),))
         return hold
 
-    def _forced_charge_record(self):
+    def _forced_charge_record(self) -> Any:
         """(#1181) The switches and mode selects SEM turned on for a grid
         charge, for the whole entry. Persisted for the same reason as the
         charge target: an HA restart never unloads the entry, so the next
@@ -10254,6 +9357,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
         from .battery_adapters.charge_record import ForcedChargeRecord
         entry_id = str(getattr(
             getattr(self, "config_entry", None), "entry_id", "") or "")
+        store: Any
         store = None
         if entry_id:
             try:
@@ -10264,7 +9368,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
         record = self._forced_charge_record_obj = ForcedChargeRecord(store)
         return record
 
-    def _battery_hold_record(self):
+    def _battery_hold_record(self) -> Any:
         """(#1362) The selects SEM turned to a hold option, for the whole
         entry: the grid charge's record class in its own file, so a restore
         of one never waits for the other."""
@@ -10274,6 +9378,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
         from .battery_adapters.charge_record import ForcedChargeRecord
         entry_id = str(getattr(
             getattr(self, "config_entry", None), "entry_id", "") or "")
+        store: Any
         store = None
         if entry_id:
             try:
@@ -10284,7 +9389,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
         record = self._battery_hold_record_obj = ForcedChargeRecord(store)
         return record
 
-    def _warn_battery_entity_collision(self, battery_id: str, pbc: dict) -> None:
+    def _warn_battery_entity_collision(self, battery_id: str, pbc: dict[str, Any]) -> None:
         """Warn (once per entity) when two batteries share a control entity.
 
         #531: per-battery control assumes each unit drives its OWN
@@ -10321,7 +9426,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
             else:
                 seen[ent] = battery_id
 
-    def _compute_arbitrage_signals(self, power) -> "ArbitrageSignals":
+    def _compute_arbitrage_signals(self, power: PowerReadings) -> "ArbitrageSignals":
         """Compute the battery→grid arbitrage market signals in ONE place
         (#533) so the arbitrage decision reads them off the view instead of
         ad-hoc tariff/power reads scattered in the pipeline. Pure-ish: reads
@@ -10371,197 +9476,27 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
             storable=storable,
         )
 
-    # ── VPP grid-event dispatch (#580) ───────────────────────────────
-
-    def _snapshot_vpp_states(self) -> dict:
-        """Raw states of the wired VPP entities (None when unset/missing)."""
-        out = {}
-        for cfg_key, name in (
-            ("vpp_event_active_entity", "event_active"),
-            ("vpp_direction_entity", "direction"),
-            ("vpp_event_end_entity", "event_end"),
-            ("vpp_pre_event_entity", "pre_event"),
-        ):
-            eid = self.config.get(cfg_key) or ""
-            st = self.hass.states.get(eid) if eid else None
-            out[name] = st.state if st is not None else None
-        return out
-
-    def _vpp_apply_battery_override(self, pbc: dict) -> dict:
-        """Merge the per-cycle VPP battery override into one battery's view
-        config (#580).
-
-        The override rides the EXISTING manual-mode road in decide_battery:
-        ``battery_mode=force_discharge`` (respects the reserve floor, falls
-        to NORMAL at/below it) or ``force_charge`` (max accepted power). A
-        battery the user set to ``off`` stays hands-off — the user's opt-out
-        outranks the grid event. Reserve = max(user's per-battery reserve,
-        ``vpp_reserve_soc``) so VPP can only tighten, never loosen, the
-        floor. Returns a NEW dict; the input is never mutated."""
-        override = getattr(self, "_vpp_battery_override", None)
-        if not override:
-            return pbc
-        if str(pbc.get("battery_mode", "auto") or "auto").lower() == "off":
-            return pbc
-        merged = {**pbc, **override}
-        if "battery_reserve_soc" in override:
-            try:
-                user_reserve = reserve_soc_of(pbc)   # (#1071) unset = 20 %
-            except (TypeError, ValueError):
-                user_reserve = DEFAULT_BATTERY_RESERVE_SOC
-            merged["battery_reserve_soc"] = max(
-                float(override["battery_reserve_soc"]), user_reserve,
-            )
-        return merged
-
-    async def _vpp_notify(self, message: str) -> None:
-        """Event start/end notification via the existing helper (best-effort,
-        honours the global mobile-notifications opt-in)."""
-        if not self.config.get("enable_mobile_notifications", False):
-            return
-        try:
-            await self._notification_manager._send_mobile_notification(
-                message, group="sem_alerts",
-            )
-        except Exception as e:  # noqa: BLE001
-            _LOGGER.debug("VPP notification failed: %s", e)
-
-    async def _run_vpp_dispatch(self, power, energy) -> None:
-        """Per-cycle VPP evaluation + override plumbing (#580).
-
-        Calls the pure core with (config, entity-state snapshot, battery
-        SOC, now), advances the dispatcher (phase edges + per-event energy
-        accounting), then sets the three per-cycle override flags the
-        existing control paths consume:
-
-        * ``_vpp_ev_override``      → ``_effective_charge_mode_for``
-        * ``_vpp_battery_override`` → ``_vpp_apply_battery_override``
-        * ``_vpp_shed_loads``       → surplus-controller peak posture
-
-        Observer mode (default) leaves all three cleared — the decision is
-        computed, logged, notified and published, but actuates NOTHING."""
-        from .vpp_dispatch import VppDispatcher, evaluate_vpp
-
-        # Reset per-cycle flags first — they must never survive a cycle in
-        # which the evaluation didn't (re-)assert them.
-        self._vpp_ev_override = None
-        self._vpp_battery_override = None
-        self._vpp_shed_loads = False
-
-        if not bool(self.config.get("vpp_enabled", False)):
-            self._vpp_publish = {"vpp_event": "idle",
-                                 "vpp_event_observer": True}
-            return
-
-        if getattr(self, "_vpp_dispatcher", None) is None:
-            stored = self._storage.get_vpp_events() if self._storage else []
-            self._vpp_dispatcher = VppDispatcher(events=stored)
-
-        now = dt_util.now()
-        soc = getattr(power, "battery_soc", None)
-        # The event stays open on a dark cycle; only the force op pauses.
-        # DARK-SOC: action — a VPP discharge may not ride a held SOC (#932)
-        if getattr(power, "battery_soc_unavailable", False):
-            soc = None
-        decision = evaluate_vpp(
-            self.config, self._snapshot_vpp_states(), soc, now,
-        )
-        # Belt: the GLOBAL observer mode outranks vpp_observer_mode — a
-        # hands-off install must never actuate through the VPP road either
-        # (2026-07-18 incident class: an unprotected reload window let a
-        # non-observer VPP test reach the real inverter).
-        if getattr(self, "_observer_mode", False) and not decision.observer:
-            from dataclasses import replace as _dc_replace
-            decision = _dc_replace(decision, observer=True)
-
-        out = self._vpp_dispatcher.update(
-            decision,
-            grid_import_kwh=float(
-                getattr(energy, "daily_grid_import", 0.0) or 0.0),
-            grid_export_kwh=float(
-                getattr(energy, "daily_grid_export", 0.0) or 0.0),
-            now=now,
-        )
-
-        # ── per-cycle overrides (actuation) — observer mode sets none ──
-        kinds = {a.kind for a in decision.actions}
-        if not decision.observer:
-            if "pause_ev" in kinds:
-                self._vpp_ev_override = "pause"
-            elif "boost_ev" in kinds:
-                self._vpp_ev_override = "boost"
-            if "force_discharge" in kinds:
-                self._vpp_battery_override = {
-                    "battery_mode": "force_discharge",
-                    "battery_reserve_soc": float(
-                        self.config.get("vpp_reserve_soc", 20) or 20),
-                }
-            elif "force_charge" in kinds:
-                self._vpp_battery_override = {"battery_mode": "force_charge"}
-            self._vpp_shed_loads = "shed_loads" in kinds
-
-        # ── transition logging + notifications ─────────────────────────
-        verb = "WOULD dispatch" if decision.observer else "dispatching"
-        if out["transition"] == "start":
-            plan = ", ".join(sorted(kinds)) or "nothing"
-            msg = (f"VPP event started ({decision.direction}) — "
-                   f"{verb}: {plan}")
-            _LOGGER.info("%s :: %s", msg, decision.reason)
-            await self._vpp_notify(msg)
-        elif out["transition"] == "end":
-            ev = out.get("event") or {}
-            msg = (f"VPP event ended ({ev.get('direction')}) — delivered "
-                   f"{float(ev.get('kwh', 0.0) or 0.0):.2f} kWh"
-                   + (" (observer — not dispatched)" if ev.get("observer")
-                      else ""))
-            _LOGGER.info(msg)
-            await self._vpp_notify(msg)
-        elif out["transition"] == "boot_reconcile":
-            _LOGGER.warning(
-                "VPP: stale open event record closed on boot — a restart "
-                "interrupted an event window (accounting reconciled; force "
-                "ops are cleared by the battery adapters' normal teardown)"
-            )
-        # log each non-event phase transition once (pre_event / back to idle)
-        prev_phase = getattr(self, "_vpp_prev_phase", "idle")
-        if decision.phase != prev_phase and out["transition"] is None:
-            _LOGGER.info(
-                "VPP phase %s → %s — %s (%s)", prev_phase, decision.phase,
-                verb, decision.reason,
-            )
-        self._vpp_prev_phase = decision.phase
-
-        # gate-stuck sanity cap — warn once per stuck episode
-        if decision.gate_stuck:
-            if not getattr(self, "_vpp_stuck_warned", False):
-                _LOGGER.warning("VPP: %s", decision.reason)
-                self._vpp_stuck_warned = True
-        else:
-            self._vpp_stuck_warned = False
-
-        # persist event history (energy store already delay-saves each cycle)
-        if out["events_changed"] and self._storage:
-            self._storage.set_vpp_events(self._vpp_dispatcher.events)
-
-        self._vpp_publish = self._vpp_dispatcher.publish_state(decision)
-
-    def _ev_help_allowed(self, power) -> bool:
+    def _ev_help_allowed(self, power: PowerReadings) -> bool:
         """(#1381) May the pack feed the connected cars? True with no car
         connected, else when at least one connected charger's own switch
         allows it (the per-charger loop still offers the pack only to those)."""
         from .build_view import _battery_may_assist_ev
         from .ev_availability import charger_state
+        # (#1469) the battery brake, per charger: the car the "no cheaper
+        # hour" step drives does not let the pack help it
+        braked = _no_cheaper_driving(self)
         seen = False
         for cfg in (self.config.get("ev_chargers") or []):
             cid = str((cfg or {}).get("id") or "")
             if not cid or not bool(charger_state(cid, power, self.config, "connected")):
                 continue
             seen = True
-            if _battery_may_assist_ev(self.config, cfg):
+            # a car the step drives does not let the pack help it
+            if cid not in braked and _battery_may_assist_ev(self.config, cfg):
                 return True
         return not seen
 
-    def _ev_pack_modes(self, power) -> list:
+    def _ev_pack_modes(self, power: PowerReadings) -> list[Any]:
         """(#1130) For each CONNECTED charger: does its mode take the pack?
 
         A mode is the user's consent for the pack to feed that car — the
@@ -10591,10 +9526,12 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
                 mode = None
             # (#1381) the charger's own battery-help switch is part of its consent
             from .build_view import _battery_may_assist_ev
-            out.append(mode in takers and _battery_may_assist_ev(self.config, cfg))
+            # (#1469) a car the "no cheaper hour" step drives takes no pack
+            out.append(mode in takers and cid not in _no_cheaper_driving(self)
+                       and _battery_may_assist_ev(self.config, cfg))
         return out
 
-    def _ev_drew_recently(self, power) -> bool:
+    def _ev_drew_recently(self, power: PowerReadings) -> bool:
         """(#1199) Did any car draw in the last ``EV_CLAMP_HOLD_S``? A
         restart counts as a draw, so the cap holds for one window first."""
         now = _ev_draw_clock()
@@ -10613,12 +9550,12 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
             self._ev_last_draw_at = last = now
         return now - last <= EV_CLAMP_HOLD_S
 
-    def _ev_wants_pack(self, power) -> bool:
+    def _ev_wants_pack(self, power: PowerReadings) -> bool:
         """(03.09) Is any CONNECTED charger in a mode that takes the pack?
         The battery-side discharge clamp (``decide_battery``) reads it."""
         return any(self._ev_pack_modes(power))
 
-    def _ev_pack_shared_w(self, power):
+    def _ev_pack_shared_w(self, power: PowerReadings) -> float | None:
         """(#1130) The pack's output a car may have, when a connected car
         must NOT have it: the assist the chargers that take the pack were
         offered this cycle (``ChargerDecision.assist_w``, summed in device
@@ -10630,10 +9567,12 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
         modes = self._ev_pack_modes(power)
         if not modes or all(modes):
             return None
+        # (#1469) the brake holds the pack at the house plus this share, so a
+        # car the step drives gets none while a helped car keeps its own
         return max(0.0, float(
             getattr(self, "_assist_committed_w_per_cycle", 0.0) or 0.0))
 
-    def _day_home_w_at(self, now, energy=None):
+    def _day_home_w_at(self, now: datetime, energy: Any = None) -> Any:
         """(#820) The house draw a DAY ledger prices its surplus against.
 
         ``build_day_slots`` computes ``surplus = solar - home_w_at(t)`` and
@@ -10661,7 +9600,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
         except Exception:  # noqa: BLE001
             flat_w = 300.0
 
-        def _at(t):
+        def _at(t: datetime) -> float:
             if hourly:
                 i = int((t - now).total_seconds() // 3600)
                 if (0 <= i < len(hourly)
@@ -10690,7 +9629,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
         """
         return float(self.config.get("electricity_export_rate", 0.075) or 0.0)
 
-    def _export_rate_at(self):
+    def _export_rate_at(self) -> Callable[[Any], float]:
         """(#1162) The feed-in price per slot, for every day-slot builder.
 
         ``_configured_export_rate`` is the number typed into the config. On
@@ -10729,7 +9668,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
         except Exception:  # noqa: BLE001 — not a number is unknown
             return False
 
-    def _thin_sun_for(self, cid: str, charger_cfg: Any):
+    def _thin_sun_for(self, cid: str, charger_cfg: Any) -> ThinSun | None:
         """(#1411) The live inputs of the thin-sun rule for one charger, or
         None (= not evaluated, the rule stays off).
 
@@ -10756,6 +9695,10 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
             started = _thin_sun_started(self, cid)
             in_block, block_near, _end = _thin_sun_block_state(
                 getattr(self, "_energy_plan_shadow", None), cid, now)
+            # (#1469) the same plan, read for a plain grid block now
+            grid_now, grid_near, _gend = _thin_sun_block_state(
+                getattr(self, "_energy_plan_shadow", None), cid, now,
+                grid=True)
             block_s = _thin_sun_min_block_s(self)
             import_now = tariff_price_at(prov, now)
             cheapest = refs.cheapest_after(now)
@@ -10789,6 +9732,11 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
                 sun_mean_w=_thin_sun_sun_mean(self, cid, now),
                 price_blind_share=price_blind_share,
                 min_block_s=block_s,
+                grid_block_now=grid_now,
+                grid_block_near=grid_near,
+                later_prices_known=refs.prices_known_after(now),
+                session_kind=(rec.get("kind") if isinstance(
+                    (rec := _thin_sun_rec(self, cid)), dict) else None),
             )
         except Exception:  # noqa: BLE001 — a rule input must never cost a cycle
             return None
@@ -10852,7 +9800,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
             return None
 
     # ── arc #921 inputs to the sink verdicts ───────────────────────────
-    def _ev_departure_dt(self):
+    def _ev_departure_dt(self) -> datetime | None:
         """(#892) The configured departure as a datetime — today, or tomorrow
         once it has passed — or None when no departure entity is set/readable."""
         ent = self.config.get("ev_departure_time_entity", "")
@@ -10867,10 +9815,24 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
         dep = now.replace(hour=h, minute=m, second=0, microsecond=0)
         return dep if dep > now else dep + timedelta(days=1)
 
+    def _keep_full_tonight(self) -> bool:
+        """(#1439) "Keep the battery full until the cheap hours end" applies
+        now: the switch is on and the coming sun does not refill the pack.
+        One answer for the live house verdict and every plan ledger
+        (``sink_verdicts.keep_full_tonight``). Switch off: nothing is read."""
+        from .sink_verdicts import keep_full_tonight
+        if not bool(self.config.get("battery_keep_full_to_cheap_end", False)):
+            return False
+        try:
+            return keep_full_tonight(
+                True, self._sun_refills_whole_pack(next_day_only=True))
+        except Exception:  # noqa: BLE001 — no forecast to ask is "little sun"
+            return keep_full_tonight(True, None)
+
     def _forecast_refills_pack(self) -> bool:
         """(#892) Will today's remaining forecast put back what a morning window
         takes? Conservative on purpose: an unknown forecast is False."""
-        _fd = getattr(getattr(self, "_forecast_reader", None), "forecast_data", None)
+        _fd = available_forecast(self)
         remaining = getattr(_fd, "forecast_remaining_today_kwh", None)
         cap = float(getattr(self, "battery_capacity_kwh", 0.0) or 0.0)
         if remaining is None or cap <= 0:
@@ -10882,7 +9844,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
     #: names a warning level — the ratio its own defaults keep.
     _PEAK_HOLD_TARGET_RATIO = DEFAULT_WARNING_PEAK_LEVEL / DEFAULT_TARGET_PEAK_LIMIT
 
-    def _peak_hold_inputs(self, power) -> dict:
+    def _peak_hold_inputs(self, power: PowerReadings) -> dict[str, Any]:
         """(#970) What the house verdict needs for the peak hold — ``{}``
         while the switch is off, so an install that never turned it on reads
         nothing and can fail on nothing here."""
@@ -10919,6 +9881,12 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
                     target_kw = warning_kw
             except Exception:  # noqa: BLE001 — no level, the ratio stands
                 pass
+        # (#1559) never above what the slot allowance lets the house buy: a
+        # warning level within the hysteresis of the limit said "up to
+        # 5400 W" while the meter was held at 5300.
+        shed_w = self._shed_ceiling_w(limit_kw)
+        if shed_w is not None:
+            return min(target_kw * 1000.0, shed_w)
         return target_kw * 1000.0
 
     def _peak_hold_was_released(self) -> bool:
@@ -10932,7 +9900,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
                 self._peak_hold_released = False
         return bool(self._peak_hold_released)
 
-    def _note_peak_hold(self, verdict) -> None:
+    def _note_peak_hold(self, verdict: SinkVerdict | None) -> None:
         """(#970) Remember whether the hold let go. Only a cycle that judged
         the level moves it: a dear hour, an unread level or a missing budget
         say nothing about it, so a pack inside the return gap stays let go."""
@@ -10950,37 +9918,278 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
                 except Exception:  # noqa: BLE001 — a save must not end a cycle
                     pass
 
-    def _sun_refills_whole_pack(self) -> Optional[bool]:
+    def _sun_refills_whole_pack(self, next_day_only: bool = False) -> Optional[bool]:
         """(#970) Does the coming sun refill the pack from its reserve, after
         the house has taken its share? ``None``: no forecast to ask.
+
+        (#1439) ``next_day_only``: only the NEXT daylight counts — today's
+        rest before today's sunset (after midnight that is the whole coming
+        day), tomorrow's after it. The default keeps the better of the two,
+        which after midnight is the day AFTER the coming one.
 
         The better of what is left of today and tomorrow, each less the
         house's expected draw over those sun hours — the same hourly profile
         the day ledgers price their surplus against (``_day_home_w_at``).
         A forecast that only covers the house refills nothing. A forecast
         that reads 0, or a day with no sun frame, is False: the hold stays."""
-        reader = getattr(self, "_forecast_reader", None)
-        _fd = getattr(reader, "forecast_data", None)
-        if reader is None or _fd is None or getattr(reader, "available", False) is not True:
+        # asked of the class: a stand-in built from a few bound methods
+        # (the tests' coordinators) has this one and not its helper
+        nets = SEMCoordinator._coming_sun_net_kwh(self, next_day_only)
+        if nets is None:
+            return None
+        if not nets:
+            return False
+        try:
+            cap = float(getattr(self, "battery_capacity_kwh", 0.0) or 0.0)
+            need = cap * (1.0 - float(_battery_floor_for(self)[0]) / 100.0)
+        except Exception:  # noqa: BLE001 — an estimate that fails refills nothing
+            return False
+        return cast("Optional[bool]", max(nets) >= need)
+
+    def _coming_sun_net_kwh(self, next_day_only: bool = False) -> Optional[list[Any]]:
+        """(#970, #1362) The coming sun after the house's share, in kWh: one
+        figure per daylight asked (see ``_sun_refills_whole_pack``).
+        ``None``: no forecast to ask. ``[]``: no pack, no sun frame, or an
+        estimate that failed."""
+        # (#1362) availability is the data's word, not the reader's
+        _fd = available_forecast(self)
+        if _fd is None:
             return None
         cap = float(getattr(self, "battery_capacity_kwh", 0.0) or 0.0)
         sunrise, sunset = self._pacing_day_start(), self._pacing_horizon_end()
         if cap <= 0 or sunrise is None or sunset is None or sunset <= sunrise:
-            return False
+            return []
         try:
             now = dt_util.now()
             left = float(getattr(_fd, "forecast_remaining_today_kwh", 0.0) or 0.0)
             tomorrow = float(getattr(_fd, "forecast_tomorrow_kwh", 0.0) or 0.0)
-            need = cap * (1.0 - float(_battery_floor_for(self)[0]) / 100.0)
             day = timedelta(days=1)
             nets = [tomorrow - self._house_kwh_between(sunrise + day, sunset + day)]
             if now < sunset:
-                nets.append(left - self._house_kwh_between(max(now, sunrise), sunset))
+                today = left - self._house_kwh_between(max(now, sunrise), sunset)
+                nets = [today] if next_day_only else nets + [today]
         except Exception:  # noqa: BLE001 — an estimate that fails refills nothing
-            return False
-        return max(nets) >= need
+            return []
+        return nets
 
-    def _house_kwh_between(self, start, end) -> float:
+    def _coming_daylights(self) -> list[Any]:
+        """(#1362) The coming daylights for ``DearHoldTracker``, in order:
+        what is left of today while the sun is up (after midnight, the
+        whole coming day), the day after it, and one more that no forecast
+        reaches. Each with its sun after the house's share; ``None`` where
+        no forecast says or the estimate failed. ``[]``: no sun frame."""
+        from .dear_hold import Daylight
+        sunrise, sunset = self._pacing_day_start(), self._pacing_horizon_end()
+        if sunrise is None or sunset is None or sunset <= sunrise:
+            return []
+        now, day = dt_util.now(), timedelta(days=1)
+        # availability is the data's word, not the reader's
+        _fd = available_forecast(self)
+
+        def _net(field: str, start: datetime, end: datetime) -> float | None:
+            if _fd is None:
+                return None
+            try:
+                return (float(getattr(_fd, field, 0.0) or 0.0)
+                        - self._house_kwh_between(start, end))
+            except Exception:  # noqa: BLE001 — a failed estimate is no figure
+                return None
+
+        out = []
+        if now < sunset:
+            start = max(now, sunrise)
+            out.append(Daylight(start, sunset, _net(
+                "forecast_remaining_today_kwh", start, sunset)))
+        out.append(Daylight(sunrise + day, sunset + day, _net(
+            "forecast_tomorrow_kwh", sunrise + day, sunset + day)))
+        out.append(Daylight(sunrise + 2 * day, sunset + 2 * day, None))
+        return out
+
+    def _track_dear_hold(self, power: PowerReadings) -> Any:
+        """(#1362) This cycle's ``DearHold`` (``dear_hold.py``): the facts
+        the house verdict and the plan read to keep the pack through a
+        one-price day for the next dear hour. The coordinator only gathers
+        the inputs: the switches, the tariff's view, the coming daylights
+        with their sun after the house, and the room the pack has. With
+        both switches off nothing is read."""
+        from .dear_hold import DearHoldTracker, NOTHING
+        from .price_view import PriceView
+        tracker = getattr(self, "_dear_hold_tracker", None)
+        if tracker is None:
+            tracker = self._dear_hold_tracker = DearHoldTracker()
+        enabled = (bool(self.config.get("battery_house_sink_enabled", False))
+                   or _keep_full_now(self))
+        if not enabled:
+            self._dear_hold = tracker.update(
+                now=dt_util.now(), view=None, enabled=False,
+                daylights=(), room_kwh=None, capacity_kwh=0.0)
+            return self._dear_hold
+        try:
+            cap = float(getattr(self, "battery_capacity_kwh", 0.0) or 0.0)
+            soc = self._peak_hold_pack_soc(power)
+            # DARK-SOC: tracker — an unread level gives no room; the tracker keeps its last answer
+            room = (None if soc is None or cap <= 0 else
+                    cap * (100.0 - min(100.0, max(0.0, soc))) / 100.0)
+            self._dear_hold = tracker.update(
+                now=dt_util.now(),
+                view=PriceView(getattr(self, "_tariff_provider", None)),
+                enabled=True,
+                daylights=SEMCoordinator._coming_daylights(self),
+                room_kwh=room, capacity_kwh=cap)
+        except Exception:  # noqa: BLE001 — no facts keep nothing more
+            _LOGGER.debug("dear-hour hold facts failed", exc_info=True)
+            self._dear_hold = NOTHING
+        return self._dear_hold
+
+    def _learned_home_w_at(self, now: datetime) -> Callable[[datetime], float | None]:
+        """(#1506) The house draw the profile has LEARNED for an hour, or
+        ``None``: no profile yet, an hour it has no data for, or an hour
+        past the two days it is asked for.
+
+        ``_day_home_w_at`` fills those with the flat estimate from the
+        settings, which is right for a plan that must show something. A
+        rule that makes the house buy now must not act on that guess."""
+        base = now.replace(minute=0, second=0, microsecond=0)
+        hourly: list[Any] = []
+        predictor = getattr(self, "_predictor", None)
+        if predictor is not None:
+            try:
+                first = list(predictor.predict_consumption_24h(base) or [])
+                hourly = first and first + list(
+                    predictor.predict_consumption_24h(
+                        base + timedelta(hours=24)) or [])
+            except Exception:  # noqa: BLE001 — untrained is not an error
+                hourly = []
+
+        def _at(t: datetime) -> float | None:
+            i = int((t - base).total_seconds() // 3600)
+            if not 0 <= i < len(hourly):
+                return None
+            try:
+                w = float(hourly[i])
+            except (TypeError, ValueError):
+                return None
+            # a predicted 0 W hour is a gap in the data, not a dark house
+            return w if w > 0.0 else None
+
+        return _at
+
+    def _coming_price_slots(self, now: datetime) -> list[Any]:
+        """(#1506) The coming price slots for ``SaveForDearTracker``: the
+        tariff's own slots from the one in progress to the end of its known
+        prices, each with its price, the house's expected draw, the sun
+        expected in it, and the tariff's word "cheap" (the house sink keeps
+        the pack there already). The first slot counts from ``now``.
+
+        ``None`` where nobody can say: a slot with no price; the house in
+        an hour its profile has not learned; the sun of a slot in daylight
+        with no forecast, no sun frame, or on a day no forecast reaches. A
+        dark slot has 0 sun.
+
+        The prices and the cheap word are read in one pass over the
+        tariff's list (``PriceView.coming_slots``)."""
+        from .day_ledger import (day_total_for_rest, expected_solar_kwh_between,
+                                 market_step_s)
+        from .price_view import PriceView
+        from .save_for_dear import PriceSlot
+        prov = getattr(self, "_tariff_provider", None)
+        if prov is None:
+            return []
+        points = PriceView(prov).coming_slots()
+        if not points:
+            return []
+        step = timedelta(seconds=market_step_s(prov))
+        home_at = SEMCoordinator._learned_home_w_at(self, now)
+        _rise, _down = self._pacing_day_start(), self._pacing_horizon_end()
+        frame = ((_rise, _down) if _rise is not None and _down is not None
+                 and _down > _rise else None)
+        _fd = available_forecast(self)
+        day = timedelta(days=1)
+        # the day's total per coming daylight; None: no forecast reaches it
+        totals: list[float | None] = [None, None, None]
+        if frame is not None and _fd is not None:
+            totals[0] = day_total_for_rest(
+                plan_day_remaining_kwh(self), now,
+                sunrise=frame[0], sunset=frame[1])
+            totals[1] = float(getattr(_fd, "forecast_tomorrow_kwh", 0.0) or 0.0)
+
+        def _sun(a: datetime, b: datetime) -> float | None:
+            if frame is None:
+                return None
+            kwh = 0.0
+            for i, total in enumerate(totals):
+                rise, down = frame[0] + i * day, frame[1] + i * day
+                if b <= rise or a >= down:
+                    continue                    # dark for this daylight
+                if total is None:
+                    return None
+                kwh += expected_solar_kwh_between(
+                    a, b, day_kwh=total, sunrise=rise, sunset=down)
+            return kwh
+
+        out = []
+        for ts, price, cheap in points:
+            # in local time: the verdict's sentence names the hour
+            start = dt_util.as_local(ts)
+            end = start + step
+            if end <= now:
+                continue
+            a = max(start, now)
+            home_w = home_at(a)
+            out.append(PriceSlot(
+                start=start, end=end, price=price,
+                house_kwh=(None if home_w is None else
+                           home_w * (end - a).total_seconds() / 3_600_000.0),
+                sun_kwh=_sun(a, end), kept_anyway=cheap))
+        return out
+
+    def _track_save_for_dear(self, power: PowerReadings) -> Any:
+        """(#1506) This cycle's ``SaveForDear`` (``save_for_dear.py``): from
+        which price the pack is spent when it cannot cover every hour until
+        the sun refills it. The coordinator only gathers the inputs, once
+        per price slot: the house sink switch, the coming price slots, and
+        the pack's energy above its reserve. With the switch off, with
+        "keep the battery for the peak limit" on (that hold answers first),
+        or under a tariff with a rate word of its own (two rates, a
+        calendar: the #1362 hold answers there), nothing is read."""
+        from .dear_hold import _has_rate_word
+        from .price_view import PriceView
+        from .save_for_dear import NOTHING, SaveForDearTracker
+        tracker = getattr(self, "_save_for_dear_tracker", None)
+        if tracker is None:
+            tracker = self._save_for_dear_tracker = SaveForDearTracker()
+        now = dt_util.now()
+        try:
+            prov = getattr(self, "_tariff_provider", None)
+            enabled = (bool(self.config.get("battery_house_sink_enabled", False))
+                       and not bool(self.config.get(
+                           "battery_peak_hold_enabled", False))
+                       and prov is not None
+                       and not _has_rate_word(PriceView(prov)))
+            if not enabled:
+                self._save_for_dear = tracker.update(
+                    now=now, enabled=False, slots=(), spendable_kwh=None)
+                return self._save_for_dear
+            kept = tracker.standing(now)
+            if kept is not None:
+                self._save_for_dear = kept
+                return kept
+            cap = float(getattr(self, "battery_capacity_kwh", 0.0) or 0.0)
+            soc = self._peak_hold_pack_soc(power)
+            # DARK-SOC: tracker — an unread level decides nothing this cycle; the next cycle asks again
+            spendable = (None if soc is None or cap <= 0 else max(
+                0.0, cap * (min(100.0, soc)
+                            - float(_battery_floor_for(self)[0])) / 100.0))
+            self._save_for_dear = tracker.update(
+                now=now, enabled=True, spendable_kwh=spendable,
+                slots=(() if spendable is None else
+                       SEMCoordinator._coming_price_slots(self, now)))
+        except Exception:  # noqa: BLE001 — no facts save nothing more
+            _LOGGER.debug("save-for-dearer facts failed", exc_info=True)
+            self._save_for_dear = NOTHING
+        return self._save_for_dear
+
+    def _house_kwh_between(self, start: datetime, end: datetime) -> float:
         """(#970) What the house is expected to draw between two times, from
         the day ledgers' own hourly profile (``_day_home_w_at``)."""
         home_at = self._day_home_w_at(start)
@@ -10992,7 +10201,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
         return kwh
 
     @staticmethod
-    def _peak_hold_pack_soc(power):
+    def _peak_hold_pack_soc(power: PowerReadings) -> float | None:
         """(#970) The pack's level this cycle, or None when it was not read."""
         # DARK-SOC: action — an unread level means no hold this cycle; the stored let-go state is kept
         if (getattr(power, "battery_soc_unavailable", False)
@@ -11004,15 +10213,16 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
         except (TypeError, ValueError):
             return None
 
-    def _pacing_horizon_end(self):
-        """(#926) Sunset+10 today as a datetime — the pacer's own horizon."""
+    def _pacing_horizon_end(self) -> datetime | None:
+        """(#926) Sunset+10 today as a datetime — the end of the day's sun.
+        (The name is from charge pacing, removed in #1529.)"""
         try:
             h, m = (int(x) for x in self.time_manager.get_sunset_plus_10_time().split(":"))
             return dt_util.now().replace(hour=h, minute=m, second=0, microsecond=0)
         except Exception:  # noqa: BLE001 — no frame, no horizon
             return None
 
-    def _pacing_day_start(self):
+    def _pacing_day_start(self) -> datetime | None:
         """(#820) Sunrise today as a datetime — where the day's charging
         window, and so the headroom's share of it, begins."""
         try:
@@ -11021,63 +10231,14 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
         except Exception:  # noqa: BLE001 — no frame, no fixed window
             return None
 
-    def _today_pacing_ledger(self) -> list:
-        """(#820) Today's remaining-day slots, or [] outside daylight /
-        without a forecast. Same sun frame and home-draw fallback the
-        tomorrow preview uses, same day builder the planner uses."""
-        from .charge_pacing import today_remaining_slots
-        from .day_ledger import build_day_slots, tariff_price_at
-        from .price_view import PriceView
-        try:
-            now = dt_util.now()
-            sr_s = self.time_manager.get_sunrise_time()
-            ss_s = self.time_manager.get_sunset_plus_10_time()
-
-            def _at(hhmm):
-                h, m = (int(x) for x in hhmm.split(":"))
-                return now.replace(hour=h, minute=m, second=0, microsecond=0)
-
-            sunrise, sunset = _at(sr_s), _at(ss_s)
-            # (#926) Land full by the EARLIER of sunset and the next closed
-            # meter: every kWh of headroom the pack still has when the export
-            # price turns negative is a kWh the guard does not have to
-            # destroy. The verdict carries the closing time; no price here.
-            _bv = (getattr(self, "_sink_verdicts", None) or {}).get("battery")
-            _until = getattr(_bv, "until", None)
-            if (getattr(_bv, "state", "open") == "held" and _until is not None
-                    and now < _until < sunset):
-                sunset = _until
-            _fd = getattr(getattr(self, "_forecast_reader", None),
-                          "forecast_data", None)
-            day_kwh = getattr(_fd, "forecast_today_kwh", None)
-            if day_kwh is None:
-                day_kwh = getattr(_fd, "forecast_remaining_today_kwh", None)
-            # (#820, 20.10) One missing forecast read is not "no day": it
-            # emptied the ledger and gave the cap back. Bridge a short gap.
-            from .charge_pacing import bridge_forecast
-            day_kwh, self._pacing_last_day_kwh = bridge_forecast(
-                day_kwh, getattr(self, "_pacing_last_day_kwh", None),
-                time.monotonic())
-            prov = self._tariff_provider
-            return today_remaining_slots(
-                now=now, sunrise=sunrise, sunset=sunset, day_kwh=day_kwh,
-                # (#820) the day's own house profile, not the night average
-                home_w_at=self._day_home_w_at(now), builder=build_day_slots,
-                price_at=lambda ts: tariff_price_at(prov, ts),
-                level_cheap_at=PriceView(prov).cheap_at,
-                export_rate=self._export_rate_at(),   # (#924)
-            )
-        except Exception:  # noqa: BLE001 — no frame, no pacing
-            return []
-
-    def _ev_charger_cfg(self, cid: str) -> dict:
+    def _ev_charger_cfg(self, cid: str) -> dict[str, Any]:
         """This charger's row in the multi-charger config, or {}."""
         for c in self.config.get("ev_chargers") or []:
             if str(c.get("id")) == str(cid):
-                return c
+                return cast("dict[str, Any]", c)
         return {}
 
-    def _wpa_phases_for(self, cid: str, cfg: Optional[dict] = None):
+    def _wpa_phases_for(self, cid: str, cfg: Optional[dict[str, Any]] = None) -> tuple[Any, ...]:
         """(#846) ``(phases, ok)`` — the phase count the learner files this
         charger's samples under, and whether that belief is fit to learn
         from.
@@ -11106,7 +10267,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
             return int(believed), True
         return None, False
 
-    def _charger_leg_phases(self, cid: str, ev_dev, power_w):
+    def _charger_leg_phases(self, cid: str, ev_dev: Any, power_w: float) -> int | None:
         """(#1412) How many phases carry this charger's charge, by its own
         current on each phase (#1407) — 1 to 3, or None when it has no such
         sensors, shares them with another charger (class 52), draws
@@ -11127,7 +10288,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
             return None
         return phases
 
-    def _active_phases_for(self, cid: str, cfg: Optional[dict] = None):
+    def _active_phases_for(self, cid: str, cfg: Optional[dict[str, Any]] = None) -> int | None:
         """(#1412) The phase count this charger runs on NOW, for a charger
         that changes phases: what SEM set or measured. None for a charger
         that cannot switch, and while nothing is known — the caller then
@@ -11138,15 +10299,13 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
         what SEM asserted, so it is the latest reading, not a claim. The
         W/A learner is stricter (``_wpa_phases_for``) because it files
         samples, and a sample under the wrong count stays."""
-        from .ev_phases import active_phases
-        cfg = cfg if cfg is not None else self._ev_charger_cfg(cid)
-        return active_phases(
-            cfg, (getattr(self, "_phase_believed", None) or {}).get(cid),
-            # the tick's word that the switch is there and can be written;
-            # until it has looked (first cycle), the configured count
-            bool((getattr(self, "_phase_capable", None) or {}).get(cid, False)))
+        # the tick's word that the switch is there and can be written; until
+        # it has looked (first cycle), the configured count. ``running_phases``
+        # adds that configured count for the callers that need a number.
+        from .ev_phases import active_phases_of
+        return active_phases_of(self, cid, cfg)
 
-    def _plan_phases_for(self, cid: str, cfg: Optional[dict] = None):
+    def _plan_phases_for(self, cid: str, cfg: Optional[dict[str, Any]] = None) -> int | None:
         """(#1412) The phases tonight's grid charge will run on, for the
         plan's sizing — or None for a charger that cannot switch and while
         nothing is known. Not always ``_active_phases_for``: SEM's own one
@@ -11156,7 +10315,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
         cfg = cfg if cfg is not None else self._ev_charger_cfg(cid)
         return _phases_now(self, cfg, 0) or None
 
-    def _feed_wpa_learner(self, cid, ev_dev, observed_w, connected) -> None:
+    def _feed_wpa_learner(self, cid: str, ev_dev: Any, observed_w: float, connected: Any) -> None:
         """(#846) Offer this cycle's (setpoint, draw) pair for ONE charger.
 
         Gating lives here because this is where the cycle's context is: the
@@ -11204,7 +10363,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
             switch_in_flight=in_flight, tapering=tapering,
         )
 
-    def _surface_phase_verdict(self, cid, ev_dev, *, connected=True):
+    def _surface_phase_verdict(self, cid: str, ev_dev: Any, *, connected: bool = True) -> dict[str, Any] | None:
         """(#967) Raise or clear this charger's phase-count Repair, and return
         the verdict for the coordinator surface.
 
@@ -11244,6 +10403,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
             verdict = learner.phase_verdict(str(cid), int(phases))
         shown = getattr(self, "_phase_repair_shown", None)
         if shown is None:
+            self._phase_repair_shown: dict[Any, Any]
             shown = self._phase_repair_shown = {}
         if not verdict:
             if shown.pop(str(cid), None) is not None or connected:
@@ -11287,8 +10447,15 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
         if self._storage is None:
             _LOGGER.debug("EV history seeding skipped: no storage yet")
             return
+        # (#1576) the first charger's own sensor before the old top-level
+        # key: the setup wizard wrote that once, so a card detection fixed
+        # later (a charger saved with the home battery's power) kept teaching
+        # the detector from the wrong history
+        cards = self.config.get("ev_chargers") or []
+        first = cards[0] if cards and isinstance(cards[0], dict) else {}
         ev_power_entity = (
-            self._sensor_reader.config.ev_power_sensor
+            first.get("ev_charging_power_sensor")
+            or self._sensor_reader.config.ev_power_sensor
             or (self._energy_dashboard_config.ev_power
                 if self._energy_dashboard_config else None)
         )
@@ -11300,6 +10467,8 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
         try:
             seed_result = await self._ev_taper_detector.async_seed_from_history(
                 self.hass, ev_power_entity, days=60,
+                # (#1470) SEM's own live verdicts outrank the restart scan
+                session_records=self._storage.get_session_history(),
             )
             if not seed_result:
                 return
@@ -11403,7 +10572,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
             except Exception:  # noqa: BLE001
                 pass
 
-    def _wpa_table_for(self, cid: str) -> dict:
+    def _wpa_table_for(self, cid: str) -> dict[int, float]:
         """(#846) The measured ``{amps: W/A}`` table for the phase count SEM
         believes on this charger — what ``decide()`` converts with. Empty
         (→ nameplate) while nothing is earned or the belief is disputed:
@@ -11414,9 +10583,9 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
         phases, ok = self._wpa_phases_for(cid)
         if not ok or not phases:
             return {}
-        return learner.measured(cid, phases)
+        return cast("dict[int, float]", learner.measured(cid, phases))
 
-    def _ev_watts_for_amps(self, cid: str, cfg: dict, amps: float) -> float:
+    def _ev_watts_for_amps(self, cid: str, cfg: dict[str, Any], amps: float) -> float:
         """(#846) What ``amps`` really buys on this charger: the measured
         table where one exists (bridged between measured setpoints), else
         ``amps`` × the scalar ``_ev_watts_per_amp`` (EMA, then nameplate).
@@ -11426,1024 +10595,50 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
         phases = self._plan_phases_for(cid, cfg) or phases   # (#1412)
         if learner is not None and phases and learner.measured(cid, phases):
             nominal = phases * float(cfg.get("ev_voltage") or self.config.get("ev_voltage") or 230)
-            return learner.watts_for_amps(cid, phases, amps, nominal)
+            return cast(float, learner.watts_for_amps(cid, phases, amps, nominal))
         return float(amps) * self._ev_watts_per_amp(cid, cfg)
 
-    def _charge_pacing_store(self):
-        """(#949) Where the pacer's engagement outlives this lifetime.
-
-        The captured max-charge-power is SEM's only record of what the
-        register held before it touched it, and an HA restart never unloads
-        the entry — so keeping that record in memory meant losing it exactly
-        when it was needed. Scoped to the config entry, like every other
-        SEM store: two entries must never adopt each other's cap.
-        """
+    def _retired_charge_cap_store(self) -> Any | None:
+        """(#1529) The record the removed charge pacing kept of its cap
+        (#949), scoped to the config entry. Read once, to put the cap back
+        (``retired_charge_cap.py``)."""
         entry_id = str(getattr(
             getattr(self, "config_entry", None), "entry_id", "") or "")
         if not entry_id:
-            # A degenerate scope would be shared by every entry. No record is
-            # better than the wrong one — the writer then behaves as before.
+            # A degenerate scope would be shared by every entry.
             return None
         try:
             from homeassistant.helpers.storage import Store
-            return Store(self.hass, 1, f"sem.pacing.{entry_id}")
+            from .retired_charge_cap import STORE_KEY_FORMAT
+            return Store(self.hass, 1, STORE_KEY_FORMAT.format(entry_id=entry_id))
         except Exception:  # noqa: BLE001 — a store never costs a cycle
             return None
 
-    async def _run_charge_pacing(self, power=None) -> None:
-        """(#820) One cycle of charge pacing: decide, maybe write, publish."""
-        from .charge_pacing import ChargePacingWriter, paced_charge_cap_w
-        if getattr(self, "_charge_pacing_writer", None) is None:
-            # (#949) A rig-shaped stand-in carries no store; the writer then
-            # behaves exactly as it did before the engagement was persisted.
-            _make_store = getattr(self, "_charge_pacing_store", None)
-            self._charge_pacing_writer = ChargePacingWriter(
+    def _retired_charge_cap_job(self) -> Any:
+        """(#1529) This lifetime's put-back of a cap charge pacing left."""
+        job = getattr(self, "_retired_charge_cap", None)
+        if job is None:
+            from .retired_charge_cap import RetiredChargeCap
+            _make_store = getattr(self, "_retired_charge_cap_store", None)
+            job = self._retired_charge_cap = RetiredChargeCap(
                 store=_make_store() if callable(_make_store) else None)
-        ledger = self._today_pacing_ledger()
-        capacity_kwh = float(getattr(self, "battery_capacity_kwh", 0.0) or 0.0)
-        # (#762 pattern) one INFO line when the tick's shape CHANGES — never
-        # per cycle. This is how the PROD-morning "unavailable" was run down.
-        _shape = (len(ledger), round(capacity_kwh, 1))
-        if _shape != getattr(self, "_charge_pacing_last_shape", None):
-            self._charge_pacing_last_shape = _shape
-            _LOGGER.info("charge pacing tick: %d day slot(s), capacity %.1f kWh",
-                         *_shape)
-        # THIS cycle's reading. ``self.data`` is HA's DataUpdateCoordinator
-        # attribute and is reassigned only AFTER _async_update_data returns,
-        # while this runs inside it — so reading it sized the day from the
-        # PREVIOUS cycle, and from the initial dataclass's 0.0 on the first
-        # cycle after every restart. 0 % reads as "empty, fill fast", the
-        # exact opposite of pacing (#820, found on review).
-        soc = None
-        soc_stale_s = None
-        soc_expired = False
-        if power is not None:
-            # ``battery_soc`` is 0.0 before the SOC sensor has EVER reported
-            # — the dataclass carries no sentinel; ``battery_soc_known`` is
-            # the "never measured" fact (#875). Reading the number without
-            # it would reintroduce, one layer along, the very fault this
-            # argument was added to remove: a dark sensor reading as
-            # "empty, fill fast". None means "unknown", and
-            # paced_charge_cap_w declines to pace on unknown.
-            #
-            # (#934) A dark cycle AFTER a read is a different thing: the
-            # reader holds the last accepted value and raises
-            # ``battery_soc_unavailable`` on every such cycle. Reading THAT
-            # flag as "no SOC" made every modbus blink a restore + a
-            # re-engage write on the charge-limit register (~250 blinks a
-            # day on PROD). A cap is a LIMIT, not an action — holding it
-            # through a blink is safe, the opposite of the #932 sell gate —
-            # so the decision runs on the held SOC while the hold is inside
-            # the dark-read grace, and the pacer lets go (restoring once)
-            # only when the outage is sustained past it. The rule lives in
-            # soc_grace, once, for every limit that reads a SOC.
-            from .soc_grace import (
-                soc_for_a_limit, soc_hold_age_s, soc_hold_expired,
-            )
-            soc = soc_for_a_limit(power)
-            soc_stale_s = soc_hold_age_s(power)
-            soc_expired = soc_hold_expired(power)
-        elif self.data:
-            # Bare callers (older paths, tests) keep the published value.
-            try:
-                soc = float(self.data.get("battery_soc"))
-            except (TypeError, ValueError):
-                soc = None
-        pe = getattr(self, "_planning_evidence", {}) or {}
-        trusted = pe.get("forecast_trust_d1") is not None
-        enabled = bool(self.config.get("battery_charge_pacing_enabled", False))
-        entity = str(self.config.get(
-            "battery_charge_power_limit_entity") or "")
-        if soc is None or capacity_kwh <= 0:
-            decision = None
-            # (#820 review) no decision, no memory of one: a dark SOC across
-            # midnight must not carry yesterday's full power or weak day
-            self._pacing_weak_latched = False
-            self._pacing_full_latched = False
-            # Constant prose (the age lives in ``soc_stale_s`` below): a
-            # counter in the reason would churn the entity's attributes
-            # every cycle of an outage — the #762 rule, attribute-side.
-            _why = (("battery SOC held past the dark-read grace — held "
-                     "value expired, cap released" if soc_expired
-                     else "battery SOC unknown")
-                    if soc is None else "no battery capacity")
-        else:
-            decision = paced_charge_cap_w(
-                ledger=ledger, capacity_kwh=capacity_kwh, soc_pct=soc,
-                target_soc_pct=float(self.config.get(
-                    "battery_max_target_soc", 95.0) or 95.0),
-                forecast_trusted=trusted,
-                inverter_ac_limit_w=float(self.config.get(
-                    "inverter_ac_limit_w", 0.0) or 0.0),
-                hw_max_charge_w=float(self.config.get(
-                    "battery_max_charge_power_w", 5000.0) or 5000.0),
-                # (#820) the window the headroom is a share of: fixed for
-                # the day, so a re-plan cannot slide the finish to sunset.
-                # A rig-shaped stand-in without it keeps the cap margin.
-                day_start=(_day_start() if callable(_day_start := getattr(
-                    self, "_pacing_day_start", None)) else None),
-                weak_latched=bool(getattr(self, "_pacing_weak_latched", False)),
-                full_latched=bool(getattr(self, "_pacing_full_latched", False)),
-            )
-            self._pacing_weak_latched = decision.code == "weak_day"
-            self._pacing_full_latched = decision.cap_w is not None and (
-                decision.cap_w >= float(self.config.get(
-                    "battery_max_charge_power_w", 5000.0) or 5000.0) - 0.5)
-            # (#1090) While the meter is closed, a kWh the pack is paced away
-            # from is a kWh the export guard clips. The pack takes the sun
-            # first: no cap for as long as the verdict stands. The latches
-            # above are left alone, so the pace resumes where it was.
-            # Only while the value rules are in force (``value_rules_active``):
-            # the old negative-PRICE close keeps the pace it always had.
-            _gv = (getattr(self, "_sink_verdicts", None) or {}).get("grid_export")
-            if (getattr(_gv, "state", "open") == "closed"
-                    and self._active_export_threshold() is not None):
-                from .charge_pacing import PacingDecision
-                decision = PacingDecision(
-                    None, "export closed — the pack takes the sun first",
-                    code="closed_meter", need_kwh=decision.need_kwh,
-                    fill_kwh=decision.fill_kwh)
-        # (#1284) The SOC has not been read since the start: its sensor is
-        # still loading, or its first level waits for the repeat. That is
-        # no outage, so a cap from before the start is kept, as through a
-        # blink, up to the dark-read grace from the start.
-        from ..consts.core import SENSOR_DARK_READ_GRACE_S
-        keep = bool(
-            power is not None and soc is None
-            and not getattr(power, "battery_soc_known", True)
-            and time.monotonic() - float(getattr(
-                self, "_boot_monotonic", float("-inf")))
-            <= SENSOR_DARK_READ_GRACE_S)
-        cap = decision.cap_w if (decision and enabled) else None
-        code = (decision.code if decision else
-                ("night" if not ledger else
-                 (("soc_expired" if soc_expired else "soc_unknown")
-                  if soc is None else "none")))
-        # (#820) a release gives the pack its full charge power, not only
-        # the value the register happened to hold when pacing engaged
-        action = await self._charge_pacing_writer.apply(
-            self.hass, entity, cap, observer=self._observer_mode,
+        return job
+
+    async def _put_back_retired_charge_cap(self) -> None:
+        """(#1529) Charge pacing is removed. A home that had it on may
+        still carry its cap on the battery's charge-power limit: it goes
+        back once, and a home without one is asked once per start."""
+        job = self._retired_charge_cap_job()
+        if job.done:
+            return
+        await job.step(
+            self.hass, observer=self._observer_mode,
             yielded=self.external_yielding("battery"),
-            hw_max_w=float(self.config.get(
-                "battery_max_charge_power_w", 5000.0) or 5000.0),
-            keep=keep)
-        _bv = (getattr(self, "_sink_verdicts", None) or {}).get("battery")
-        self._charge_pacing_state = {
-            "enabled": enabled,
-            # (#926) True while the pacer is landing the pack early for a
-            # closing meter — the card can say WHY the cap is tighter.
-            "headroom_for_closed_meter": bool(getattr(_bv, "state", "open") == "held"),
-            "lands_by": (getattr(_bv, "until", None).isoformat()
-                         if getattr(_bv, "state", "open") == "held"
-                         and getattr(_bv, "until", None) is not None else None),
-            # The SOC this decision was actually taken on. Published because
-            # it is the input that determines the cap, and because it is the
-            # value that used to be a cycle stale (and 0.0 on the first cycle
-            # after a restart) with nothing on the surface to show it (#820).
-            "soc": soc,
-            # (#934) seconds the reader has held the SOC through a dark
-            # sensor (None = read this cycle, or never read). A blink shows
-            # here as a small number under an unchanged cap, instead of as
-            # a restore; past the grace it keeps counting beside the
-            # ``soc_expired`` token, so a sustained outage is never
-            # confused with a restart's never-read window.
-            "soc_stale_s": soc_stale_s,
-            "cap_w": (decision.cap_w if decision else
-                      getattr(self._charge_pacing_writer, "last_written_w", None)
-                      if action == "held" and keep else None),
-            # (#949) A cap with nowhere to go must not read like a cap that
-            # is being applied. The decision's own prose stays true of the
-            # DECISION; what the user needs here is the missing setting.
-            "reason": (
-                "pacing has nowhere to write — no battery charge-power limit "
-                "entity is set (SEM's detected hardware proposes one)"
-                if action == "no_limit_entity" else
-                # (#949 review) A register whose current value cannot be read
-                # is one SEM must not write: the capture is the only way back.
-                "the charge-power limit entity cannot be read — SEM will not "
-                "write a value it could not put back"
-                if action == "limit_unreadable" else
-                # (#1079 review) Yielded means SEM holds its hands still —
-                # the decision above still describes what pacing WOULD do.
-                "the battery is yielded to another party — SEM writes nothing"
-                if action == "yielded" else
-                # (#1284) no level since the start yet, and no outage either
-                "battery SOC not read since the start yet — the cap is kept"
-                if action == "held" and keep and not decision else
-                decision.reason if decision else (
-                    "pacing idle — outside daylight or no forecast"
-                    if not ledger else f"pacing idle — {_why}")),
-            "full_at": getattr(decision, "full_at", None) if decision else None,
-            "reason_code": code,
-            "action": action,
-            "entity": entity or None,
-            # (#820 diag) the two numbers a "weak day" is judged on, and the
-            # day model itself — solar, house and the surplus SEM can pace
-            # into, per remaining slot. Without these a verdict on a bright
-            # forecast cannot be argued with.
-            "need_kwh": getattr(decision, "need_kwh", None) if decision else None,
-            # (#820) the two numbers a short evening is argued with
-            "drain_kwh": getattr(decision, "drain_kwh", None) if decision else None,
-            "headroom_pct": getattr(decision, "headroom_pct", None) if decision else None,
-            "finish_by": getattr(decision, "finish_by", None) if decision else None,
-            "fill_kwh_at_max": getattr(decision, "fill_kwh", None) if decision else None,
-            "hw_max_charge_w": float(self.config.get(
-                "battery_max_charge_power_w", 5000.0) or 5000.0),
-            "slots": [
-                {
-                    "start": getattr(s, "start", None).strftime("%H:%M")
-                    if getattr(s, "start", None) else None,
-                    "solar_w": round(float(getattr(s, "solar_w", 0.0) or 0.0)),
-                    "home_w": round(float(getattr(s, "home_gross_w", 0.0) or 0.0)),
-                    "surplus_w": (round(float(s.cap_override_w))
-                                  if getattr(s, "cap_override_w", None) is not None
-                                  else 0),
-                }
-                for s in (ledger or [])
-            ][:16],
-        }
-        if decision is not None and decision.code == "weak_day":
-            log_on_change(
-                _LOGGER, "charge_pacing:weak_day", logging.INFO,
-                "charge pacing: weak day — need %.2f kWh, the day model fills "
-                "%.2f kWh uncapped (hw max %.0f W); slots %s",
-                float(decision.need_kwh or 0.0), float(decision.fill_kwh or 0.0),
-                float(self.config.get("battery_max_charge_power_w", 5000.0) or 5000.0),
-                [(getattr(s, "start", None).strftime("%H:%M") if getattr(s, "start", None) else "?",
-                  round(float(getattr(s, "solar_w", 0.0) or 0.0)),
-                  round(float(getattr(s, "home_gross_w", 0.0) or 0.0))) for s in (ledger or [])][:12],
-            )
+            # None when no full charge power is configured: the limit's
+            # own maximum is used then, not a fixed 5000 W
+            hw_max_w=self.config.get("battery_max_charge_power_w"))
 
-    async def _run_battery_pipeline(self, power, energy, charging_state) -> None:
-        """Per-cycle battery control via decide_battery + actuate_battery.
-
-        Replaces the legacy 7.5c + 7.5d hooks
-        (``_apply_battery_discharge_protection`` from
-        the deleted BatteryProtectionMixin (#624) + ``_execute_battery_charge_scheduler``)
-        with the unified per-device-primary pipeline mirroring the EV
-        side rebuild (PR #358).
-
-        Pipeline (one iteration per battery in ``power.batteries``):
-          1. (Re-)evaluate the scheduler if it's time (preserved verbatim
-             from the legacy hook). Fires ONCE per cycle — the scheduler
-             plans against the fleet, not per battery.
-          2. For each battery_id in ``power.batteries`` (or a synthetic
-             ``"primary"`` entry on legacy single-battery installs):
-                a. Build a :class:`BatteryView` from per-battery runtime
-                   + the shared scheduler decision + fleet context.
-                b. ``decide_battery(view)`` → :class:`BatteryDecision`.
-          3. Once every battery has decided, ``actuate_batteries`` sends
-             each decision through ``actuate_battery(decision, adapter)``,
-             with one writer per shared discharge limit entity (#1178).
-
-        Adapters are cached per-battery in ``self._battery_adapters``
-        (#375) — keyed by ``battery_id`` so brand-specific hysteresis
-        state (``last_discharge_limit_w``) doesn't leak between
-        batteries. Recreating each cycle would lose that state.
-
-        Single-battery installs (the 99% case today) see exactly one
-        loop iteration and the same actuation pattern as v1.7.0 —
-        the only difference is the adapter cache is now a dict-of-one
-        keyed by ``"primary"``.
-        """
-        # (#923) No battery module, no battery control. With the battery
-        # ABSENT SEM reads no SOC and no power, and a brand adapter
-        # auto-detected from a loaded inverter integration would act blind —
-        # "limit discharge 0 W, SoC unknown", seen live on .175 with the
-        # battery removed. PRESENT and UNKNOWN run exactly as before.
-        if presence_of(self).get(Module.BATTERY) is Presence.ABSENT:
-            self._last_battery_decisions = {}
-            return
-        from .actuate_battery import actuate_battery
-        from .battery_adapters import adapter_for, auto_brand
-        from .battery_shared_limit import actuate_batteries
-        from .charger_types import (
-            BatteryIntent, BatteryRuntime, BatteryView,
-            FleetContext,
-        )
-        from .decide_battery import (
-            decide_battery, effective_battery_count, forced_ops,
-            may_take_the_sale, sale_surface_count, stop_misses,
-        )
-
-        # Per-battery adapter cache (#375 — was a single
-        # ``self._battery_adapter``). Adapters carry the
-        # ``last_discharge_limit_w`` hysteresis state, so they're
-        # cached for the coordinator's lifetime.
-        if not hasattr(self, "_battery_adapters"):
-            self._battery_adapters: Dict[str, "BatteryControlAdapter"] = {}
-
-        # 1. Trigger scheduler evaluation (preserve legacy schedule cycle)
-        scheduler = self._battery_charge_scheduler
-        if scheduler.enabled:
-            try:
-                await self._maybe_run_scheduler_evaluation(power, energy)
-            except Exception as e:  # noqa: BLE001
-                _LOGGER.warning(
-                    "Battery scheduler evaluate failed: %s", e, exc_info=True,
-                )
-
-        scheduler_decision = (
-            scheduler._decision if scheduler.enabled else None
-        )
-
-
-        # #523 export arbitrage — the scheduler's discharge mirror. Runs
-        # whenever arbitrage is enabled (independent of the night-charge
-        # scheduler), but NEVER while a charge is planned/active — the
-        # battery can't sell and charge at once. When it fires, its
-        # decision replaces the charge decision for this cycle and
-        # decide_battery actuates it as FORCE_DISCHARGE. The signed export
-        # price + cheapest upcoming import price (recharge cost basis) are
-        # only looked up when arbitrage is on.
-        # (#845) The inverter's operating-policy selector, WATCHED never
-        # written. Publishes the mode beside the battery evidence and warns
-        # once (a Repair) when it is a mode SEM's model does not expect —
-        # after the reading has held steadily, because this feed is blind
-        # 5 % of wall time on the reference install and a dropout is not a
-        # mode change. A deliberate other mode is the user's choice; the
-        # Repair names the disagreement and nothing fights it.
-        try:
-            _mode_ent = str(self.config.get(
-                "battery_operating_mode_entity") or "")
-            if _mode_ent:
-                _watch = getattr(self, "_battery_mode_watch", None)
-                if _watch is None:
-                    from .battery_mode_watch import BatteryModeWatch
-                    _exp = None
-                    _ad0 = self._primary_battery_adapter()
-                    if _ad0 is not None:
-                        _exp = type(_ad0).expected_operating_modes()
-                    elif str(self.config.get(
-                            "battery_charge_platform") or "").lower() == "huawei":
-                        _exp = {"maximise_self_consumption"}
-                    _watch = self._battery_mode_watch = BatteryModeWatch(_exp)
-                _mst = self.hass.states.get(_mode_ent)
-                _watch.feed(getattr(_mst, "state", None))
-                self._battery_operating_mode = _watch.last_mode
-                if _watch.changed:
-                    from .repair_issues import (
-                        clear_battery_operating_mode_unexpected,
-                        raise_battery_operating_mode_unexpected,
-                    )
-                    if _watch.raised:
-                        raise_battery_operating_mode_unexpected(
-                            self.hass, _mode_ent,
-                            mode=str(_watch.last_mode),
-                            expected=", ".join(sorted(_watch.expected or [])))
-                        _LOGGER.warning(
-                            "#845 battery operating mode '%s' is not the "
-                            "expected %s — SEM's plans assume "
-                            "self-consumption; observing only",
-                            _watch.last_mode, sorted(_watch.expected or []))
-                    else:
-                        clear_battery_operating_mode_unexpected(
-                            self.hass, _mode_ent)
-                        if _watch.recovered:    # (#933) not a first verdict
-                            _LOGGER.info(
-                                "#845 battery operating mode back to '%s' — "
-                                "repair cleared", _watch.last_mode)
-        except Exception:  # noqa: BLE001 — a watch never costs a cycle
-            _LOGGER.debug("battery mode watch skipped", exc_info=True)
-
-        _charge_active = (
-            scheduler_decision is not None and scheduler_decision.should_charge
-        )
-        # #691: the LIMIT_DISCHARGE home split must divide by the batteries
-        # that actually CONSUME the budget — a mode=off battery never gets
-        # the clamp, and batteries sharing one discharge-limit entity are a
-        # single actuation surface.
-        _n_cfg = len(getattr(power, "batteries", {}) or {})
-        _pbcs = [self._per_battery_config(i, _n_cfg) for i in range(_n_cfg)]
-        _eff_battery_count = effective_battery_count(_pbcs) if _n_cfg else 1
-        # (#1182) …and the C6 sell split by what a sale lands on: two
-        # batteries on one sale power entity sell as one, and two on their
-        # own sale entities sell twice even when they share one limit.
-        _bat_ids = list((getattr(power, "batteries", {}) or {}).keys())
-        # (#1277) …counting only the batteries that may take THIS sale: the
-        # arbitrage sale and the forecast spend read different switches.
-        _sale_units = [
-            (pbc, self._battery_adapters.get(_bat_ids[i])
-             if i < len(_bat_ids) else None)
-            for i, pbc in enumerate(_pbcs)]
-        _shared = self.config if isinstance(self.config, dict) else {}
-        _sale_count = sale_surface_count(
-            _sale_units,
-            lambda p: may_take_the_sale(p, _shared, spend=False)
-        ) if _n_cfg else 1
-        _fsale_count = sale_surface_count(
-            _sale_units,
-            lambda p: may_take_the_sale(p, _shared, spend=True)
-        ) if _n_cfg else 1
-
-        # Evaluate arbitrage ONLY when globally enabled. In v1.7.3 the global
-        # toggle is forced off (#533) so this whole block is dormant — automatic
-        # battery→grid arbitrage is deactivated for the stable release.
-        #
-        # (#638 one-gate C6) The per-battery ``allow_arbitrage`` opt-in scan
-        # is real again — the v1.7.3 hardcode is gone. Every DEFAULT stays
-        # dormant (#533 stands): no battery ships in allow_arbitrage mode and
-        # the global toggle defaults off; a user must open the valve, and the
-        # sell then fires only inside the plan's own sell block.
-        _any_allow_arb = self._arbitrage_enabled(_n_cfg)
-        # Market signals are computed ONCE here (#533) and carried on the
-        # FleetContext below — single source of truth, no ad-hoc tariff/power
-        # reads in the decision. ``None`` unless arbitrage is being evaluated
-        # (the whole block is dormant while the toggle + _any_allow_arb are off).
-        arb_signals = None
-        if _any_allow_arb:
-            arb_signals = self._compute_arbitrage_signals(power)
-            # #531 charge-first: never sell while there's storable solar surplus
-            # the battery could absorb — storing free solar avoids a future
-            # ~retail import, worth far more than the export price.
-            if arb_signals.storable:
-                _LOGGER.debug(
-                    "Arbitrage held: %0.0f W storable solar surplus — "
-                    "charge-first (#531)", arb_signals.storable_surplus_w,
-                )
-        if arb_signals is not None and not _charge_active and not arb_signals.storable:
-            try:
-                _arb = scheduler.evaluate_arbitrage(
-                    current_soc=float(getattr(power, "battery_soc", 0.0) or 0.0),
-                    export_rate=arb_signals.export_rate,
-                    import_forecast_min=arb_signals.import_forecast_min,
-                    # Run the economic check when globally enabled OR any
-                    # battery is in allow_arbitrage mode (#523); decide_battery
-                    # gates per battery which units actually sell.
-                    enabled_override=_any_allow_arb,
-                    # (#1090) None while the value rules are off: the
-                    # arbitrage floor alone decides, as before
-                    export_threshold=self._active_export_threshold(),
-                )
-                if _arb.state.value == "discharging_arbitrage":
-                    scheduler_decision = _arb
-                else:
-                    # #531: arbitrage evaluated but isn't selling this cycle.
-                    # Propagate its non-firing verdict so decide_battery emits
-                    # an explicit STOP rather than falling back to a possibly
-                    # stale night decision — BUT never override an active or
-                    # planned night charge (scheduled / should_charge), which
-                    # owns this channel while it's running.
-                    _night = scheduler_decision
-                    _night_state = getattr(
-                        getattr(_night, "state", None), "value", None
-                    )
-                    _night_charging = _night is not None and (
-                        bool(getattr(_night, "should_charge", False))
-                        or _night_state == "scheduled"
-                    )
-                    if not _night_charging and _arb.state.value in (
-                        "not_profitable", "not_needed",
-                    ):
-                        scheduler_decision = _arb
-            except Exception as e:  # noqa: BLE001
-                _LOGGER.warning("Export arbitrage evaluate failed: %s", e)
-
-        # (#638 C6) The plan's WHEN for the arbitrage sell, computed once
-        # per cycle and fleet-split — decide_battery receives the per-
-        # battery share (the #531/#691 treatment).
-        #
-        # (#758) Behind the same kill switch as every other plan-driven
-        # action. ``_energy_plan_gate`` opens with "actuation off" when
-        # the switch is down; this gate reached the plan directly, so a user
-        # who turned night actuation off still had the plan discharging the
-        # battery to the grid. A kill switch that some callers ask is not a
-        # kill switch.
-        _sell_in, _sell_total_w = False, 0.0
-        if getattr(self, "_energy_plan_actuation", False):
-            from .energy_plan_actuation import arbitrage_sell_gate
-            _sell_in, _sell_total_w = arbitrage_sell_gate(
-                getattr(self, "_energy_plan_shadow", None), dt_util.now())
-        _arb_sell = (_sell_in, _sell_total_w / _sale_count)
-
-        # (#778) The forecast-led SPEND — same discipline, own switch, own
-        # gate. Behind the SAME #758 kill switch: a kill switch some
-        # callers ask is not a kill switch.
-        _fsell_in, _fsell_total_w = False, 0.0
-        _spend_on = bool(self.config.get("forecast_spending_enabled", False))
-        if _spend_on and getattr(self, "_energy_plan_actuation", False):
-            from .energy_plan_actuation import forecast_sell_gate
-            _fsell_in, _fsell_total_w = forecast_sell_gate(
-                getattr(self, "_energy_plan_shadow", None), dt_util.now())
-        _fsell = (_fsell_in, _fsell_total_w / _fsale_count)
-        _sell_status = None
-        if _spend_on:
-            _arb_fired = (
-                scheduler_decision is not None
-                and getattr(getattr(scheduler_decision, "state", None),
-                            "value", None) == "discharging_arbitrage")
-            if not _charge_active and not _arb_fired:
-                from .forecast_sell import evaluate_forecast_sell
-                _pe0 = getattr(self, "_planning_evidence", {}) or {}
-                # (#931) the CURRENT export price, three-state. A dynamic
-                # provider answers from its entity; the static one answers
-                # the configured feed-in — the same number the budget priced
-                # with, so a fixed-tariff install is unchanged. A provider
-                # that raises, or none at all with no configured rate, is
-                # UNKNOWN, and the sell refuses rather than guess.
-                _xr, _xr_known = None, False
-                try:
-                    _prov = getattr(self, "_tariff_provider", None)
-                    if _prov is not None and hasattr(_prov, "get_current_export_rate"):
-                        _xr = float(_prov.get_current_export_rate())
-                        _xr_known = True
-                    else:
-                        _xr = float(self._configured_export_rate())
-                        _xr_known = True
-                except Exception:  # noqa: BLE001 — unreadable is a state, not 0
-                    _xr, _xr_known = None, False
-                _fs = evaluate_forecast_sell(
-                    dt_util.now(), enabled=True, in_block=_fsell_in,
-                    block_w=_fsell[1],
-                    spendable_kwh=float(
-                        _pe0.get("battery_spendable_kwh") or 0.0),
-                    max_discharge_w=float(self.config.get(
-                        "battery_max_discharge_power", 5000.0) or 5000.0),
-                    dynamic_floor_pct=_pe0.get("battery_dynamic_floor_pct"),
-                    reserve_pct=float(self.config.get(
-                        "battery_reserve_soc", 20.0) or 20.0),
-                    export_rate=_xr, export_rate_known=_xr_known,
-                    # (#1090) None while the value rules are off
-                    export_threshold=self._active_export_threshold(),
-                )
-                if _fs.state.value == "discharging_arbitrage":
-                    scheduler_decision = _fs
-                    if not getattr(self, "_forecast_sell_active", False):
-                        _LOGGER.info("#778 forecast spend OPEN: %s", _fs.reason)
-                    self._forecast_sell_active = True
-                    _sell_status = "selling"
-                elif getattr(self, "_forecast_sell_active", False):
-                    # The window closed or the budget emptied — propagate the
-                    # stop ONCE (never over a planned/active night charge,
-                    # which owns this channel while it runs).
-                    _night = scheduler_decision
-                    _night_charging = _night is not None and (
-                        bool(getattr(_night, "should_charge", False))
-                        or getattr(getattr(_night, "state", None),
-                                   "value", None) == "scheduled")
-                    if not _night_charging:
-                        scheduler_decision = _fs
-                    self._forecast_sell_active = False
-                    _LOGGER.info("#778 forecast spend CLOSED: %s", _fs.reason)
-            _fs_blocks = ((getattr(self, "_energy_plan_shadow", None) or {})
-                          .get("forecast_sell") or {}).get("blocks") or []
-            if _sell_status is None and _fs_blocks:
-                _sell_status = "scheduled"
-            self._forecast_sell_status = {
-                "state": _sell_status,
-                "until": (_fs_blocks[0].get("end") if _fs_blocks else None),
-                "rate_w": round(_fsell[1], 0) if _fsell_in else None,
-            }
-        else:
-            self._forecast_sell_status = None
-
-        # Shared fleet context — same for every battery this cycle.
-        _fs = getattr(self, "_cycle_fleet_state", None)   # Step 6's answer (#955)
-        fleet = FleetContext(
-            solar_w=float(getattr(power, "solar_power", 0.0) or 0.0),
-            home_w=float(getattr(power, "home_consumption_power", 0.0) or 0.0),
-            battery_soc=float(getattr(power, "battery_soc", 0.0) or 0.0),
-            # (#875) a never-read SOC is not a 0 % pack.
-            battery_soc_known=bool(getattr(power, "battery_soc_known", True)),
-            is_night=self.time_manager.is_night_mode(),
-            # #531: split per-battery LIMIT_DISCHARGE across the real fleet
-            # (#691: effective consumers, not configured rows).
-            battery_count=_eff_battery_count,
-            # Solar gate for the unified discharge clamp (decide_battery):
-            # below this much pure solar surplus the battery is off-limits
-            # to the EV in any mode/time (0 = always allow).
-            battery_assist_min_surplus_w=float(
-                self.config.get("battery_assist_min_surplus", 1200)
-            ),
-            # Buffer SoC = the self-consumption reserve floor. Below it the
-            # battery is off-limits to the EV in EVERY zone (the discharge
-            # clamp keys on it so Zone 1/2 protect the battery regardless of
-            # surplus — the surplus gate alone left it draining below buffer).
-            buffer_soc=float(self.config.get("battery_buffer_soc", 70)),
-            # #533: arbitrage market signals, computed once above (None unless
-            # arbitrage is being evaluated → dormant until v1.7.4).
-            arbitrage=arb_signals,
-            # (#955, found LIVE on .175, 17.09 21:00) The export axis rides the
-            # ONE fleet-state Step 6 computed (`_cycle_fleet_state`, built at
-            # 3288, before this pipeline at 4157). This context is the fleet
-            # `_apply_export_decision` reads, and it carried NEITHER field: the
-            # arc threaded them through build_view's FleetContext — the
-            # charger view — and pinned that site, while this second producer
-            # went on saying "guard off" to decide_export on every cycle. The
-            # seam then only ever re-published the STANDING row, which is
-            # indistinguishable from a command on the observer surface — so
-            # an engaged guard that had written nothing looked proven on two
-            # rigs since 15.09. With observer OFF the log had no "WOULD" line
-            # and no service call, the store no row, the inverter no change.
-            # Bug class: two producers of one context.
-            export_command=getattr(_fs, "export_command", None),
-            export_guard_enabled=bool(getattr(_fs, "export_guard_enabled", False)),
-            sink_verdicts=dict(getattr(_fs, "sink_verdicts", None) or {}),
-            ev_morning_window_open=bool(getattr(_fs, "morning_window_open", False)),
-            # (#1025) the battery boost — both producers of this context
-            boost_charger_id=getattr(_fs, "boost_charger_id", None),
-            boost_floor_soc=getattr(_fs, "boost_floor_soc", None),
-            # (#1003) The ceiling, and whether this cycle could see. Same
-            # class as the export axis above and found the same way: the
-            # battery decider hands part of the house's draw to the meter (the
-            # #879 hold, the #620 clamp) and could not see the limit it has to
-            # stay under, because these rode build_view's charger context from
-            # #864/#818 on and never this second producer. Bug class: two
-            # producers of one context, a field threaded through one of them.
-            peak_slot_allowed_w=getattr(_fs, "peak_slot_allowed_w", None),
-            # (#1069) …and what the chargers were offered this cycle. They
-            # run first, so a forced battery charge takes only the room the
-            # car left; without it the pack charged at full power on top.
-            # The accumulator is reset only inside the charger loop, so an
-            # install without chargers reads 0, never a stale total.
-            peak_committed_w=float(
-                getattr(self, "_peak_committed_w_per_cycle", 0.0) or 0.0)
-            if getattr(self, "_ev_devices", None) else 0.0,
-            # (#818) any dark steering read moves the energy balance, and
-            # ``home_consumption_power`` IS that balance's residual — so the
-            # floor that reads it must know when it is not a measurement.
-            inputs_degraded=bool(getattr(power, "inputs_degraded", False)),
-            dark_inputs=tuple(getattr(power, "dark_inputs", ()) or ()),
-            # (#660/#1003) …and a balance that did not close, which is the
-            # other way that number stops being a measurement.
-            home_residual_clamped_w=float(
-                getattr(power, "home_residual_clamped_w", 0.0) or 0.0),
-        )
-
-        # 2. Source per-battery iteration. Multi-battery installs
-        # populate ``power.batteries`` from the Energy Dashboard's
-        # battery_power_list (multi-meter setup). Single-battery
-        # installs leave it empty and we fall back to a synthetic
-        # ``"primary"`` entry built from the fleet sensors — identical
-        # behaviour to v1.7.0.
-        battery_items: list[tuple[str, BatteryRuntime]] = []
-        # (#1131) Which units have a level at all: one whose SOC sensor has
-        # not answered yet carries 0.0, which is no level. Not a held value
-        # either: this is what may end a manual mode. (#1167) Each unit on
-        # its own read — a unit's ``soc_pct`` is never held, and the fleet's
-        # SOC flag is the average's (one dark unit moves it, and the #902
-        # step hold then darkens every unit).
-        soc_seen: dict[str, bool] = {}
-        # (#1167) …and which have a power that is a reading, each on its own
-        # sensor: one dark unit must not make another unit's 0 W unread.
-        power_seen: dict[str, bool] = {}
-        if power.batteries:
-            for battery_id, bp in power.batteries.items():
-                soc_seen[battery_id] = bool(
-                    bp.soc_pct is not None
-                    and not getattr(bp, "soc_unavailable", False)
-                    and not getattr(bp, "unavailable", False))
-                power_seen[battery_id] = getattr(bp, "power_read", False) is True
-                battery_items.append((battery_id, BatteryRuntime(
-                    battery_id=battery_id,
-                    last_known_soc=float(bp.soc_pct or 0.0),
-                    last_known_w=float(bp.power_w or 0.0),
-                    # (#1306) its own nameplate, else its share of the fleet
-                    capacity_kwh=self._pack_share_kwh(battery_id, power),
-                    # (#932) "populated → it reported this cycle" was false:
-                    # a HELD reading is populated too. Per-unit flag when the
-                    # reading carries one, else the fleet's — never a bare
-                    # True, which is what let a multi-battery install sell
-                    # through a dark SOC. decide_battery gates the sell on it.
-                    available=not bool(
-                        getattr(bp, "soc_unavailable", False)
-                        or getattr(bp, "unavailable", False)
-                        or getattr(power, "battery_soc_unavailable", False)  # DARK-SOC: action — the sell gates ask this (#932)
-                    ),
-                    name=bp.name or battery_id,
-                    # (#1179) the limit's floor rule reads only readings
-                    soc_read=soc_seen[battery_id],
-                    power_read=power_seen[battery_id],
-                )))
-        else:
-            # Legacy single-battery fallback — synthesise one runtime.
-            soc_seen["primary"] = bool(
-                getattr(power, "battery_soc_known", True)
-                and not getattr(power, "battery_soc_unavailable", False))  # DARK-SOC: action — a held level ends no manual mode (#1131)
-            # (#1164) one battery, so the fleet's flags are its own: a dark
-            # or impossible power is no reading, and neither is the 0.0 of
-            # a battery with no power sensor
-            power_seen["primary"] = (
-                bool(getattr(power, "battery_power_read", False))
-                and not bool(getattr(power, "battery_power_unavailable", False)))
-            battery_items.append(("primary", BatteryRuntime(
-                battery_id="primary",
-                last_known_soc=float(getattr(power, "battery_soc", 0.0) or 0.0),
-                last_known_w=float(getattr(power, "battery_power", 0.0) or 0.0),
-                capacity_kwh=float(self.config.get("battery_capacity_kwh", 0.0)),
-                available=not bool(
-                    getattr(power, "battery_soc_unavailable", False)  # DARK-SOC: action — the sell gates ask this (#932)
-                ),
-                soc_read=soc_seen["primary"],       # (#1179)
-                power_read=power_seen["primary"],
-            )))
-
-        # #523: reset the per-cycle "selling to grid" flag; set it below
-        # if any battery is commanded to FORCE_DISCHARGE this cycle.
-        self._battery_arbitrage_active = False
-
-        # #531: live battery count gates the global-mode fall-through in
-        # _per_battery_config (single→multi bleed fix).
-        _bat_count = len(battery_items)
-        self._known_battery_ids = {bid for bid, _rt in battery_items}
-        self._battery_ids_read = True
-        # (#1124) …and which cached adapters are batteries THIS cycle: a
-        # synthetic "primary" from the first cycles stays in the cache once
-        # b1/b2 exist, and its frozen write ledger is no battery's answer.
-        self._live_battery_ids = frozenset(bid for bid, _ in battery_items)
-        # (#1195) The batteries changed while SEM runs: their settings moved
-        # to their new places and the entry reloads. Until it does, the
-        # cached adapters hold the old places' entities and this cycle's
-        # readings may be in the old order — so nothing is written. Asked
-        # again before the commands: the scheduler above awaits.
-        if getattr(self, "_battery_reload_pending", False) is True:
-            return
-        # (#1131) A manual charge or sale that has done its job hands the
-        # battery back to Auto before this cycle decides — on a level that is
-        # a reading this cycle (not held, not the never-read 0.0).
-        # (#1165) …and the home's grid import and sun, for a sale the pack
-        # stopped, when they are a measurement (``sale_stall_site``).
-        # (#1179) …and the same measurement rides on every view, for the
-        # discharge limit's floor rule.
-        from .decide_battery import sale_stall_site
-        try:
-            _sun = self.hass.states.get("sun.sun")
-        except Exception:  # noqa: BLE001 — never break a cycle over the sun
-            _sun = None
-        try:
-            _site = sale_stall_site(power, sun_down=(
-                getattr(_sun, "state", None) == "below_horizon"))
-        except Exception:  # noqa: BLE001 — no measurement is no site
-            _site = None
-        try:
-            self._finish_manual_battery_modes(
-                battery_items, soc_seen, _bat_count, power_read=power_seen,
-                site=_site)
-        except Exception as err:  # noqa: BLE001 — a mode write must not end a cycle
-            # (#762/#1092-class) a persistent fault here logged a full
-            # traceback every cycle; log_on_change makes it a transition.
-            log_on_change(
-                _LOGGER, "manual_battery_mode_finish_failed", logging.WARNING,
-                "ending a finished manual battery mode failed (#1131): %s", err,
-            )
-
-        # (#1178) Every battery decides before any command goes out: two
-        # batteries on one discharge limit entity need ONE writer, and the
-        # rule needs both decisions (battery_shared_limit).
-        _cycle_rows: list = []
-        for batt_idx, (battery_id, runtime) in enumerate(battery_items):
-            # Per-battery adapter cache. Each battery gets its OWN control
-            # entities when configured (#523 multi-battery — RienduPre's
-            # 2-battery setup), so both units can sell to grid / be limited
-            # independently. Falls back to the global single-entity keys.
-            self._check_battery_platform_pin(battery_id, batt_idx, _bat_count)
-            self._check_soc_zone_order()      # (#870)
-            adapter = self._battery_adapters.get(battery_id)
-            if adapter is None:
-                # #709: runtime context — injects the persistent Deye snapshot
-                # store + config-entry/battery scope at build time (never part of
-                # entry data/options, and never for non-Deye brands).
-                _pbc = self._battery_adapter_context(battery_id, batt_idx, _bat_count)
-                self._warn_battery_entity_collision(battery_id, _pbc)
-                adapter = adapter_for(self.hass, _pbc)
-                # H2 (review): share one orphan-stop guard across the fleet so a
-                # multi-battery setup behind one inverter issues a single
-                # stop_forcible_charge per device on restart (#532).
-                if hasattr(adapter, "_orphan_guard"):
-                    if not hasattr(self, "_battery_orphan_guard"):
-                        self._battery_orphan_guard = {}
-                    adapter._orphan_guard = self._battery_orphan_guard
-                self._battery_adapters[battery_id] = adapter
-                self._adopt_pending_export_prior(battery_id, adapter)
-                # (#764) Startup recovery is a real write — the #532
-                # orphan-stop that saved a LUNA2000 from draining to grid.
-                # Building the adapter under observer is fine (reads only);
-                # recovering is not. The shadow stays a shadow.
-                if not self._observer_mode:
-                    recovered = await adapter.async_recover_pending()
-                    if not recovered:
-                        _LOGGER.warning(
-                            "Battery %s: startup recovery blocked active control: %s",
-                            battery_id, getattr(adapter, "last_error", "unknown error"),
-                        )
-                _LOGGER.info(
-                    "Battery %s: %s (forced-discharge support=%s)",
-                    battery_id, type(adapter).__name__,
-                    getattr(adapter, "supports_forced_discharge", "n/a"),
-                )
-                if (_bat_count > 1
-                        and type(adapter).__name__ == "GenericBatteryAdapter"
-                        and auto_brand(self.hass, {}) is not None):
-                    # (#1183) say why a fleet battery is not the brand's
-                    _LOGGER.info(
-                        "Battery %s: none of its own entities (%s) belong to "
-                        "%s, so SEM drives it as a generic battery (#1183)",
-                        battery_id,
-                        ", ".join(_pbc.get("battery_own_entity_ids") or ())
-                        or "none found",
-                        auto_brand(self.hass, {}))
-            elif type(adapter).__name__ == "GenericBatteryAdapter":
-                # Self-heal a startup race: the brand integration (e.g.
-                # huawei_solar) can finish loading AFTER SEM's first battery
-                # cycle, so the cached adapter is a Generic fallback for a
-                # battery that's really a Huawei/GoodWe. Re-detect once a
-                # brand integration is actually loaded and upgrade in place
-                # (cheap: only while still Generic + a brand entry exists).
-                # #531: never self-heal a battery that has its OWN AC-coupled
-                # control surface (strategy select / bidirectional setpoint —
-                # e.g. a Sessy b2 in a Huawei fleet), and (#1183) never one
-                # whose own entities name no loaded brand in a home of more
-                # batteries: ``auto_brand`` asks what adapter_for() asks, so
-                # a mixed-brand fleet doesn't churn an adapter that can't
-                # change, and a sibling's brand is never this battery's.
-                # (#1180) built like the first one, so it gets the entry's
-                # charge-target hold and runtime scope too
-                _pbc = self._battery_adapter_context(
-                    battery_id, batt_idx, _bat_count)
-                if ((_pbc.get("battery_charge_platform") or "auto")
-                        .lower() == "auto"
-                        and auto_brand(self.hass, _pbc) is not None):
-                    _rebuilt = adapter_for(self.hass, _pbc)
-                    if type(_rebuilt).__name__ != "GenericBatteryAdapter":
-                        adapter = _rebuilt
-                        if hasattr(adapter, "_orphan_guard"):
-                            if not hasattr(self, "_battery_orphan_guard"):
-                                self._battery_orphan_guard = {}
-                            adapter._orphan_guard = self._battery_orphan_guard
-                        self._battery_adapters[battery_id] = adapter
-                        self._adopt_pending_export_prior(battery_id, adapter)
-                        _LOGGER.info(
-                            "Battery %s: upgraded GenericBatteryAdapter → %s "
-                            "(brand integration finished loading)",
-                            battery_id, type(adapter).__name__,
-                        )
-
-            # (#1181) a switch charge SEM started before a restart is SEM's
-            # to stop. Asked every cycle until the actuator can be read, then
-            # a no-op; reads only, so observer mode too. Never raises.
-            try:
-                await adapter.async_adopt_running_charge(
-                    observer=bool(self._observer_mode))
-            except Exception:  # noqa: BLE001 — a stand-in adapter in tests
-                pass
-            _forced = ((False, False) if self._observer_mode
-                       else forced_ops(adapter))
-            _battery_cfg = self._vpp_apply_battery_override(
-                self._per_battery_config(batt_idx, _bat_count))
-            try:
-                from . import plan_override as _po
-                _battery_cfg = _po.apply_to_battery_config(
-                    self._plan_overrides, battery_id, _battery_cfg, dt_util.now())
-            except Exception:  # noqa: BLE001 — a bad override is no override
-                _LOGGER.debug("plan override read skipped for %s", battery_id,
-                              exc_info=True)
-            view = BatteryView(
-                runtime=runtime,
-                config=_battery_cfg,
-                fleet=fleet,
-                charging_state=getattr(charging_state, "value", str(charging_state)),
-                ev_charging=bool(getattr(power, "ev_charging", False)),
-                # (#778) The forecast budget and its dynamic floor. Both
-                # come from the single published computation, so the export
-                # decision cannot drift from the number the user was shown.
-                battery_spendable_kwh=float(
-                    (getattr(self, "_planning_evidence", None) or {})
-                    .get("battery_spendable_kwh") or 0.0),
-                forecast_spending_enabled=bool(
-                    self.config.get("forecast_spending_enabled", False)),
-                # (03.09) the charger-side consent: a connected car whose
-                # mode is Solar + battery — the clamp reads it too.
-                ev_wants_pack=self._ev_wants_pack(power),
-                ev_drew_recently=self._ev_drew_recently(power),
-                # (#1130) …and how much of the pack those cars may have
-                # while a connected car may not use it.
-                ev_pack_shared_w=self._ev_pack_shared_w(power),
-                # (#778) The permission axis, resolved from the per-battery
-                # config so a multi-battery install can grant export on one
-                # pack and withhold it on another.
-                # (#1381) the chargers' own battery-help switch, one answer
-                ev_help_allowed=self._ev_help_allowed(power),
-                battery_permissions=(
-                    self._per_battery_config(batt_idx, _bat_count).get(
-                        "battery_permissions")
-                    or self.config.get("battery_permissions")),
-                dynamic_floor_pct=(
-                    getattr(self, "_planning_evidence", None) or {}
-                ).get("battery_dynamic_floor_pct"),
-                # Same operational gate as the charging context: a legacy flat
-                # sensor with no registered charger must not make the battery
-                # hold discharge protection for a phantom EV.
-                ev_connected=operational_ev_connected(
-                    self._ev_devices, getattr(power, "ev_connected", False)
-                ),
-                home_consumption_w=float(
-                    getattr(power, "home_consumption_power", 0.0) or 0.0
-                ),
-                scheduler_decision=scheduler_decision,
-                grid_funded_load_w=self._surplus_controller.grid_funded_draw_w(),
-                # (#638 one-gate C4) the joint plan's WHEN for the battery
-                # demand — same helper, same coverage log as every consumer.
-                plan_gate=self._energy_plan_gate("battery"),
-                # (#638 one-gate C6) the plan's WHEN for the sell, pre-split.
-                arbitrage_sell=_arb_sell,
-                # (arc #921) the cycle's sink verdicts, computed once in the fleet state
-                sink_verdicts=getattr(self, "_sink_verdicts", None) or {},
-                # (#892) pre-gated: the switch AND the verdict, never the raw state
-                morning_window_open=bool(
-                    getattr((getattr(self, "_sink_verdicts", None) or {}).get("ev"),
-                            "state", "") == "open"
-                    and self.config.get("ev_morning_window_enabled", False)),
-                # (#1025) a running battery boost's floor, else None
-                battery_boost_floor_soc=getattr(
-                    getattr(self, "_battery_boost", None), "floor_soc", None),
-                forecast_sell=_fsell,
-                # (#1066) the scheduler's stop outranks the protection
-                # branches only while its forced op may still run. Observer
-                # commands nothing, so its shadow shows the armed steady
-                # state rather than a stop that never lands.
-                sem_forced_charge=_forced[0],
-                sem_forced_discharge=_forced[1],
-                sem_stop_misses=(0 if self._observer_mode
-                                 else stop_misses(adapter)),
-                grid_and_sun=_site,      # (#1179)
-            )
-
-            # 3. Decide
-            decision = decide_battery(view)
-            # (#762) transition-gated: 1423 identical lines per steady
-            # day on .175. An unchanged intent is silent; every change
-            # (and each edge of a flap) logs.
-            log_on_change(
-                _LOGGER, f"decide_battery:{battery_id}", logging.DEBUG,
-                "decide_battery(%s) → intent=%s :: %s",
-                battery_id, decision.intent.value, decision.reason,
-            )
-            # Capture the last decision per battery for diagnostics (#523) —
-            # "is the EV draining the battery?" is answerable in one line.
-            if not hasattr(self, "_last_battery_decisions"):
-                self._last_battery_decisions = {}
-            self._last_battery_decisions[battery_id] = {
-                "intent": decision.intent.value,
-                "reason": decision.reason,
-                "mode": (view.config or {}).get("battery_mode", "auto"),
-                "soc": getattr(runtime, "last_known_soc", None),
-                "adapter": type(adapter).__name__,
-                "supports_forced_discharge": getattr(
-                    adapter, "supports_forced_discharge", None),
-            }
-            if decision.intent is BatteryIntent.FORCE_DISCHARGE:
-                self._battery_arbitrage_active = True
-
-            _cycle_rows.append((battery_id, adapter, decision))
-
-        # 4. Actuate (#764: observer cuts here, inside the actuator).
-        # (#1178) One writer per shared discharge limit entity.
-        _degraded = bool(getattr(power, "inputs_degraded", False))
-
-        async def _send(decision, adapter):
-            await actuate_battery(
-                decision, adapter,
-                observer=self._observer_mode,
-                controller=self._surplus_controller,
-                # (#818) same signal the charger side uses
-                inputs_degraded=_degraded,
-                # (#1079) another party steers the battery, SEM yields
-                yielded=self.external_yielding("battery"),
-            )
-
-        if getattr(self, "_battery_reload_pending", False) is True:
-            return          # (#1195) see above: an adapter may await
-        _sale_writers: dict = {}
-        _writers = await actuate_batteries(
-            _cycle_rows, _send, observer=self._observer_mode,
-            inputs_degraded=_degraded, sale_writers=_sale_writers)
-        for battery_id, writer_id in _writers.items():
-            self._last_battery_decisions[battery_id]["limit_written_by"] = writer_id
-        for battery_id, writer_id in _sale_writers.items():   # (#1182)
-            self._last_battery_decisions[battery_id]["sale_power_written_by"] = writer_id
-
-        # Reset scheduler when night ends — preserved from legacy
-        if (scheduler.enabled
-                and not self.time_manager.is_night_mode()
-                and scheduler.state.value not in ("idle", "not_needed", "not_profitable")):
-            scheduler.reset()
-        # (#955) The house's meter limit, after every battery had its say:
-        # ONE decision, ONE seam, ONE adapter — the one that can actually cut,
-        # not whichever was inserted first. Never costs a cycle: a guard that
-        # dies must say so loudly, not vanish (the peak guard's lesson, #864).
-        try:
-            await self._apply_export_decision(fleet)
-        except Exception:  # noqa: BLE001
-            _LOGGER.warning("Export guard FAILED this cycle — no export cap is being "
-                            "applied (#955)", exc_info=True)
-        finally:
-            # The card reads the TRACKER, so it must be refreshed even when the
-            # dispatch blew up — otherwise a failed store write leaves the rig
-            # reading "engaged" while the axis is broken, and silence looks
-            # like health (#925).
-            self._publish_export_guard_state()
-
-    async def _maybe_run_scheduler_evaluation(self, power, energy=None) -> None:
+    async def _maybe_run_scheduler_evaluation(self, power: PowerReadings, energy: Any = None) -> None:
         """Trigger the scheduler's ``evaluate()`` at the daily time.
 
         Pure port of the daily-evaluation branch in the legacy
@@ -12458,6 +10653,27 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
         """
         scheduler = self._battery_charge_scheduler
         now = dt_util.now()
+        # (#1362) The day switch writes the running config in place; the
+        # scheduler's copy (built once at setup) follows it every cycle.
+        from .battery_charge_scheduler import (
+            BatteryChargeScheduler as _BCS, SchedulerConfig as _SC)
+        _scfg = getattr(scheduler, "_config", None)
+        if isinstance(_scfg, _SC):
+            _scfg.day_charge_enabled = bool(
+                (self.config or {}).get("battery_day_cheap_charge", False))
+            # (#1362) Switched off while a day verdict stands: end it now, so
+            # a running day charge stops on the next cycle and the selects go
+            # back — the day window no longer runs to re-plan it.
+            if (not (_scfg.enabled and _scfg.day_charge_enabled)
+                    and isinstance(getattr(scheduler.decision, "day_deadline",
+                                           None), datetime)):
+                scheduler.no_day_window(now, switched_off=True)
+                # (#1503) Not on a forecast still loading after a start:
+                # the plan tick makes the plan again once it has loaded.
+                if forecast_ready_for_plan(self):
+                    self._shadow_energy_plan(scheduler, energy, power)
+                else:
+                    self._replan_after_forecast = True
         if not battery_soc_ready_for_plan(self, power):
             log_on_change(
                 _LOGGER, "scheduler:soc_wait", logging.DEBUG,
@@ -12465,8 +10681,31 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
             return
         log_on_change(_LOGGER, "scheduler:soc_wait", logging.DEBUG,
                       "Battery scheduler: battery SOC read")
+        # (#1575) Every cycle: the window's charge is done once the pack is
+        # seen at its target, also between two re-plans. Only the real
+        # scheduler: a stand-in answers anything with a mock.
+        if isinstance(scheduler, _BCS):
+            scheduler.note_level(power.battery_soc, now)
 
         if not scheduler.should_trigger_evaluation(now):
+            # (#1503) The plan in force counted no sun because there was no
+            # forecast, and one has arrived: plan again on the next cycle,
+            # not at the next half hour. Armed once: inside a window a
+            # cleared date makes the next cycle evaluate, and that sets the
+            # mark anew. Only inside a window: outside one nothing can plan,
+            # and the window's own first evaluation reads the forecast.
+            # Only none → a forecast: another source or one more plane is
+            # the half-hourly evaluation's (a source that drops out and
+            # comes back would plan twice on every blink).
+            if (getattr(self, "_plan_made_without_forecast", False) is True
+                    and available_forecast(self) is not None
+                    and (scheduler._in_planning_window(now) is True
+                         or scheduler.in_day_window(now) is True)):
+                scheduler._last_evaluation_date = None
+                _LOGGER.info(
+                    "Battery scheduler: the solar forecast arrived after a "
+                    "plan made without it — planning again (#1503)")
+                return
             # Check for re-plan trigger (price update / SOC drift / EV change).
             # Operationally gated: a phantom EV (legacy sensor, no registered
             # charger) must not force scheduler re-plans either.
@@ -12492,12 +10731,38 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
                 )
             return
 
-        # (#819) Re-apply the chosen source each cycle so changing it on
-        # the card takes effect without reloading the entry. Idempotent
-        # when unchanged, so this is a dict lookup on a normal cycle.
-        self._forecast_reader.set_preferred_source(
-            self.config.get("solar_forecast_source"))
-        forecast = self._forecast_reader.read_forecast()
+        # (#1503) Not on a forecast still loading after a start: no reading
+        # is not "no sun". The window stays open, so the next cycle with a
+        # forecast evaluates; a verdict restored from before the start
+        # keeps running meanwhile.
+        if not forecast_ready_for_plan(self):
+            log_on_change(
+                _LOGGER, "scheduler:forecast_wait", logging.DEBUG,
+                "Battery scheduler: waiting for the solar forecast to load "
+                "(#1503)")
+            return
+        log_on_change(_LOGGER, "scheduler:forecast_wait", logging.DEBUG,
+                      "Battery scheduler: solar forecast wait over")
+        # The ONE place the mark is set, before any path below can return:
+        # every evaluation says anew whether it had a forecast. Set per
+        # path, a day window that ended early kept an old mark and the
+        # re-plan above ran in a loop.
+        self._plan_made_without_forecast = available_forecast(self) is None
+
+        # (#1362) The DAY window (switch ``battery_day_cheap_charge``): the
+        # same evaluate(), fed the dear hours after the next cheap day window.
+        # ``is True``: a stand-in scheduler answers anything with a mock
+        if callable(getattr(scheduler, "in_day_window", None)) \
+                and scheduler.in_day_window(now) is True:
+            self._evaluate_day_window(scheduler, power, energy, now)
+            return
+
+        # (arch audit, one reader per fact) The forecast the cycle already
+        # read, through the same helper the plan and the ledgers use. A
+        # second read here answered "offline" on a blip while the plan read
+        # the last good forecast, so the scheduler and the plan disagreed on
+        # the sun. A stale or yesterday's forecast reads as none.
+        forecast = available_forecast(self) or ForecastData()
         # Rolling horizon: evaluations after midnight plan for
         # *today's* solar day; the evening evaluation plans for tomorrow.
         forecast_tomorrow = 0.0
@@ -12511,10 +10776,6 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
                 if plans_today
                 else forecast.forecast_tomorrow_kwh
             )
-        forecast_age = 0.0
-        if hasattr(forecast, "last_update") and forecast.last_update:
-            forecast_age = (now - forecast.last_update).total_seconds() / 3600
-
         correction = self._forecast_tracker.correction_factor
 
         # (#1377) The same span as the forecast above: the plan day. The
@@ -12537,20 +10798,37 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
         # the wrong day. Every provider answers both questions now (the
         # base class asks get_price_at hour by hour); one that cannot
         # answers None and the configured rates stand in.
+        # (#1566) The charge side is the cheapest price step ahead, the one
+        # in progress too, over the hours the night plan can book (to its
+        # night end, at most 12 h): the plan books each hour under the
+        # verdict's ``max_charge_price``, so the verdict refuses only when no
+        # such hour pays. The mean of the cheapest 4 h lost the hours a
+        # running charge had used, and stopped it while its hour still paid.
+        # The bridge hours (#1377) keep that mean: one cheap hour does not
+        # hold the whole bridge.
+        from .battery_charge_scheduler import BREAK_EVEN_STEP_H
         off_peak_rate = None
+        bridge_rate = None
         peak_rate = None
         if hasattr(self._tariff_provider, "get_charge_window_rate"):
             off_peak_rate = self._tariff_provider.get_charge_window_rate(
+                hours=BREAK_EVEN_STEP_H,
+                within_hours=self._break_even_horizon_h(now),
+            )
+            bridge_rate = self._tariff_provider.get_charge_window_rate(
                 hours=4.0, within_hours=12,
             )
         if hasattr(self._tariff_provider, "get_next_daytime_rate"):
             peak_rate = self._tariff_provider.get_next_daytime_rate(
                 day=plan_day)
+        _cfg_off = _cfg_rate(
+            self.config, "electricity_off_peak_rate", "electricity_nt_rate",
+            default=0.22,
+        )
         if off_peak_rate is None:
-            off_peak_rate = _cfg_rate(
-                self.config, "electricity_off_peak_rate", "electricity_nt_rate",
-                default=0.22,
-            )
+            off_peak_rate = _cfg_off
+        if bridge_rate is None:
+            bridge_rate = _cfg_off
         if peak_rate is None:
             peak_rate = self.config.get("electricity_import_rate", 0.30)
 
@@ -12579,17 +10857,127 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
             tariff_provider=self._tariff_provider,
             correction_factor=correction,
             forecast_available=forecast.available,
-            forecast_age_hours=forecast_age,
             current_price=current_price,
             floor_soc=_floor_soc,
             bridge_slots=_bridge,
+            bridge_rate=bridge_rate,
         )
 
         # (#638 G3) SHADOW: the joint energy plan, computed + logged next
         # to the reactive planners it replaced.
         self._shadow_energy_plan(scheduler, energy, power)
 
-    def _plan_bridge_slots(self, now, plan_day, plans_today: bool) -> list:
+    def _break_even_horizon_h(self, now: datetime) -> float:
+        """(#1566) Hours from ``now`` that the battery's night block can use:
+        up to the plan's own night end (``time_manager.get_night_end_time``,
+        else 8 h on, as the plan has it), at most 12 h. The slot that starts
+        at the night end is a day slot: the window ends before it. Past the
+        night end the plan's next bookable hour is tonight's night start
+        (``_plan_day_end``); when that is 12 h or more away, no hour in reach
+        is one the night plan books, and only the slot in progress is asked.
+        Hours are counted in UTC, so a clock change counts true hours."""
+        from .battery_charge_scheduler import BREAK_EVEN_NOW_H
+        from .ev_tariff_planner import _hours_between, resolve_deadline
+        tm: Any = getattr(self, "time_manager", None)
+        try:
+            night_end = resolve_deadline(now, tm.get_night_end_time())
+        except Exception:  # noqa: BLE001 — no window → the plan's 8 h
+            night_end = None
+        if not isinstance(night_end, datetime):
+            night_end = now + timedelta(hours=8)
+        day_end = _plan_day_end(tm, now, night_end)
+        if day_end is not None and _hours_between(now, day_end) >= 12.0:
+            return BREAK_EVEN_NOW_H
+        return min(12.0, max(BREAK_EVEN_NOW_H, _hours_between(now, night_end)))
+
+    def _evaluate_day_window(self, scheduler: BatteryChargeScheduler, power: PowerReadings, energy: Any, now: datetime) -> None:
+        """(#1362) A grid charge in the cheap DAY hours (a G12w 13:00-15:00).
+
+        The day's cheapest price sets what a stored kWh costs; the next
+        cheap run that also ENDS before tonight's trigger is the window (a
+        weekend that stays cheap into the night is the night plan's). The
+        need: the house's draw in the dear hours after the window up to the
+        next cheap hour, less the weather forecast's sun in those hours
+        (its surplus counts as free). Sun inside the window is the plan's:
+        a sun slot is booked before a grid one. Through the one
+        ``evaluate()``. No such window → the day verdict ends.
+
+        No forecast → no sun is counted: the charge stays at or below the
+        break-even and a kWh not used tonight stays in the pack for the
+        night plan, so being wrong costs the round trip of that kWh, while
+        not charging costs the whole price gap. Morning dear hours before
+        the window are not counted — a charge at 13:00 cannot help 07:00."""
+        from .battery_charge_scheduler import (
+            bridge_slots, cheapest_price_before, forecast_sun_w,
+            next_cheap_window)
+        prov = self._tariff_provider
+        price_at = getattr(prov, "get_price_at", None)
+        cfg = scheduler._config
+        trigger = now.replace(hour=cfg.trigger_hour, minute=cfg.trigger_minute,
+                              second=0, microsecond=0)
+        if trigger <= now:
+            trigger += timedelta(days=1)
+        off_peak = cheapest_price_before(now, price_at, trigger)
+        win = None
+        if off_peak is not None:
+            cost = scheduler.charge_cost(float(off_peak))
+            win = next_cheap_window(now, price_at, cost, open_before=trigger)
+        if win is None or win[1] > trigger:
+            scheduler.no_day_window(now)
+            self._shadow_energy_plan(scheduler, energy, power)
+            return
+        _start, end = win
+        rows = []
+        forecast_ok = False
+        try:
+            from .day_ledger import tariff_edges
+            cons = self._predictor.predict_consumption_24h(end) or []
+            _fd = available_forecast(self)
+            sun = [0.0] * len(cons)
+            if _fd is not None:
+                tm = self.time_manager
+                sr_h, sr_m = (int(x) for x in tm.get_sunrise_time().split(":"))
+                ss_h, ss_m = (int(x) for x in
+                              tm.get_sunset_plus_10_time().split(":"))
+                sunrise = now.replace(hour=sr_h, minute=sr_m, second=0,
+                                      microsecond=0)
+                sunset = now.replace(hour=ss_h, minute=ss_m, second=0,
+                                     microsecond=0)
+                sun = forecast_sun_w(
+                    end, len(cons), now=now, sunrise=sunrise, sunset=sunset,
+                    left_today_kwh=plan_day_remaining_kwh(self),
+                    tomorrow_kwh=float(getattr(
+                        _fd, "forecast_tomorrow_kwh", 0.0) or 0.0))
+                forecast_ok = True
+            edges = tariff_edges(prov, end, end + timedelta(hours=len(cons)))
+            rows = bridge_slots(end, cons, sun, price_at, edges,
+                                through_sun=True, stop_price=cost)
+        except Exception:  # noqa: BLE001 — no bridge is the safe answer
+            rows = []
+        dear = [p for p, k in rows if k > 0 and p is not None and p > cost]
+        peak = max(dear) if dear else None
+        _set_cap = getattr(scheduler, "set_fleet_capacity_kwh", None)
+        if callable(_set_cap):
+            _set_cap(_fleet_capacity_of(self, power))
+        current_price = 0.0
+        if hasattr(prov, "get_current_import_rate"):
+            current_price = prov.get_current_import_rate()
+        scheduler.evaluate(
+            current_soc=power.battery_soc,
+            forecast_tomorrow_kwh=0.0,
+            expected_consumption_kwh=0.0,
+            off_peak_rate=off_peak,
+            peak_rate=peak if peak is not None else off_peak,
+            tariff_provider=prov,
+            forecast_available=forecast_ok,
+            current_price=current_price,
+            floor_soc=_battery_floor_for(self)[0],
+            bridge_slots=rows,
+            day_deadline=end,
+        )
+        self._shadow_energy_plan(scheduler, energy, power)
+
+    def _plan_bridge_slots(self, now: datetime, plan_day: date, plans_today: bool) -> list[Any]:
         """(#1377) The hours the battery must carry on the plan day: from
         its start (from now, in the small hours) until the sun covers the
         house, each with its price. [] when the profile is unknown."""
@@ -12601,11 +10989,15 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
             cons = self._predictor.predict_consumption_24h(start)
             sun = self._predictor.predict_solar_24h(start)
             price_at = getattr(self._tariff_provider, "get_price_at", None)
-            return bridge_slots(start, cons, sun, price_at)
+            # (#1456) an hour holding a price change is priced per part
+            from .day_ledger import tariff_edges
+            edges = tariff_edges(self._tariff_provider, start,
+                                 start + timedelta(hours=len(cons or [])))
+            return bridge_slots(start, cons, sun, price_at, edges)
         except Exception:  # noqa: BLE001 — no bridge is the safe answer
             return []
 
-    def _ev_blocks_for(self, cid: str, now=None) -> "Optional[list]":
+    def _ev_blocks_for(self, cid: str, now: datetime | None = None) -> 'Optional[list[Any]]':
         """(#742) THIS charger's blocks from the stamped plan — only when
         the gate covers the demand. The today-strip's rows come from these;
         None keeps the composer's reactive fallback."""
@@ -12619,7 +11011,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
                   if b.get("id") == f"ev:{cid}"]
         return blocks or None
 
-    def _plan_coverage_view(self) -> dict:
+    def _plan_coverage_view(self) -> dict[str, Any]:
         """(#638 C7) The per-demand verdict map, user-shaped: ``covered``
         or the gate's named doubt. The card renders this as the
         "reactive — why" chip — the user-facing twin of the
@@ -12651,7 +11043,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
                 str(gate.reason) or "uncovered")
         return out
 
-    def _heat_pump_cop_view(self, hp_controller) -> tuple:
+    def _heat_pump_cop_view(self, hp_controller: Any) -> tuple[Any, ...]:
         """(#1081) ``(cop, source, outdoor_c)`` for the cost-of-heat sensor.
 
         With a COP curve, or a learned one, the COP at the outdoor
@@ -12673,7 +11065,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
                 cop = float(now_cop)
         return cop, source, outdoor
 
-    def _plan_coverage_why(self) -> dict:
+    def _plan_coverage_why(self) -> dict[str, Any]:
         """(#1081) A reason CODE for each ``comfort:``/``load:<device>`` the
         plan does not hold, saying why that device asked for nothing (the
         card turns it into words in the user's language). Read-only.
@@ -12682,7 +11074,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
         owner for "why not planned"); the device's own check answers only
         where the builder recorded nothing."""
         from . import reason_codes as RC
-        out = {}
+        out: dict[str, Any] = {}
         ctl = getattr(self, "_surplus_controller", None)
         devs = {str(d.device_id): d for d in
                 (ctl.get_devices_sorted() if ctl else [])}
@@ -12704,7 +11096,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
         return out
 
     @staticmethod
-    def _no_ask_code(kind, dev, recorded, RC):
+    def _no_ask_code(kind: str, dev: Any, recorded: Any, RC: Any) -> Optional[str]:
         """(#1081) One device's reason code, or None when nothing true can
         be said. ``recorded`` is the builder's ``not_scheduled`` word."""
         if kind == "comfort":
@@ -12714,11 +11106,11 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
             return None
         if recorded:
             return RC.LOAD_NOASK_MODE if recorded == "load_mode" else None
-        if _band_engaged(dev) or getattr(dev, "daily_min_runtime_sec", 0):
+        if _band_engaged(dev) or getattr(dev, "daily_min_runtime_sec", cast(Any, 0)):
             return None     # the band leads / a runtime is set
-        return RC.LOAD_NOASK_NO_MIN_RUNTIME
+        return cast("None", RC.LOAD_NOASK_NO_MIN_RUNTIME)
 
-    def _plan_gate_now(self, demand_id: str, now=None):
+    def _plan_gate_now(self, demand_id: str, now: datetime | None = None) -> PlanGate:
         """THE verdict for one demand — the kill-switch rule included.
 
         The single evaluator behind both consumers: ``_energy_plan_gate``
@@ -12732,7 +11124,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
         return plan_gate(getattr(self, "_energy_plan_shadow", None),
                          demand_id, now or dt_util.now())
 
-    def _energy_plan_gate(self, demand_id: str, now=None):
+    def _energy_plan_gate(self, demand_id: str, now: datetime | None = None) -> PlanGate:
         """(#638 G4) The trust-rule verdict for one demand against tonight's
         stamped plan. UNCOVERED (→ callers change nothing) whenever actuation
         is off, no plan is stamped, the plan is stale/out-of-span, or this
@@ -12745,6 +11137,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
         gate = self._plan_gate_now(demand_id, now)
         seen = getattr(self, "_plan_coverage_seen", None)
         if seen is None:
+            self._plan_coverage_seen: dict[Any, Any]
             seen = self._plan_coverage_seen = {}
         msg = coverage_transition(seen, demand_id, gate)
         if msg:
@@ -12766,6 +11159,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
             return None
         seen = None
         for key in ("ev_start_stop_entity", "ev_current_control_entity"):
+            entity_id: Any
             entity_id = cfg.get(key)
             state = hass.states.get(entity_id) if entity_id else None
             raw = getattr(state, "state", None)
@@ -12792,7 +11186,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
         return next((c for c in (self.config.get("ev_chargers") or [])
                      if isinstance(c, dict) and c.get("id") == charger_id), None)
 
-    def start_battery_boost(self, charger_id: str, floor_soc=None):
+    def start_battery_boost(self, charger_id: str, floor_soc: Any = None) -> BatteryBoost:
         """(#1025) Start the one-off boost for ``charger_id``, replacing one
         that runs. Raises ``BoostRefused`` (the user's sentence) when it may
         not start. In memory only: a restart ends it."""
@@ -12915,7 +11309,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
     NOW_AUTO_MAX_MINUTES = 8 * 60
     NOW_DEFAULT_MINUTES = 120
 
-    def now_minutes_for(self, cid: str, now=None) -> int:
+    def now_minutes_for(self, cid: str, now: datetime | None = None) -> int:
         """(#1381 S11) How long "Now" runs when the user picks it: until the
         plan's next block for this charger starts, else two hours — never
         until the plan ends (#1424: pressed by day, that held a Sun charger
@@ -12941,7 +11335,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
                     self.NOW_DEFAULT_MINUTES, exc_info=True)
             return self.NOW_DEFAULT_MINUTES
 
-    def _now_minutes_from_plan(self, cid: str, now=None) -> int:
+    def _now_minutes_from_plan(self, cid: str, now: datetime | None = None) -> int:
         now = dt_util.as_utc(now) if now is not None else dt_util.utcnow()
         plan = getattr(self, "_energy_plan_shadow", None)
         starts = []
@@ -13023,7 +11417,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
             self._storage.set_plan_overrides(_po.serialize(self._plan_overrides))
         _LOGGER.info("Plan override cleared: %s", device_id)
 
-    def _tick_battery_boost(self, power) -> None:
+    def _tick_battery_boost(self, power: PowerReadings) -> None:
         """(#1025) Once per cycle: end the boost when its car unplugs, its
         charger's mode changes, the pack reaches the floor or the permission
         goes off. An unknown plug or an unread SOC ends nothing."""
@@ -13048,7 +11442,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
         if reason:
             self.stop_battery_boost(reason)
 
-    def battery_boost_status(self, power=None) -> Optional[Dict[str, Any]]:
+    def battery_boost_status(self, power: Any = None) -> Optional[Dict[str, Any]]:
         """(#1025) For the card: the running boost and what it may still
         give, or how the last one ended."""
         from .battery_boost import boost_remaining_kwh
@@ -13168,7 +11562,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
                 self._ev_calendar_next[cid] = None
                 self._ev_calendar_summary.pop(cid, None)
 
-    def _departure_view(self, cid: str, charger_cfg) -> Dict[str, Any]:
+    def _departure_view(self, cid: str, charger_cfg: dict[str, Any]) -> Dict[str, Any]:
         """(#1023) One charger's departure, as the EV card shows it: the
         default time, each weekday's own, the departure tonight is planned
         for, the two plan knobs, the stamped top-up (when the plan covers
@@ -13218,7 +11612,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
             "boost_allowed": _battery_boost_allowed(self.config, cfg),
         }
 
-    async def _phase_guard_loads(self, power) -> None:
+    async def _phase_guard_loads(self, power: PowerReadings) -> None:
         """(#1048 C2) A phase over its limit sheds loads, not only chargers.
 
         Runs after the chargers were filtered, so the guard has had its first
@@ -13275,7 +11669,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
             dev._phase_hold = hold.get(did)
             dev._phase_shed = did in shed
 
-    def _plan_ev_connected(self, cid: str, charger_cfg, power):
+    def _plan_ev_connected(self, cid: str, charger_cfg: dict[str, Any], power: PowerReadings | None) -> bool | None:
         """(#638) THE plan layer's answer to "is this car connected?".
 
         Tri-state, same contract as ``plan_connectivity``: True / False /
@@ -13294,7 +11688,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
         from .ev_availability import plan_connectivity
         return plan_connectivity(cid, charger_cfg, self.config, power)
 
-    def _plan_car_full(self, cid: str, power):
+    def _plan_car_full(self, cid: str, power: PowerReadings | None) -> bool | None:
         """(#756) THE plan layer's answer to "is this car full?".
 
         Tri-state, same contract as ``_plan_ev_connected``: ``True`` (skip
@@ -13324,7 +11718,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
         counter #756 was built for — still asks the anchor.
         """
         from .ev_availability import plan_car_fullness
-        from .ev_night_targets import charger_target_type
+        from ..consts.ev_charge_modes import charger_target_type
         try:
             config = getattr(self, "config", None) or {}
             cfg = next((c for c in (config.get("ev_chargers") or [])
@@ -13348,7 +11742,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
         return plan_car_fullness(detector, drawing_w=drawing_w,
                                  handshake_w=handshake_w)
 
-    def _refresh_shed_signal(self):
+    def _refresh_shed_signal(self) -> ShedSignal:
         """(#1021) Read the operator's relay and hand it to the load walk.
 
         Inert (no write anywhere) without a configured entity."""
@@ -13379,7 +11773,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
             lm.set_operator_cap(sig.cap_kw if sig.active else None)
         return sig
 
-    def _shed_signal_payload(self) -> dict:
+    def _shed_signal_payload(self) -> dict[str, Any]:
         """(#1021) The relay for the cards and diagnostics."""
         sig = getattr(self, "_shed_signal", None)
         ctl = getattr(self, "_surplus_controller", None)
@@ -13474,6 +11868,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
         eid = getattr(self, "_grid_co2_eid", None)
         attribute = getattr(self, "_grid_co2_forecast_attr", None)
         if not eid or not attribute:
+            self._co2_forecast: list[Any]
             self._co2_forecast = []
             return
         st = self.hass.states.get(eid)
@@ -13495,7 +11890,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
                 out.append((start, kg))
         self._co2_forecast = out
 
-    def _co2_at(self, when) -> Optional[float]:
+    def _co2_at(self, when: datetime) -> Optional[float]:
         """(#1085 Part A) Grid CO2 intensity (kg/kWh) at ``when``: the live
         reading for the next 30 minutes, else the forecast row covering
         it — a row's span runs to the NEXT row's start (or one hour, for
@@ -13512,7 +11907,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
                 end = (rows[i + 1][0] if i + 1 < len(rows)
                        else start + timedelta(hours=1))
                 if start <= when < end:
-                    return kg
+                    return cast("Optional[float]", kg)
             return None
         except Exception:  # noqa: BLE001
             return None
@@ -13525,289 +11920,13 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
         """(#1068) See :func:`plan_day_remaining_kwh`."""
         return plan_day_remaining_kwh(self)
 
-    def _energy_plan_demand_signature(self, power, energy=None) -> tuple:
-        """(#638) What the night is being ASKED for, as a comparable value.
-
-        The stamp is once per night; this is how it learns the night changed
-        underneath it. #638 specified the re-plan triggers as "price update,
-        floor change, unplug, big deviation" — only unplug shipped, so on
-        armed night 1 the EV target went 3.5 → 6.0 kWh at 22:19 and the
-        ledger kept describing the old night while execution correctly
-        followed the new floor.
-
-        Deliberately COARSE: floors are rounded to 0.1 kWh and prices to the
-        cent, so sensor jitter cannot re-plan the night every cycle — only a
-        real change of the ask does. Anything unreadable degrades to a
-        constant rather than raising, because a signature that throws would
-        take the whole trigger down with it.
-        """
-        sig: list = []
-        # 0. The collector's own gates, mirrored (round 4, 15.08). #759's
-        #    rule — watch what the plan READS — has three more instances,
-        #    and the collector names them: it stops at the charge MODE
-        #    before it asks the plug or the car, and at the load's control
-        #    MODE (then night-eligibility) before it asks the deficit or
-        #    the room. A term past a closed gate is unread, so it can only
-        #    restamp a plan that cannot change: live on .175 the mode sat
-        #    at ``off``, the shared KEBA's plug flickered one cycle, and
-        #    the night restamped TWICE with byte-identical output.
-        #    Unevaluable gates fail VISIBLE (include the term) — the same
-        #    direction the collector takes, for the same reason.
-        from ..devices.base import DeviceControlMode as _DCM_SIG
-        _cfgs = {str(c.get("id") or ""): c
-                 for c in (self.config.get("ev_chargers") or [])}
-
-        def _night_ok(cid: str) -> bool:
-            """This charger's mode gate — ``off``, and #634's floorless
-            ``solar_only``, never reach the plug/car questions."""
-            try:
-                return bool(self._mode_allows_night_charging(_cfgs.get(cid) or {}))
-            except Exception:  # noqa: BLE001
-                return True
-
-        def _sem_may_switch(dev) -> bool:
-            """The load/comfort collectors' first gate: SURPLUS only."""
-            try:
-                return getattr(dev, "control_mode",
-                               _DCM_SIG.SURPLUS) == _DCM_SIG.SURPLUS
-            except Exception:  # noqa: BLE001
-                return True
-
-        def _night_may_serve(dev) -> bool:
-            """The load collector's ``day_only`` gate."""
-            try:
-                return bool(getattr(dev, "battery_eligible_overnight", False)
-                            or getattr(dev, "top_up_policy", "") == "cheap_hours")
-            except Exception:  # noqa: BLE001
-                return True
-
-        # 1. Connection — the original trigger, per-charger when available.
-        #    ``power`` is the cycle's CONFIRMED plug answer
-        #    (``_confirm_ev_connection``), so a UDP-polled charger's missed
-        #    poll cannot restamp the night: the blip family arriving in the
-        #    planner is what #753/N2-15.08 caught.
-        _pc = getattr(power, "ev_connected_per_charger", None) or {}
-        _fleet = bool(getattr(power, "ev_connected", False))
-        _conn = tuple(sorted(
-            (str(k), bool(self._plan_ev_connected(
-                str(k), _cfgs.get(str(k)) or {}, power)))
-            for k in _pc if _night_ok(str(k))
-        ))
-        if not _conn and not _pc and (not _cfgs or any(_night_ok(c) for c in _cfgs)):
-            # No per-charger map at all: the fleet flag is the only answer
-            # there is — but not on an install whose every charger has
-            # opted out, where nobody reads it either.
-            _conn = (("fleet", _fleet),)
-        sig.append(("conn", _conn))
-        # 2. Per-charger ask: floor, deadline, mode — and whether the car
-        #    is still full (#756). Anchoring full happens mid-night with
-        #    the plug still in; nothing else here moves, so without this
-        #    term the stamped plan keeps its phantom EV blocks until an
-        #    unrelated trigger fires.
-        for cfg in (self.config.get("ev_chargers") or []):
-            try:
-                cid = str(cfg.get("id") or "")
-                # The car-full question sits BELOW the mode gate in the
-                # collector, so an opted-out charger's taper anchor is
-                # unread — the knobs above stay, they are the opt-in.
-                _full = bool(self._plan_car_full(cid, power)) if _night_ok(cid) else False
-                sig.append((
-                    "ev", cid,
-                    round(float(cfg.get("daily_ev_target") or 0.0), 1),
-                    departure_signature(
-                        cfg, self.config,
-                        calendar_next=_calendar_next_for(self, cid)),  # (#1023/#1087)
-                    bool(cfg.get("ev_plan_one_block", False)),
-                    late_charge_s(cfg),
-                    # (#1020) the mode it runs in, a schedule's included, so
-                    # a schedule switching it re-plans (no VPP: per cycle)
-                    _ev_mode_now(getattr(self, "hass", None), self.config, cfg),
-                    _full,
-                ))
-            except Exception:  # noqa: BLE001 — one odd charger cfg is not fatal
-                continue
-        # 3. Each load's remaining runtime deficit — the loads' equivalent of
-        #    a floor. Rounded to 6-minute steps: a deficit shrinks every
-        #    cycle while a device runs, and that is NOT a demand change.
-        #    The stop flag (#760) is a demand-set input: the collector skips
-        #    a stopped load, so the stop clearing mid-night (the room cooled
-        #    back into the band) must re-plan to re-admit it.
-        controller = getattr(self, "_surplus_controller", None)
-        # (#1021) the relay locking or releasing a load changes what the
-        # night may book — one term, so the lock lifting re-plans too.
-        try:
-            sig.append(("operator_locked", tuple(sorted(
-                str(d.device_id) for d in (
-                    controller.get_devices_sorted() if controller else [])
-                if (getattr(d, "locked_by_operator", False) is True)))))
-        except Exception:  # noqa: BLE001 — no roster is a valid shape
-            pass
-        for dev in (controller.get_devices_sorted() if controller else []):
-            try:
-                if not getattr(dev, "has_runtime_deficit", False):
-                    continue
-                if _band_engaged(dev):
-                    continue  # (#1102) the collector leaves it out too
-                if getattr(dev, "locked_by_operator", False) is True:
-                    continue  # (#1021) the collector leaves it out too
-                if not (_sem_may_switch(dev) and _night_may_serve(dev)):
-                    continue  # the collector left it out before the deficit
-                deficit_h = max(0.0, (dev.daily_min_runtime_sec
-                                      - dev._daily_runtime_accumulated_sec) / 3600.0)
-                sig.append(("load", str(dev.device_id), round(deficit_h * 10) / 10,
-                            bool(getattr(dev, "stop_condition_met", False))))
-            except Exception:  # noqa: BLE001
-                continue
-        # 4. Each engaged band's plannable ask (#638 Phase 3) — a comfort
-        #    demand appearing or materially changing re-plans the day.
-        #    Deliberately COARSE like the rest: kWh in 0.5 steps, the
-        #    deadline in 30-min steps — a drifting thermometer must not
-        #    re-plan every cycle.
-        try:
-            _now_sig = dt_util.now()
-            for dev in (controller.get_devices_sorted() if controller else []):
-                try:
-                    if not _sem_may_switch(dev):
-                        continue  # the band of a device SEM may not switch
-                    _fn = getattr(dev, "comfort_plan_demand", None)
-                    # (#1369) the plan asks the GOAL (Keep at): a tank that
-                    # cools below its start line after the stamp must re-plan
-                    # — the drift ask needs a learned model a fresh install
-                    # or a restart does not have. Presence only: a running
-                    # goal's shrinking kWh must not re-plan every minute.
-                    try:
-                        goal = _fn(_now_sig, goal=True) if callable(_fn) else None
-                    except TypeError:
-                        goal = None
-                    if goal:
-                        # (#1081) the pre-heat tick changes what is asked
-                        _pre = getattr(dev, "comfort_preheat_on", None)
-                        _top = callable(_pre) and _pre() is True
-                        sig.append(("comfort", str(dev.device_id),
-                                    "goal-preheat" if _top else "goal"))
-                        continue
-                    ask = _fn(_now_sig) if callable(_fn) else None
-                    if not ask:
-                        continue
-                    sig.append((
-                        "comfort", str(dev.device_id),
-                        round(float(ask["energy_kwh"]) * 2) / 2,
-                        int(ask["deadline"].timestamp() // 1800),
-                    ))
-                except Exception:  # noqa: BLE001 — one band, not the trigger
-                    continue
-        except Exception:  # noqa: BLE001
-            pass
-        # 5. The SUPPLY side (the week picture, 2026-08-08): the day's
-        #    free energy is a forecast that revises through the morning
-        #    — Aug 6 was a 34-kWh day a dawn stamp would have priced at
-        #    ~55, and nothing on the ask side would have re-planned it.
-        #
-        #    The term watches what the PLAN READS: the hours still AHEAD
-        #    (``forecast_remaining_today_kwh``) and TOMORROW's day (the
-        #    sunrise floor, and the room arbitrage may buy into). It used
-        #    to watch the day TOTAL — a number the builder consumes
-        #    nowhere. With dampening live (.175, 15.08) the total is
-        #    rewritten every ~30 min as the correction re-prices hours
-        #    ALREADY PRODUCED: 11 restamps in 7.3 h, one of which
-        #    (16:42:05, 42 → 38 kWh) rebuilt byte-identical blocks. A
-        #    retrospective correction is not news about the night.
-        #
-        #    The remaining does burn down every daylight minute, and that
-        #    is time passing rather than the ask changing — so measured
-        #    production EXPLAINS the decay: expected = anchored remaining
-        #    − what has been produced since the anchor. Only the gap
-        #    between expectation and reality (clouds, a real revision)
-        #    re-anchors. Without a production reading the expectation is
-        #    flat and the plain #759 deadband applies — never worse than
-        #    before, which is also how a frozen counter (#681) degrades.
-        try:
-            _fd = getattr(getattr(self, "_forecast_reader", None),
-                          "forecast_data", None)
-            # (#1068) the SAME helper the day slots read — the anchor
-            # watches what the plan reads.
-            _rem = plan_day_remaining_kwh(self)
-            _tom = float(getattr(_fd, "forecast_tomorrow_kwh", 0.0) or 0.0)
-            _made = getattr(energy, "daily_solar", None)
-            _made = (float(_made) if isinstance(_made, (int, float))
-                     and not isinstance(_made, bool) else None)
-            # (#759) Quantizing alone cannot damp a value that LIVES at a
-            # bucket edge: on N1 the dampened forecast wobbled 66.9↔67.1
-            # around the 67 boundary, the rounding turned that into 66↔68,
-            # and every flip was a full replan — coverage changed hands
-            # every 20 s and no load could start under it. So the term is
-            # computed from an ANCHOR that only moves when reality has
-            # left the expectation by ≥ 3 kWh (1.5 buckets): jitter orbits
-            # the anchor forever, a real revision re-anchors once.
-            _a = getattr(self, "_sig_solar_anchor", None)
-            if not (isinstance(_a, tuple) and len(_a) == 2):
-                _a = None          # a pre-#759 float anchor: start over
-            if _a is None:
-                _expected = None
-            else:
-                _a_rem, _a_made = _a
-                _expected = (max(0.0, _a_rem - max(0.0, _made - _a_made))
-                             if _made is not None and _a_made is not None
-                             else _a_rem)
-            if _expected is None or abs(_rem - _expected) >= 3.0:
-                self._sig_solar_anchor = _a = (_rem, _made)
-            sig.append(("solar", round(_a[0] / 2.0) * 2.0))
-            _at = getattr(self, "_sig_solar_anchor_tomorrow", None)
-            if _at is None or abs(_tom - _at) >= 3.0:
-                self._sig_solar_anchor_tomorrow = _at = _tom
-            sig.append(("solar_tomorrow", round(_at / 2.0) * 2.0))
-        except Exception:  # noqa: BLE001 — no forecast is a valid shape
-            # A transient read failure keeps the anchors: flipping to 0.0
-            # and back would be two replans for one hiccup (#759).
-            _a = getattr(self, "_sig_solar_anchor", None)
-            _a_rem = _a[0] if isinstance(_a, tuple) and len(_a) == 2 else None
-            sig.append(("solar",
-                        round(_a_rem / 2.0) * 2.0 if _a_rem is not None
-                        else 0.0))
-            _at = getattr(self, "_sig_solar_anchor_tomorrow", None)
-            sig.append(("solar_tomorrow",
-                        round(_at / 2.0) * 2.0 if _at is not None else 0.0))
-        # 6. The night's price curve — a provider publishing tomorrow's
-        #    prices mid-evening changes where everything should go.
-        try:
-            ups = getattr(
-                self._tariff_provider.get_tariff_data(), "upcoming_prices", None
-            ) or []
-            # (#1418) The whole list, which the provider bounds by time.
-            # A cap of 96 points never took effect (the provider sent 48);
-            # on the longer list it would cut a window that slides, and a
-            # new point at its end every 15 minutes reads as news below.
-            # (#765) ABSOLUTE keys, not window order: the upcoming window
-            # slides every hour, and fingerprinting its contents by
-            # position made a past slot dropping off read as "the night
-            # changed" — 10 restamps in one N2 night with prices at
-            # absolute timestamps identical throughout. Pairs of
-            # (timestamp, price) let demand_signature_changed apply the
-            # one rule that matters; index keys are the fallback for
-            # providers whose points carry no timestamp.
-            sig.append(("price", tuple(
-                ((p.timestamp.isoformat()
-                  if getattr(p, "timestamp", None) is not None else i),
-                 round(float(p.price), 2))
-                for i, p in enumerate(ups)
-                if getattr(p, "price", None) is not None
-            )))
-        except Exception:  # noqa: BLE001 — no tariff is a valid shape
-            sig.append(("price", ()))
-        # 7. (#1362) "keep the battery in cheap hours" moves the battery's
-        #    path through the night: turning it on or off is a new night
-        from .sink_verdicts import plan_house_sink
-        sig.append(("keep_pack", plan_house_sink(
-            self.config, getattr(self, "_battery_adapters", None))))
-        return tuple(sig)
-
-    def _energy_plan_load_windows(self, devices) -> dict:
+    def _energy_plan_load_windows(self, devices: Any) -> dict[str, Any]:
         """(#638 G4) Per-device window verdicts for this cycle's surplus
         update: device_id → True/False for loads the plan covers; devices
         the plan has no say over are simply absent. Empty dict when
         actuation is off or nothing is stamped — the controller then
         behaves exactly as before G4."""
-        windows: dict = {}
+        windows: dict[str, Any] = {}
         if not getattr(self, "_energy_plan_actuation", False):
             return windows
         if not isinstance(getattr(self, "_energy_plan_shadow", None), dict):
@@ -13837,8 +11956,8 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
                 continue
         return windows
 
-    def _record_demand_outcomes(self, now, power, power_flows=None,
-                                book_power=None) -> None:
+    def _record_demand_outcomes(self, now: datetime, power: PowerReadings, power_flows: PowerFlows | None = None,
+                                book_power: PowerReadings | None = None) -> None:
         """(#755 pillar 1) Write down what each planned demand actually DID.
 
         The plan has always recorded two of the three numbers that matter —
@@ -13919,6 +12038,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
                 if did.startswith("ev:"):
                     cid = did[3:]
                     _dev = (getattr(self, "_ev_devices", None) or {}).get(cid)
+                    draw: Draw | tuple[float, bool]
                     draw = ev_draw(
                         cid, power, charger_count,
                         # The canonical per-charger read (#643) — never a
@@ -14022,8 +12142,8 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
             _LOGGER.debug("demand review skipped", exc_info=True)
             self._demand_review = None
 
-    async def _record_battery_night(self, power, power_flows,
-                                    energy=None) -> None:
+    async def _record_battery_night(self, power: PowerReadings, power_flows: PowerFlows,
+                                    energy: EnergyTotals | None = None) -> None:
         """(#800) One tick of the battery-night recorder.
 
         Flow-attributed on purpose: a SOC delta would conflate the house
@@ -14045,12 +12165,13 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
         tr = getattr(self, "_battery_night", None)
         if tr is None:
             tr = self._battery_night = BatteryNightTracker(
-                reserve_soc=float(
-                    self.config.get("battery_reserve_soc", 20) or 20),
+                # (#1362) the fleet's reserve: the packs' own when they have one
+                reserve_soc=_fleet_reserve_or(self, float(
+                    self.config.get("battery_reserve_soc", 20) or 20)),
                 # (#800) The pack size, so a restart's sampling hole can be
                 # bridged from the battery's own SOC instead of writing the
                 # interval off. Users restart; a night must survive it.
-                capacity_kwh=self.config.get("battery_capacity_kwh"),
+                capacity_kwh=night_tracker_size(self),
             )
             store = getattr(self, "_storage", None)
             if store is not None:
@@ -14083,6 +12204,9 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
             except Exception:  # noqa: BLE001
                 pass
         phase_before = tr.phase
+        # (#1518) asked when it is used: the size in force now, not the one
+        # at the first night of this run
+        tr.capacity_kwh = night_tracker_size(self)
         tr.tick(
             _time.time(), in_night,
             Sample(
@@ -14122,8 +12246,8 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
             # The refill day's promise — dampened, first call wins. After
             # the tick, because the night→day flip happens inside it.
             try:
-                fc = self._cycle_forecast
-                if fc.available:
+                fc = available_forecast(self)
+                if fc is not None:
                     tr.set_forecast_kwh(float(
                         self._forecast_tracker.apply_dampening(
                             fc.forecast_today_kwh)))
@@ -14176,7 +12300,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
             except Exception:  # noqa: BLE001 — persist is best-effort
                 pass
 
-    def _outdoor_temp_c(self):
+    def _outdoor_temp_c(self) -> float | None:
         """(#800) Covariate stamp for the battery night record — (#1082)
         now the one outdoor-temperature source, or None."""
         try:
@@ -14194,7 +12318,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
         except Exception:  # noqa: BLE001 — persist is best-effort
             pass
 
-    def _restore_demand_outcomes(self, state) -> None:
+    def _restore_demand_outcomes(self, state: dict[str, Any]) -> None:
         """Re-seat the night's record after a restart (durable store)."""
         from .demand_outcome import DemandOutcomeRecorder
         rec = getattr(self, "_demand_outcomes", None)
@@ -14207,1594 +12331,10 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
         # A restart must not blank last night's verdict — it is read all day.
         self._refresh_demand_review()
 
-    def _compose_tomorrow_preview(self, power=None):
-        """(#638 consolidation / #722) The next energy day's books,
-        previewed for the card's Tomorrow view — or None when the frame
-        is unknowable. Anchored to TOMORROW's date throughout (the #722
-        review's open MEDIUM was a tomorrow view composed from
-        today-anchored values, whose rows changed with the hour you
-        looked at it)."""
-        from .day_ledger import tomorrow_preview
-        from .ev_tariff_planner import resolve_deadline
-        now = dt_util.now()
-        try:
-            ns_s, ne_s = self.time_manager.get_night_window()
-            sr_s = self.time_manager.get_sunrise_time()
-            ss_s = self.time_manager.get_sunset_plus_10_time()
-
-            # The COMING energy day is the one that stamps at the next
-            # period boundary — whose date is NOT always calendar-
-            # tomorrow: at 00:07 the boundary (06:07) is TODAY, and a
-            # "now + 1 day" anchor previewed the day AFTER next — a
-            # ~36 h axis with every window in the second day (PROD,
-            # 00:07 on 2026-08-09). Every anchor derives from the
-            # boundary's own date.
-            stamps_at = resolve_deadline(now, ne_s)
-            if stamps_at is None:
-                return None
-            _day = stamps_at
-
-            def _at(hhmm):
-                h, m = (int(x) for x in hhmm.split(":"))
-                return _day.replace(
-                    hour=h, minute=m, second=0, microsecond=0)
-
-            sunrise, sunset = _at(sr_s), _at(ss_s)
-            day_start, day_end = sunrise, _at(ns_s)
-        except Exception:  # noqa: BLE001 — no frame, no preview
-            return None
-        if day_end <= day_start:
-            return None
-        try:
-            _fd = getattr(getattr(self, "_forecast_reader", None),
-                          "forecast_data", None)
-            day_kwh = float(getattr(_fd, "forecast_tomorrow_kwh", 0.0) or 0.0)
-        except Exception:  # noqa: BLE001 — no forecast, dark preview
-            day_kwh = 0.0
-        from .day_ledger import rate_cheap_fn, tariff_price_at
-        from .price_view import PriceView
-        prov = self._tariff_provider
-        # (#820) tomorrow's hours, read off the weekday profile
-        _home_at_day = self._day_home_w_at(day_start)
-        preview = tomorrow_preview(
-            day_start=day_start, day_end=day_end, day_kwh=day_kwh,
-            sunrise=sunrise, sunset=sunset,
-            home_w_at=_home_at_day,
-            price_at=lambda ts: tariff_price_at(prov, ts),
-            level_cheap_at=PriceView(prov).cheap_at,
-            # (#1310) the cheap windows show the tariff's rate, not the
-            # gate that refuses a day with one rate
-            rate_cheap_at=rate_cheap_fn(prov),
-            stamps_at=stamps_at,
-            export_rate=self._export_rate_at(),   # (#924)
-        )
-        # (08-08: "forecast and home consumption is something we
-        # already know") — the preview's real content is what tomorrow
-        # will ASK: each load's daily min-runtime × its calibrated draw,
-        # each charger's daily target. Knowable today because the day
-        # counters reset at midnight; no packing, no verdicts — that
-        # plan honestly does not exist until it stamps.
-        asks = []
-        # (#1081) the COP function of each ask, by index — kept beside the
-        # asks, not in them: ``known_asks`` is published as it is
-        ask_cop: dict = {}
-        _t_now_c2: list = []
-        try:
-            from ..devices.base import DeviceControlMode as _DCM
-            _ctrl = getattr(self, "_surplus_controller", None)
-            for _dev in (_ctrl.get_devices_sorted() if _ctrl else []):
-                try:
-                    # The preview must mirror the demand builder's intent
-                    # gate (finding #1, PROD night 1 — and again 09.08:
-                    # three peak_only Pro4PM metering channels showed
-                    # 10 kWh asks). A device SEM never proactively runs —
-                    # off / peak_only — asks nothing tomorrow.
-                    if getattr(_dev, "control_mode", _DCM.SURPLUS) \
-                            != _DCM.SURPLUS:
-                        continue
-                    _min_s = float(getattr(_dev, "daily_min_runtime_sec", 0)
-                                   or 0)
-                    _rated = float(getattr(_dev, "rated_power", 0.0) or 0.0)
-                    if _min_s <= 0 or _rated <= 0:
-                        continue
-                    asks.append({
-                        # (#1321) the same id tonight's plan uses, so one
-                        # device is one row on the chart, not two
-                        "id": f"load:{_dev.device_id}",
-                        "kind": "load",
-                        # (#1053) None = no name; the card shows the kind
-                        # in the user's language, never the device id.
-                        "label": str(getattr(_dev, "name", "") or "").strip()
-                        or None,
-                        "kwh": round(_rated * _min_s / 3600.0 / 1000.0, 2),
-                        "power_w": _rated,
-                    })
-                    _cop_fn = _plan_cop_fn(self, _dev, _t_now_c2)
-                    if _cop_fn is not None:
-                        ask_cop[len(asks) - 1] = _cop_fn
-                except Exception:  # noqa: BLE001 — one device, not the list
-                    continue
-            for _cfg in (self.config.get("ev_chargers") or []):
-                try:
-                    _tgt = float(_cfg.get("daily_ev_target")
-                                 or self.config.get("daily_ev_target", 0)
-                                 or 0)
-                    if _tgt <= 0.05:
-                        continue
-                    # (#1321) the charger's own mode decides: off asks
-                    # nothing, a full car takes nothing, and a sun-only
-                    # mode never charges from the grid by day.
-                    from ..consts.ev_charge_modes import effective_charge_mode_for
-                    try:
-                        _mode = effective_charge_mode_for(self.hass, self.config, _cfg)
-                    except Exception:  # noqa: BLE001 — unknown mode: the old grid ask
-                        _mode = None
-                    if _mode == "off":
-                        continue
-                    _cid = str(_cfg.get("id") or "")
-                    try:
-                        if _cid and self._plan_car_full(_cid, power) is True:
-                            continue
-                    except Exception:  # noqa: BLE001 — unknown fullness: keep the ask
-                        pass
-                    asks.append({
-                        "id": f"ev:{_cfg.get('id')}" if _cfg.get("id") else None,
-                        "kind": "ev",
-                        "label": charger_own_name(_cfg),  # (#1053)
-                        "kwh": round(_tgt, 2),
-                        "sun_only": _mode in ("solar_only", "solar_plus_battery"),
-                    })
-                except Exception:  # noqa: BLE001
-                    continue
-        except Exception:  # noqa: BLE001 — asks are additive, never fatal
-            asks = []
-        preview["known_asks"] = asks
-        # (08-08: "we can also predict the battery level and when
-        # the devices get surplus — pull it together") — the PROVISIONAL
-        # pack: tomorrow's asks placed into tomorrow's own books by the
-        # same packer, the battery seeded with the level TODAY'S plan
-        # predicts for the morning (its walk already ends there). No
-        # stamped plan → no honest seed → no provisional, rather than an
-        # invented battery level.
-        preview["provisional"] = None
-        try:
-            # The SAME capacity source the plan itself walks with — the
-            # coordinator attribute, not a config key (a parallel source
-            # is how the clone's battery row went missing while its
-            # arbitrage line happily said /15.0).
-            cap_kwh2 = _fleet_capacity_of(self, power)
-            _stash = getattr(self, "_energy_plan_shadow", None)
-            _sl = (_stash.get("slots") if isinstance(_stash, dict)
-                   else None) or []
-            soc_seed = None
-            if _sl:
-                soc_seed = float(_sl[-1].get("soc_kwh") or 0.0)
-            elif (power is not None
-                  and getattr(power, "battery_soc", None) is not None
-                  # (#1284) a SOC never read is no seed — unless there is
-                  # no pack, whose row is empty either way
-                  and (getattr(power, "battery_soc_known", True)
-                       or cap_kwh2 <= 0)):
-                # (PROD, 08-08) an IDLE today has no trajectory
-                # to seed from — but the live SOC is not an invented
-                # number, and a quiet today must not erase tomorrow's
-                # battery row.
-                soc_seed = max(0.0, float(power.battery_soc)) / 100.0                     * cap_kwh2
-            if soc_seed is not None:
-                from .day_ledger import (build_day_slots,
-                                         provisional_soc_curve)
-                from .energy_planner import (Demand, battery_at_end,
-                                                build_night_ledger, pack_night)
-                from .sink_verdicts import plan_house_sink
-                slots2 = build_day_slots(
-                    start=day_start, end=day_end, day_kwh=day_kwh,
-                    sunrise=sunrise, sunset=sunset,
-                    home_w_at=self._day_home_w_at(day_start),   # (#820)
-                    price_at=lambda ts: tariff_price_at(prov, ts),
-                    level_cheap_at=PriceView(prov).cheap_at,
-                    rate_cheap_at=rate_cheap_fn(prov),
-                    # (#924) These slots go to build_night_ledger and the
-                    # REAL pack_night below — this is a packing site, and
-                    # unpriced it preferred the sun by fiat while the
-                    # stamped plan priced it. One forecast, one tariff,
-                    # two different answers; the preview was the wrong one.
-                    export_rate=self._export_rate_at(),
-                    co2_at=lambda ts: self._co2_at(ts),
-                )
-                labels2 = {}
-                demands2 = []
-                for i, ask in enumerate(asks):
-                    did = ask.get("id") or f"{ask['kind']}:{i}"
-                    labels2[did] = ask["label"]
-                    power = float(ask.get("power_w") or 0.0)
-                    if ask["kind"] == "ev" and power <= 0:
-                        # the min-amps floor rate — the honest EV pace
-                        power = 4140.0
-                    if power <= 0:
-                        continue
-                    demands2.append(Demand(
-                        id=did, kind=ask["kind"],
-                        energy_kwh=float(ask["kwh"]),
-                        max_power_w=power, min_power_w=power,
-                        deadline=day_end, priority=i, source="grid",
-                        cop_at=ask_cop.get(i),     # (#1081)
-                    ))
-                # the reserve, as tonight's plan reads it
-                _reserve = _battery_floor_for(self)[0]
-                _floor2 = _reserve / 100.0 * cap_kwh2
-                _md_w = float(self.config.get(
-                    "battery_max_discharge_power", 5000.0) or 5000.0)
-                # (#1069) the PLANNING limit (cap − hysteresis), as the real
-                # ledger uses: the preview sized against the raw cap and
-                # promised a band the night it previews would not book.
-                try:
-                    _peak_w = float(self._planning_peak_w() or 0.0)
-                except Exception:  # noqa: BLE001
-                    _peak_w = 0.0
-                ledger2 = build_night_ledger(
-                    slots2, soc_kwh=soc_seed, floor_kwh=_floor2,
-                    max_discharge_w=_md_w, peak_limit_w=_peak_w,
-                    capacity_kwh=cap_kwh2,
-                    # (#1362) the live hold's WHEN, as tonight's plan reads it
-                    house_sink_enabled=plan_house_sink(
-                        self.config, getattr(self, "_battery_adapters", None)))
-                plan2 = pack_night(
-                    demands2, ledger2, floor_kwh=_floor2,
-                    max_discharge_w=_md_w, peak_limit_w=_peak_w)
-                from .energy_planner import keep_sun_only
-                _sun_starts = {s.start for s in slots2
-                               if getattr(s, "cap_override_w", None) is not None}
-                _sun_only = [a.get("id") or f"{a['kind']}:{i}"
-                             for i, a in enumerate(asks) if a.get("sun_only")]
-                _allocs2, _no_sun = keep_sun_only(
-                    plan2.allocations, _sun_starts, _sun_only)
-                curve = provisional_soc_curve(
-                    ledger2, capacity_kwh=cap_kwh2,
-                    max_charge_w=float(self.config.get(
-                        "battery_max_charge_power_w", 5000.0) or 5000.0))
-
-                # Compress for the recorder budget: ≤ 5 waypoints + end.
-                if len(curve) > 6:
-                    step = max(1, (len(curve) - 1) // 5)
-                    curve = curve[:-1:step] + [curve[-1]]
-                # Allocations arrive SLOT-major — merge each ask's
-                # back-to-back windows into runs (the #638 G3c lesson:
-                # group by id first, neighbours in the list never merge).
-                _by_id = {}
-                for a in _allocs2:
-                    _by_id.setdefault(a.demand_id, []).append(a)
-                _blocks2 = []
-                for _did, _rows in _by_id.items():
-                    _rows.sort(key=lambda a: a.start)
-                    for a in _rows:
-                        if (_blocks2 and _blocks2[-1]["id"] == _did
-                                and _blocks2[-1]["end"] == a.start.isoformat()):
-                            _blocks2[-1]["end"] = a.end.isoformat()
-                        else:
-                            _blocks2.append({
-                                "id": _did,
-                                "label": labels2.get(_did),
-                                "start": a.start.isoformat(),
-                                "end": a.end.isoformat(),
-                            })
-                preview["provisional"] = {
-                    "soc_start": round(soc_seed, 2),
-                    "soc_curve": curve,
-                    "fits": plan2.fits and not _no_sun,
-                    "blocks": _blocks2,
-                    # (#1321) asks the sun cannot carry in their mode
-                    "not_enough_sun": [{"id": d, "label": labels2.get(d)}
-                                       for d in _no_sun],
-                    # (#1321) the battery when tomorrow's preview ends
-                    "battery_end": battery_at_end(ledger2, _floor2, cap_kwh2),
-                }
-        except Exception:  # noqa: BLE001 — provisional is additive, never fatal
-            preview["provisional"] = None
-        return preview
-
-    def _energy_plan_tick(self, power, energy) -> None:
-        """(#638) The once-per-night stamp + demand-shape replan trigger.
-
-        (#638 G3) Runs in BOTH modes — the plan is itself an observer
-        construct, and it does not depend on the battery scheduler being
-        enabled (PROD: static tariff, summer — EV floors + Tier-2 loads
-        still need a plan). Two live placement lessons in one: the
-        scheduler.enabled gate AND the observer gate each silenced it on
-        the machine it was soaking on. Own once-per-NIGHT trigger; the
-        scheduler's evaluate/replans recompute on top when it runs.
-
-        (night 3) Called BEFORE the charging decisions in the update cycle:
-        the EV chain used to run first, so the cycle in which a car
-        connected was decided against the stale plan — one honest `active`
-        blip in observer, one real enable-then-revoke against hardware.
-        """
-        try:
-            _sched = self._battery_charge_scheduler
-            _now_l = dt_util.now()
-            # (#638 Phase 3) Feed the drift learners — every cycle, not
-            # only at stamp time: the comfort model needs continuous
-            # ON/OFF temperature history to say when a room hits its
-            # limit and what banking back costs.
-            try:
-                _ctrl = getattr(self, "_surplus_controller", None)
-                for _dev in (_ctrl.get_devices_sorted() if _ctrl else []):
-                    try:
-                        _rec = getattr(_dev, "record_comfort_sample", None)
-                        if callable(_rec):
-                            _rec(_now_l)
-                        self._record_drift_rows(_dev, _now_l)    # (#1081)
-                    except Exception:  # noqa: BLE001 — one device, not all
-                        continue
-            except Exception:  # noqa: BLE001 — sampling must never gate
-                pass
-            # (horizon-spanning) One plan per ENERGY DAY — night-end to
-            # night-end — not one per night: the plan always covers now →
-            # the coming night's end, so a daytime tick stamps the
-            # day+night plan (comfort banking and load scheduling into
-            # surplus windows need a daytime answer) and the sunrise
-            # boundary opens the next period. The night end is the same
-            # sunset/sunrise-anchored min(sunrise, latest_end) every
-            # night source runs on. A restart at any hour still owes the
-            # rest of the horizon a plan.
-            _night_of = None
-            try:
-                from .ev_tariff_planner import resolve_deadline as _resolve
-                _ne = _resolve(_now_l, self.time_manager.get_night_end_time())
-                if _ne is not None:
-                    _night_of = _ne.date()
-            except Exception:  # noqa: BLE001 — degrade to the old night key
-                _night_of = None
-            if _night_of is None:
-                _night_of = (_now_l - timedelta(hours=12)).date()
-            # (P3, 13.08) A COLD world is not a changed night. The first
-            # boot ticks run before the device-runtime restore (and, until
-            # the eager fix above, before the per-charger detectors), so a
-            # signature computed here reads wrong deficits and a cold
-            # fullness term — and comparing it against the restored stamp's
-            # warm signature restamped the night on every reboot
-            # (11:13:26 restamp vs 11:13:37 restore, P3 provocation).
-            # Neither compare NOR stamp until the restore has run; the tick
-            # retries within a cycle. Default True: only the real setup
-            # path sets False, so bare test fakes keep their behaviour.
-            if not getattr(self, "_runtimes_restored", True):
-                return
-            # (#638) DEMAND-SHAPE replan. #638 specified the triggers as
-            # "price update, floor change, unplug, big deviation"; only
-            # unplug shipped, so raising the EV target at 22:19 on armed
-            # night 1 left the ledger describing a night that no longer
-            # existed while execution correctly followed the new floor.
-            # One signature over every input that changes WHAT is asked of
-            # the night — connection, EV floor/deadline/mode, each load's
-            # runtime deficit, and the night's price curve.
-            _demand_sig = self._energy_plan_demand_signature(power, energy)
-            cause = "initial"
-            # (00:30 on 08-09) the explicit re-plan lever — now
-            # that the plan survives reboots, restart-as-replan retires
-            # and the service is the honest test/ops lever.
-            if getattr(self, "_manual_replan_requested", False):
-                self._manual_replan_requested = False
-                self._shadow_plan_date = None
-                cause = "manual"
-                _LOGGER.info(
-                    "ENERGY-PLAN (#638): manual re-plan requested — "
-                    "restamping the period")
-            # (#775) A revision re-PLANS unconditionally, but whether it
-            # re-STAMPS is decided AFTER the rebuild, against the packed
-            # answer — so the sig diff and the outgoing plan are carried
-            # to the stamp site instead of logged here.
-            _prev_sig_775 = _prev_plan_775 = None
-            if (getattr(self, "_shadow_plan_date", None) == _night_of
-                    and self._plan_ev_conn_sig is not None
-                    and demand_signature_changed(
-                        self._plan_ev_conn_sig, _demand_sig)):
-                _prev_sig_775 = self._plan_ev_conn_sig
-                _prev_plan_775 = getattr(self, "_energy_plan_shadow", None)
-                self._shadow_plan_date = None
-                # (night 3, finding 3) the re-stamp says why it exists —
-                # shrinking the ASK to 0.5 kWh silently became "the"
-                # night, indistinguishable from the first answer.
-                cause = "ask changed"
-            if getattr(self, "_shadow_plan_date", None) != _night_of:
-                # Stamp only on a READY-world answer: the first refresh
-                # after a restart sees zero registered devices (delayed
-                # rediscovery) — that degenerate shape retries next cycle.
-                # Same for a battery SOC that hasn't reported yet (armed
-                # night 1, second stamp): the 21:53:30 restart stamped
-                # 86 s before the SOC's first reading, the trajectory
-                # walked from nothing, takeover landed on the FIRST slot
-                # and every battery demand yielded a battery that was
-                # actually at 63 %. A silent sensor is not an empty
-                # battery (#638 finding #3) — wait for the reading.
-                # A saved capacity is not proof of a battery (#1063): the
-                # settings flow saves a default even on battery-less homes.
-                # Use the same presence check as battery_capacity_kwh so
-                # an absent pack cannot leave EV/load plans stale forever.
-                # A pack that is merely not read YET (UNKNOWN presence, SOC and
-                # capacity sensors still loading after a restart) is not an
-                # absent one: only a plain ABSENT, or an unseen pack that
-                # stayed unseen for 10 minutes of uptime, may plan without it.
-                _batt_ready = battery_soc_ready_for_plan(self, power)
-                if _batt_ready and self._shadow_energy_plan(
-                        _sched, energy, power,
-                        replan_cause=cause):
-                    if (cause == "ask changed"
-                            and isinstance(_prev_plan_775, dict)
-                            and plan_decision_core(self._energy_plan_shadow)
-                            == plan_decision_core(_prev_plan_775)):
-                        # (#775) The ask moved, the rebuild ran, and the
-                        # packed answer is byte-for-byte the decision the
-                        # night already has — an identical repack is free.
-                        # Keep the stamp (computed_at marks a DECISION),
-                        # advance the signature baseline so this revision
-                        # does not re-fire every cycle. Manual re-plans
-                        # never take this path: "decide again, now" must
-                        # visibly answer, even with "same answer".
-                        if intraday_forecast_on(self) and isinstance(
-                                self._energy_plan_shadow, dict):
-                            # (#1068) same decision, fresh sky.
-                            self._energy_plan_shadow = (
-                                keep_decision_take_trajectory(_prev_plan_775,
-                                    self._energy_plan_shadow,
-                                    dt_util.now().isoformat()))
-                        else:
-                            self._energy_plan_shadow = _prev_plan_775
-                        _LOGGER.debug(
-                            "ENERGY-PLAN (#775): the ask moved (%s → %s) "
-                            "but the packed answer is identical — "
-                            "stamp kept", signature_for_log(_prev_sig_775),
-                            signature_for_log(_demand_sig))
-                    elif cause == "ask changed":
-                        _LOGGER.info(
-                            "ENERGY-PLAN (#638): the night's demands "
-                            "changed (%s → %s) — replanning",
-                            signature_for_log(_prev_sig_775),
-                            signature_for_log(_demand_sig))
-                    self._shadow_plan_date = _night_of
-                    self._plan_ev_conn_sig = _demand_sig
-                    # (#638) the stamp is state — persist it so a reboot
-                    # re-seats the SAME night (saved by the normal
-                    # delayed-save cycle, the W/A precedent).
-                    _st = getattr(self, "_storage", None)
-                    if _st is not None:
-                        try:
-                            from .battery_charge_scheduler import (
-                                serialize_battery_verdict,
-                            )
-                            _st.set_energy_plan_state({
-                                "plan": self._energy_plan_shadow,
-                                "period": _night_of.isoformat(),
-                                "sig": _demand_sig,
-                                # (#638 C4c) the WHAT beside the WHEN — a
-                                # reboot mid-block outside the evaluation
-                                # window must still actuate.
-                                "battery_verdict": serialize_battery_verdict(
-                                    getattr(_sched, "_decision", None)
-                                    if _sched is not None else None),
-                            })
-                        except Exception:  # noqa: BLE001 — persist is best-effort
-                            pass
-        except Exception:  # noqa: BLE001 — shadow must never break the cycle
-            _LOGGER.debug("shadow energy plan trigger skipped", exc_info=True)
-
-    def _shadow_energy_plan(self, scheduler, energy, power=None,
-                               replan_cause="initial") -> bool:
-        """#638 G3 — compute the joint energy plan in shadow mode.
-
-        Demands are built from the REAL models — ``build_night_target_map``
-        per charger (mode-gated), load runtime deficits, the scheduler's own
-        battery deficit — under one hourly price curve and one peak cap.
-        Output: INFO summary (the 22:00 answer), DEBUG per-allocation lines,
-        and ``self._energy_plan_shadow`` for diagnostics. No actuation.
-
-        Returns True when the answer came from a READY world and the night
-        may be stamped; False on the degenerate warm-up shape (first refresh
-        after startup: zero devices registered, empty target map, zero
-        deficit — caught live on TEST) so the trigger retries next cycle.
-        """
-        from . import build_view as _bv  # (#1440) the one battery-help reader
-        try:
-            from datetime import timedelta as _td
-            from .energy_planner import (
-                Demand, LedgerSlot, battery_at_end, build_night_ledger, demand_why,
-                pack_night,
-            )
-            from .sink_verdicts import plan_house_sink
-            from .ev_night_targets import build_night_target_map
-            from .ev_tariff_planner import (
-                night_charge_end, resolve_deadline)
-
-            now = dt_util.now()
-            # (#638 G4) the log tag is the honest mode of THIS stamp: while
-            # the actuation switch is on, the plan's blocks feed the night
-            # signals — the lines must say so.
-            tag = ("active" if getattr(self, "_energy_plan_actuation", False)
-                   else "shadow")
-            try:
-                night_end_s = self.time_manager.get_night_end_time()
-            except Exception:  # noqa: BLE001 — window end is best-effort
-                night_end_s = None
-            night_end = resolve_deadline(now, night_end_s) or (now + _td(hours=8))
-            # (#1330) The day part's end, read once: the slots below and
-            # the load demands' daylight wait both stop there.
-            plan_day_end = _plan_day_end(
-                getattr(self, "time_manager", None), now, night_end)
-
-            demands = []
-            # Display names per demand id, for the card (#638 G3c). Kept OUT
-            # of the pure planner: ``Demand`` stays free of presentation.
-            labels = {}
-            # EV floors — the REAL per-charger night-need map (#652 closure).
-            targets = build_night_target_map(self, energy) if energy is not None else {}
-            cfg_by_id = {c.get("id"): c for c in self.config.get("ev_chargers", [])
-                         if isinstance(c, dict)}
-            mode_opted_out = []
-            disconnected = []
-            car_full = []
-            # (#638 C7) The load side's twin of those three lists.
-            left_out_loads = []
-            for cid, kwh in targets.items():
-                cfg = cfg_by_id.get(cid, {})
-                # Mirror the execution gate (finding #4, TEST night 2026-07-30).
-                # ``build_night_target_map`` answers "how much does this charger
-                # still NEED" — not "will SEM give it any tonight". The night
-                # loop decides that separately, with
-                # ``_mode_allows_night_charging`` (``off``, and ``solar_only``
-                # without a per-charger "At least" floor, #634). Live: EV mode
-                # Off, SEM's own state reading "Night charging disabled", and
-                # the shadow still planned 10 kWh of grid for it. Sibling of
-                # finding #1 (the off-mode load) — the plan is only worth
-                # trusting where it packs what execution would actually run.
-                try:
-                    mode_night_ok = bool(self._mode_allows_night_charging(cfg))
-                except Exception:  # noqa: BLE001 — unevaluable: plan it
-                    # Over-planning shows up in the summary; a demand deleted
-                    # by a broken gate would be invisible. Fail visible.
-                    mode_night_ok = True
-                if not mode_night_ok:
-                    mode_opted_out.append(cid)
-                    continue
-                # (#638 night 3) A car that is KNOWN absent is not a demand:
-                # both machines packed kWh for unplugged cars — ledger spent
-                # on a demand that can never draw, real demands starved
-                # behind it. Only a configured plug sensor may answer "no"
-                # (None = nothing to ask → plan it, the mode-gate
-                # precedent). The plug-in re-plans within a cycle because
-                # connection is term 1 of the demand signature — proven
-                # live on the clone: connect 00:07:32, stamp same second.
-                if self._plan_ev_connected(cid, cfg, power) is False:
-                    disconnected.append(cid)
-                    continue
-                # (#756, N1) A car that is KNOWN full is not a demand. The
-                # target map answers ``target − daily`` off the calendar
-                # counter, which rolls at midnight — at 00:01 the ask for a
-                # 100 % car jumped to the full 20 kWh and the phantom
-                # displaced the real loads under the peak cap (sim_heizband
-                # fits→yields at exactly 00:01; the morning unplug flipped
-                # it straight back). Only a definite yes skips; an unknown
-                # car is planned — the two gates above set the precedent.
-                # (N2, 15.08) The accessor asks the meter too: a car that
-                # is DRAWING is not a full car, however the anchor's
-                # arithmetic reads mid-delivery.
-                if self._plan_car_full(cid, power):
-                    car_full.append(cid)
-                    continue
-                if kwh <= 0.05:
-                    continue
-                # (#638 armed night 1) MEASURED W/A, nameplate fallback: the
-                # packer sized the floor at nameplate 6.9 kW, found no slot
-                # under the 6.0 kW peak, and yielded a car that then charged
-                # at 4.85 kW below the threshold all night.
-                # (#716) still called WITH power: this is the live feed of the
-                # EMA fallback (it learns on the call); the block sizes below
-                # read the #846 table first.
-                self._ev_watts_per_amp(cid, cfg, power)
-                # (#1023) The departure the card shows: a charger without
-                # a time of its own leaves at the global one, not at the
-                # night window's end.
-                deadline = departure_for(
-                    cfg, now, self.config,
-                    calendar_next=_calendar_next_for(self, cid))
-                try:
-                    # The canonical one-list slot (#576): a drag override wins
-                    # immediately — the same accessor decide() uses.
-                    ev_prio = int(self._ev_priority_for(cid))
-                except Exception:  # noqa: BLE001
-                    ev_prio = int(cfg.get("priority") or 0)
-                labels[f"ev:{cid}"] = charger_own_name(cfg)  # (#1053)
-                demands.append(Demand(
-                    id=f"ev:{cid}", kind="ev", energy_kwh=float(kwh),
-                    # (#846) sized from the measured table per setpoint —
-                    # on the PROD Zoe the 8 A floor is 3.3 kW, not 8 × W/A
-                    max_power_w=self._ev_watts_for_amps(
-                        cid, cfg, float(cfg.get("ev_max_current")
-                                        or DEFAULT_MAX_CHARGING_CURRENT)),
-                    min_power_w=self._ev_watts_for_amps(
-                        cid, cfg, float(cfg.get("ev_min_current") or 6)),
-                    deadline=night_charge_end(deadline, night_end, None),
-                    # The one list counts 1 = HIGHEST (get_devices_sorted)
-                    # and the packer packs LOWEST first — the directions
-                    # already agree. The old negation REVERSED the list:
-                    # armed night 1 packed rank 14 first and the EV (rank 1)
-                    # dead last (#638).
-                    priority=ev_prio,
-                    source="grid",   # never-EV-from-battery (standing rule)
-                    # (#638 one-gate C3) The contactor's anti-cycle window
-                    # moved from the retired dwell hysteresis into the
-                    # packer's #688 quantization: a 15-minute jagged market
-                    # cannot hand the charger scattered quarter-hour blocks.
-                    min_run_s=int(self.config.get(
-                        "ev_min_block_minutes", 15)) * 60,
-                    min_gap_s=int(self.config.get(
-                        "ev_min_block_minutes", 15)) * 60,
-                    # (#1023) one continuous block, per charger, off by
-                    # default
-                    contiguous=bool(cfg.get("ev_plan_one_block", False)),
-                    # (#1023) the late charge right before departure
-                    late_s=late_charge_s(cfg),
-                    # (#1383) cheap-hours mode: a thin sun hour may be topped
-                    # up from the grid at its import price — but only for the
-                    # Min floor, the one need the live gate buys grid for
-                    # (``kwh`` is that floor: bound="min", > 0.1 as in decide)
-                    # (#1440) …and only with the battery switch OFF: with it
-                    # on, the pack pays a thin sun hour and the live gate
-                    # says "battery_would_pay" — the plan must not book a
-                    # grid block the charger will never run. One reader,
-                    # ``_battery_may_assist_ev``, for plan and gate.
-                    grid_in_sun=bool(_sun_tariff_day_of(self, cfg)
-                                     and float(kwh) > 0.1
-                                     and not _bv._battery_may_assist_ev(
-                                         self.config, cfg)),
-                    # (#1417) a charger on its own tariff is planned on it —
-                    # the same reader the loads and its live gate use (#812)
-                    tariff=_ev_plan_tariff(self, cid),
-                ))
-            # Load min-runtime deficits eligible for a night source.
-            controller = getattr(self, "_surplus_controller", None)
-            # (#812) a device on its own tariff is planned on it (one reader:
-            # the same ``DeviceTariffs`` the live gate stamps from)
-            _dtariffs = getattr(controller, "device_tariffs", None)
-            _plan_tariff = ((lambda d: _dtariffs.plan_tariff(d)) if _dtariffs is not None
-                            else (lambda d: None))
-            # (#1081) A heat pump with a COP curve ranks its hours by the
-            # price of HEAT: price ÷ COP at that hour's outdoor temperature
-            # (the forecast SEM already reads; the reading now where the
-            # forecast has no row; the flat COP when neither says). RANK
-            # ONLY: the kWh it asks for and the cost the plan reports stay
-            # electricity. No curve → None → the packer sees exactly today's
-            # demand.
-            _t_now_c: list = []
-
-            def _plan_cop_at(dev):
-                return _plan_cop_fn(self, dev, _t_now_c)
-            loads_seen = 0
-            loads_eligible = 0
-            from ..devices.base import DeviceControlMode as _DCM
-            from .surplus_controller import grid_top_up_waits_until
-            # (#1330) By day, execution buys a load's grid finish only once
-            # the sun is out of time (#953). A block the plan puts before
-            # that is a run the card shows and SEM does not do.
-            # A battery-run load (night only, #633) is not moved here: the
-            # day part's battery path has no sun refill, so its night would
-            # read empty.
-            try:
-                _sun = _daylight_frame(self.time_manager, now)
-            except Exception:  # noqa: BLE001 — no sun frame: the wait is off too
-                _sun = None
-
-            def _load_sun_wait(dev, tier2):
-                if plan_day_end is None or tier2 or _sun is None:
-                    return None            # no day hours, or no wait to copy
-                waits = grid_top_up_waits_until(
-                    dev, sunrise=_sun[0], sunset=_sun[1])
-                return None if waits is None else min(waits, plan_day_end)
-
-            # (#638 C7) Every load the collector leaves out owes the user a
-            # why — the EV side has said so since C7 while the load side
-            # skipped in five places silently, and "why isn't my heater in
-            # tonight's plan?" had no answer anywhere on the card.
-            # (#744) …and it owes it BY NAME. ``labels`` was assigned only
-            # after every gate passed, so precisely the rows that need a
-            # name never got one and the card fell back to the id slug:
-            # PROD read `energy_dashboard_shellyplus1pm_441793d5470c`
-            # where its roster says "Bad / Dusche / Gäste".
-            def _left_out(dev, why):
-                left_out_loads.append({
-                    "id": f"load:{dev.device_id}", "why": why,
-                    "label": str(getattr(dev, "name", "") or "").strip() or None,
-                })
-
-            for dev in (controller.get_devices_sorted() if controller else []):
-                try:
-                    loads_seen += 1
-                    # (#744) Is this a night candidate AT ALL? A device that
-                    # was never asked for guaranteed runtime cannot become a
-                    # night demand in ANY mode — the demand's energy is
-                    # ``rated × (min_runtime − accumulated)``, which is zero
-                    # by construction. Asked FIRST, and silently: the mode
-                    # gate below used to answer for these, so a roster of
-                    # Energy-Dashboard imports (control_mode defaults to
-                    # PEAK_ONLY) printed its own default state as a why-not
-                    # list every night — nine of PROD's eleven rows, ~45 of
-                    # #744's forty-seven. A non-candidate owes no
-                    # explanation; ``loads_seen`` still counts it, so the
-                    # quiet night keeps saying "no load needs a night run".
-                    if int(getattr(dev, "daily_min_runtime_sec", 0) or 0) <= 0:
-                        continue
-                    # The plan must mirror the intent gate (finding #1, PROD
-                    # night 1): an off/peak_only device is never night-run by
-                    # compute_load_intent — planning it (the off-mode heizband
-                    # "yielded" 3.1 kWh) diverges from execution.
-                    if getattr(dev, "control_mode", _DCM.SURPLUS) != _DCM.SURPLUS:
-                        _left_out(dev, "load_mode")
-                        continue
-                    # (#1021) the operator's relay holds it: the plan must
-                    # not book energy the relay will not let through.
-                    if getattr(dev, "locked_by_operator", False) is True:
-                        _left_out(dev, "operator_lock")
-                        continue
-                    if not getattr(dev, "has_runtime_deficit", False):
-                        _left_out(dev, "no_runtime_need")
-                        continue
-                    # (#1102) a heater with a thermometer band: the band
-                    # leads, its run time asks nothing (layer 1 mirrors it).
-                    # (#1335) One rule per load: the layers always switch.
-                    if _band_engaged(dev):
-                        _left_out(dev, "band_leads")
-                        continue
-                    # (#760, N1) The intent's HARD STOP outranks the deficit:
-                    # a banked comfort band (room already past target+offset)
-                    # sets ``stop_condition_met`` and clause 3 kills the run
-                    # ABOVE tier-2 — every cycle, covered or not. The
-                    # heizband spent a whole night packed fits+COVERED while
-                    # the executor was rightly refusing. Fourth mirrored
-                    # gate (mode, connectivity, car-full, this); the stop
-                    # state rides the demand signature, so it CLEARING
-                    # re-plans and re-admits the demand within a cycle.
-                    if getattr(dev, "stop_condition_met", False):
-                        _left_out(dev, "stop_condition")
-                        continue
-                    night_ok = (getattr(dev, "battery_eligible_overnight", False)
-                                or getattr(dev, "top_up_policy", "") == "cheap_hours")
-                    if not night_ok:
-                        _left_out(dev, "day_only")
-                        continue
-                    loads_eligible += 1
-                    deficit_h = max(0.0, (dev.daily_min_runtime_sec
-                                          - dev._daily_runtime_accumulated_sec) / 3600.0)
-                    # rated_power is the CALIBRATED draw (learned from the real
-                    # consumption, #576) — the plan is only as accurate as this.
-                    rated = float(getattr(dev, "rated_power", 0.0) or 0.0)
-                    if deficit_h <= 0 or rated <= 0:
-                        _left_out(dev, "no_rated_power")
-                        continue
-                    tier2 = bool(getattr(dev, "battery_eligible_overnight", False))
-                    labels[f"load:{dev.device_id}"] = (
-                        str(getattr(dev, "name", "") or "").strip() or None)
-                    demands.append(Demand(
-                        id=f"load:{dev.device_id}", kind="load",
-                        energy_kwh=rated * deficit_h / 1000.0,
-                        max_power_w=rated, min_power_w=rated,
-                        deadline=night_end,
-                        # (#1330) the grid waits while the sun has time
-                        sun_waits_until=_load_sun_wait(dev, tier2),
-                        # 1 = highest in BOTH the one list and the packer —
-                        # no negation (see the EV demand above).
-                        priority=int(getattr(dev, "priority", 0) or 0),
-                        # Tier-2 runs off the home battery: no grid meter, no
-                        # peak cap, no price — it spends the trajectory.
-                        source="battery" if tier2 else "grid",
-                        # A cheap-hours load EXECUTES only when the provider's
-                        # level says cheap — the plan must pack the same way.
-                        needs_cheap_level=(not tier2 and getattr(
-                            dev, "top_up_policy", "") == "cheap_hours"),
-                        # (#688) the plan quantizes to the anti-cycle window.
-                        min_run_s=int(getattr(dev, "min_on_seconds", 0) or 0),
-                        min_gap_s=int(getattr(dev, "min_off_seconds", 0) or 0),
-                        # (#812) its own tariff, when it has one — the
-                        # reader the live gate uses
-                        tariff=_plan_tariff(dev),
-                        cop_at=_plan_cop_at(dev),     # (#1081)
-                    ))
-                except Exception:  # noqa: BLE001 — one bad device won't kill the plan
-                    continue
-            # Comfort banking (#638 Phase 3 / #705): a drifting room is a
-            # deadline-shaped demand — "hits the limit at T, banking back
-            # costs E kWh". needs_cheap_level because banking is
-            # opportunism: free sun or a cheap level, never plain-rate
-            # paid power (a breach is the FORCED tier's job, on the
-            # user's own source-axis terms). The ask lives on the device
-            # — the band owns its model; a device without a band simply
-            # has no method to call.
-            for dev in (controller.get_devices_sorted() if controller else []):
-                try:
-                    if getattr(dev, "control_mode", _DCM.SURPLUS) != _DCM.SURPLUS:
-                        continue
-                    _ask_fn = getattr(dev, "comfort_plan_demand", None)
-                    # (#1102/#1335) Keep at is a goal — layer 1 heats to it
-                    ask = _ask_fn(now, goal=True) if callable(_ask_fn) else None
-                    if not ask:
-                        continue
-                    # (#1344) an ampere load has no rating: its run power
-                    _run_w = getattr(dev, "comfort_run_power_w", None)
-                    _said = _run_w() if callable(_run_w) else None
-                    rated = (float(_said) if isinstance(_said, (int, float))
-                             and not isinstance(_said, bool)
-                             else float(getattr(dev, "rated_power", 0.0) or 0.0))
-                    if rated <= 0:
-                        continue
-                    did = dev.device_id
-                    labels[f"comfort:{did}"] = (
-                        str(getattr(dev, "name", "") or "").strip() or None)
-                    _deadline = comfort_deadline(ask, night_end)  # (#1395)
-                    demands.append(Demand(
-                        id=f"comfort:{did}", kind="comfort",
-                        energy_kwh=float(ask["energy_kwh"]),
-                        max_power_w=rated, min_power_w=rated,
-                        deadline=_deadline,
-                        priority=int(getattr(dev, "priority", 0) or 0),
-                        source="grid",
-                        needs_cheap_level=True,
-                        min_run_s=int(getattr(dev, "min_on_seconds", 0) or 0),
-                        min_gap_s=int(getattr(dev, "min_off_seconds", 0) or 0),
-                        tariff=_plan_tariff(dev),     # (#812)
-                        # (#1102) a goal is placed even with no price published
-                        unpriced_ok=True,
-                        # (#1369) …and on a day with one price: a dark hour.
-                        # The Keep at GOAL only (it carries no deadline of
-                        # its own) — banking never buys at the plain rate.
-                        one_price_ok=ask.get("deadline") is None,
-                        # (#1081) the pre-heat part is for cheap hours only
-                        cheap_only_kwh=float(ask.get("cheap_only_kwh") or 0.0),
-                        cop_at=_plan_cop_at(dev),     # (#1081)
-                    ))
-                except Exception:  # noqa: BLE001 — one bad band won't kill the plan
-                    continue
-            # Battery pre-charge — the scheduler's own computed deficit.
-            # (Grid-sourced: charging the battery draws through the meter.)
-            dec = getattr(scheduler, "decision", None)
-            deficit = float(getattr(dec, "deficit_kwh", 0.0) or 0.0)
-            # (#1311) SEM grid-charges the battery only when the scheduler
-            # says so: "not profitable", "not needed" and "target reached"
-            # carry a deficit but no charge.
-            from .battery_charge_scheduler import SchedulerState as _SS
-            if getattr(dec, "state", None) in (
-                    _SS.NOT_PROFITABLE, _SS.NOT_NEEDED, _SS.TARGET_REACHED):
-                deficit = 0.0
-            # (#1367) Plan only the charge SEM can send: a pack whose
-            # adapter takes no charge command gets none, and the card says
-            # so instead of showing a charge that never happens.
-            # (#1388) The scheduler's deficit is the day's; the packer caps it
-            # to the pack's room where the charge lands. The rest is house
-            # demand the grid covers, not a battery charge.
-            plan_deficit = deficit
-            batt_room = _battery_room_kwh(self, dec, scheduler, power)
-            batt_max_w = float(getattr(
-                getattr(scheduler, "_config", None),
-                "battery_max_charge_power_w", 5000.0))
-            battery_left_out: list = []
-            _share_fn = getattr(self, "_charge_command_share", None)
-            _cs = _share_fn(power) if callable(_share_fn) and deficit > 0.1 else None
-            if isinstance(_cs, tuple):
-                _share, _unable = _cs
-                battery_left_out = [
-                    {"id": "battery" if _share <= 0 else f"battery:{_bid}",
-                     "why": ("charge_refused" if _bid in getattr(
-                         self, "_charge_refused_ids", ())
-                         else "charge_target_unset" if _bid in getattr(
-                             self, "_charge_unset_ids", ())
-                         else "no_charge_control"),
-                     "label": None}
-                    for _bid in (_unable if _share > 0 else _unable[:1])]
-                plan_deficit = deficit * _share
-                batt_max_w = batt_max_w * _share
-            if plan_deficit > 0.1:
-                try:
-                    # The battery's drag-set slot in the ONE list (#576).
-                    batt_prio = int(self._device_registry.battery_surplus_priority())
-                except Exception:  # noqa: BLE001
-                    batt_prio = 0
-                demands.append(Demand(
-                    id="battery", kind="battery", energy_kwh=plan_deficit,
-                    max_power_w=batt_max_w,
-                    priority=batt_prio,
-                    source="grid",
-                    # (#1311) A grid charge runs at night only: a priced day
-                    # hour is closed to it, a sun hour stays open (the sun
-                    # fills the pack). Cheap day hours are #1073.
-                    sun_waits_until=plan_day_end,
-                    room_kwh=batt_room,
-                ))
-
-            # ── Readiness, before anything gets stamped ─────────────────
-            # Whatever is written below stands for the WHOLE night (one stamp
-            # per night, and only a restart re-fires it), so a half-read world
-            # must not produce one — not even the "nothing needs the night"
-            # answer, which is just as final as a full ledger.
-            soc = getattr(power, "battery_soc", None) if power is not None else None
-            cap_kwh = _fleet_capacity_of(self, power)
-            # Power readiness is the SECOND warm-up dimension (finding #2,
-            # PROD night 1): at the first refresh the SOC sensor read
-            # unavailable → None → the ledger put a 77%-full battery at
-            # 0 kWh and derived a bogus 03:00 takeover. A configured battery
-            # with no SOC reading yet is a not-ready world — retry.
-            if cap_kwh > 0 and soc is None:
-                _LOGGER.debug(
-                    "ENERGY-PLAN (%s #638): battery SOC not ready — "
-                    "retrying next cycle", tag)
-                return False
-            # Finding #3 (TEST, night 2026-07-29): readiness has a THIRD
-            # dimension — a multi-battery fleet resolves one unit at a time.
-            # Battery 1's modbus SOC took 2m43s to publish after a restart, so
-            # ten seconds in the "fleet" SOC was battery 2's 65% (real fleet:
-            # 74.5%) and the plan was stamped for the night on a battery
-            # 1.4 kWh too small: takeover 04:00 → 02:00, a tier-2 load yielding
-            # 0 kWh it would in fact get. A subset is not the fleet — wait for
-            # every unit to report.
-            #
-            # Bounded, though: waiting FOREVER turns a skewed plan into no
-            # plan at all, which is the worse failure. A unit still silent
-            # ten minutes in is offline, not warming — plan on the units
-            # that do report and carry the shortfall on the plan itself.
-            read = int(getattr(power, "battery_soc_units_read", 0) or 0)
-            known = int(getattr(power, "battery_soc_units_expected", 0) or 0)
-            configured = int(
-                getattr(power, "battery_soc_units_configured", 0) or 0)
-            if (power is not None
-                    and getattr(power, "battery_soc_partial", False)):
-                since = self._shadow_partial_since
-                if since is None:
-                    self._shadow_partial_since = since = now
-                if (now - since).total_seconds() < _SHADOW_PARTIAL_GRACE_S:
-                    _LOGGER.debug(
-                        "ENERGY-PLAN (%s #638): battery fleet only "
-                        "%s/%s units resolved — retrying next cycle",
-                        tag, read, known)
-                    return False
-                _LOGGER.warning(
-                    "ENERGY-PLAN (%s #638): battery fleet still only "
-                    "%s/%s units after %.0f min — planning on the units that "
-                    "report. A unit silent this long is offline, not warming.",
-                    tag, read, known, _SHADOW_PARTIAL_GRACE_S / 60.0)
-            else:
-                self._shadow_partial_since = None
-            # Label the plan whenever its battery figures came from a SUBSET,
-            # whichever reason: a unit that never reported (above) or one whose
-            # SOC sensor was never findable at all. Both make "9.8 kWh usable"
-            # a half-truth, and reading it as the fleet's is what cost a night.
-            partial_note = (
-                f"battery fleet partial: {read}/{configured} units"
-                if configured and read < configured else None)
-
-            # (15.08, .175 campaign) A quiet night is still a night. The
-            # "nothing needs tonight" answer used to be RETURNED right here,
-            # BEFORE the ledger was ever built — so a night with nothing to
-            # schedule lost its price axis, its self-consumption expectation
-            # and its arbitrage verdict, and the advisor's own ADVICE-ALWAYS
-            # contract was quietly false in the one regime where the advice
-            # is the only thing left to say. Decide the answer here; SPEAK
-            # it below, once the books are open.
-            quiet_night = not demands
-            if quiet_night and loads_seen == 0 and not targets \
-                    and deficit <= 0.0:
-                # Warm-up shape: nothing registered yet (first refresh after
-                # a restart) — not an answer, retry next cycle.
-                _LOGGER.debug(
-                    "ENERGY-PLAN (%s #638): world not ready "
-                    "(0 devices, empty target map) — retrying next cycle", tag)
-                return False
-
-            def _slot_rows(rows):
-                """The card's hour axis and battery trajectory.
-
-                ONE shape, two callers (quiet night and packed night): a
-                quiet night that drew a different strip would be a second
-                bug wearing this fix. ``home_grid_w > 0`` is the takeover
-                made visible per slot — the hour the battery stopped
-                covering the house on its own.
-
-                (#1063) ``home_grid_w == 0`` alone does not say WHO covers
-                the house: a sun slot has no net draw at all. ``batt`` is
-                set only where the walk really drew the battery for the
-                house, so the card never paints a battery the plan did not
-                use — on a home with none, never. The entity carries the
-                marks as index runs (``sensor._batt_runs``), not per slot.
-                """
-                return [{
-                    "start": s.start.isoformat(),
-                    # ``end`` is carried explicitly rather than left for the
-                    # card to infer from the next slot's start: the last slot
-                    # has no successor, and market slots are not always
-                    # hourly (15-min curves exist), so the strip's time axis
-                    # needs a real end.
-                    "end": s.end.isoformat(),
-                    "price": s.price,
-                    # (#1310) the tariff's word, not the packer's: a sun
-                    # slot is cheap for the packer at any tariff.
-                    # PRICE-ASK: a field name of the published slot, not a level
-                    "cheap": bool(s.tariff_cheap),
-                    # (#1390) a sun slot's ``price`` is the feed-in rate;
-                    # ``buy`` is what a grid kWh costs there (None: unknown)
-                    **({"sun": True, "buy": s.import_price}
-                       if s.cap_override_w is not None else {}),
-                    "home_w": round(s.home_w, 1),
-                    "soc_kwh": round(s.soc_kwh, 2),
-                    "home_grid_w": round(s.home_grid_w, 1),
-                    # (#1085 Part A) kg/kWh; None when no CO2 source is
-                    # configured or the slot is beyond the forecast.
-                    "co2": None if s.co2 is None else round(s.co2, 4),
-                    **({"batt": True} if s.home_batt_kwh > 1e-6 else {}),
-                } for s in rows]
-
-            def _cost_keys(ledger_slots, device_cost, device_if_now=None,
-                           has_grid_blocks=False):
-                # (#1325) The night's cost is the placed demands PLUS what the
-                # house buys once the battery's walk is done. Unknown stays
-                # None with its reason, never 0.
-                from .energy_planner import house_grid_cost
-                house = house_grid_cost(ledger_slots)
-                total = (None if house["cost"] is None or device_cost is None
-                         else round(float(device_cost) + house["cost"], 4))
-                # (#1321) what the plan saves against buying now — the
-                # comparison is stated in ``energy_planner.plan_savings``.
-                from .energy_planner import plan_savings
-                return {
-                    "total_cost": total,
-                    "device_cost": device_cost,
-                    "house_grid": house,
-                    **plan_savings(total, device_if_now, house["cost"],
-                                   has_grid_blocks),
-                }
-
-            # (#1358) the floor the ledger used, published with the plan
-            _plan_floor = [None, None]
-
-            def _quiet_answer(arb=None, fsell=None, ledger_rows=(), self_cons=None, ledger_slots=None,
-                              battery_end=None):
-                # "Nothing needs the night" IS a valid 22:00 answer — say it,
-                # WITH the why (a silent shadow is indistinguishable from a
-                # broken one; burned three placement bugs learning that).
-                why = (f"ev_targets={ {k: round(v, 2) for k, v in targets.items()} }, "
-                       f"mode_opted_out={mode_opted_out}, "
-                       f"disconnected={disconnected}, "
-                       # (#939) the fourth gate the collector skips on — its
-                       # absence here left a false anchor invisible in the log.
-                       f"car_full={car_full}, "
-                       f"loads_seen={loads_seen}, loads_eligible={loads_eligible}, "
-                       f"battery_deficit={deficit:.2f} kWh")
-                _LOGGER.info(
-                    "ENERGY-PLAN (%s #638): no overnight demands — %s", tag, why)
-                # (#638 C7 follow-up, first live look) The card
-                # renders translated SENTENCES from these codes; the raw
-                # prose above stays for logs/diagnose — a rendered surface
-                # showing `ev_targets={...}` read as unfinished.
-                why_codes = []
-                if targets and not disconnected and not mode_opted_out                         and all(v <= 0.05 for v in targets.values()):
-                    why_codes.append("ev_target_met")
-                if loads_seen and not loads_eligible:
-                    why_codes.append("no_load_needs_night")
-                if cap_kwh <= 0:
-                    # (#1063 round 2) No pack was walked. ABSENT needs no
-                    # sentence (the card shows no battery); UNKNOWN says
-                    # that none was found, so "no battery" reads as an
-                    # answer and not as a missing row.
-                    if presence_of(self).get(Module.BATTERY) is Presence.UNKNOWN:
-                        why_codes.append("battery_unseen")
-                elif deficit <= 0.05:
-                    why_codes.append("battery_no_deficit")
-                return {
-                    "computed_at": now.isoformat(),
-                    "fits": True,
-                    # (08-08) the quiet answer must explain itself ON the
-                    # card, not only in diagnose — "the plan disappeared"
-                    # was a correct idle answer nobody could read.
-                    "why": why,
-                    "why_codes": why_codes,
-                    "not_scheduled": (
-                        ev_not_scheduled(
-                            self.config, mode_opted_out, disconnected,
-                            car_full)
-                        + left_out_loads
-                        + battery_left_out),
-                    "summary": [f"no overnight demands tonight ({why})"],
-                    # (#638 G3c) Same keys as a full plan, empty — the card
-                    # renders "nothing needs the night" from the SHAPE, not
-                    # from a missing key it would have to treat as an error.
-                    "demands": [],
-                    # …and the keys that are LEDGER facts rather than
-                    # packing results are filled, not emptied: the night
-                    # still has prices, a battery trajectory, a share it
-                    # expects to keep and an arbitrage verdict. Only the
-                    # scheduling is empty.
-                    "slots": list(ledger_rows),
-                    "blocks": [],
-                    "arbitrage": arb,
-                    "forecast_sell": fsell,
-                    "self_consumption": self_cons,
-                    "battery_fleet_partial": partial_note,
-                    # (#1063) whether this ledger walked a battery at all.
-                    "has_battery": cap_kwh > 0,
-                    "battery_floor_pct": _plan_floor[0],
-                    "battery_floor_source": _plan_floor[1],
-                    # (night 3, finding 3) a re-stamped night must be
-                    # distinguishable from the first answer.
-                    "replan_cause": replan_cause,
-                    **_cost_keys(ledger_slots, 0.0),
-                    # (#1321) where the battery ends tonight, when walked
-                    "battery_end": battery_end,
-                }
-
-            # ── The Night Ledger (spec) ─────────────────────────────────
-            # Battery state: live SOC → kWh; the sunrise floor reserves
-            # tomorrow's need = max(reserve, the scheduler's target SOC).
-            soc_kwh = max(0.0, float(soc or 0.0) / 100.0 * cap_kwh)
-            # The floor the house may draw the battery down to at night is the
-            # RESERVE (the inverter's own end of discharge, 20 % by default),
-            # not the priority level — that one says when the car waits for
-            # the battery, and the house kept running below it (PROD 13.11:
-            # the plan called a 28 % pack empty while it powered the house).
-            # (#1358) …or the inverter's own end of discharge when it is higher
-            reserve_pct, _plan_floor_src = _battery_floor_for(self)
-            _plan_floor[0], _plan_floor[1] = reserve_pct, _plan_floor_src
-            target_pct = float(getattr(getattr(scheduler, "decision", None),
-                                       "target_soc", 0.0) or 0.0)
-            floor_kwh = max(reserve_pct, target_pct) / 100.0 * cap_kwh
-            max_discharge_w = float(
-                self.config.get("battery_max_discharge_power", 5000.0) or 5000.0)
-            # The SAME peak authority execution uses (finding #5, TEST night
-            # 2026-07-30): the load manager's live target, config
-            # ``target_peak_limit`` (kW) behind it. This used to read
-            # ``config["peak_limit_w"]`` — a key NOTHING writes: not the config
-            # flow, not a migration, nowhere in the repo outside its own
-            # readers. So it was 0 on every install, the packer ran with
-            # INFINITE headroom, and the plan handed a 10 kW EV slot to a house
-            # on a 6 kW limit. A cap execution would enforce and the plan
-            # ignores makes every "fits" verdict meaningless.
-            # …and the limit is a SHED THRESHOLD, not a target to sit on
-            # (finding #6, TEST night 2026-07-30) — the hysteresis-adjusted
-            # level execution actually holds. ONE accessor for the ledger AND
-            # the EV's peak-managed rate: see ``_planning_peak_w``.
-            peak_w = float(self._planning_peak_w())
-
-            # Home per slot: the weekday-aware hourly profile when trained,
-            # else the flat night estimate (same fallback chain as the EV
-            # peak-managed rate). (#820) This closure was the original; it
-            # now lives on the coordinator so the pacing ledger and both
-            # tomorrow previews read the same house instead of a flat night.
-            _home_at = self._day_home_w_at(now, energy)
-            # The advisor below prices tomorrow's free sun against a FLAT
-            # daytime house (12 h of it), so it keeps its own scalar.
-            try:
-                flat_home_w = float(self._expected_night_home_w(energy))
-            except Exception:  # noqa: BLE001
-                flat_home_w = 300.0
-
-            # Slots follow the market: honest None price when the day-ahead
-            # has no data (the fingerprint replan re-derives later); the
-            # level comes from the shared get_price_level_at accessor so the
-            # plan packs exactly what execution's cheap-gate would fire on.
-            # ONE set of accessors for EVERY planner surface (night slots,
-            # day slots, the tomorrow preview) — a second copy is how a
-            # parallel price path starts (day_ledger.tariff_price_at).
-            from .day_ledger import (align_to_step, market_step_s,
-                                     rate_cheap_fn, tariff_price_at)
-            from .price_view import PriceView
-            prov = self._tariff_provider
-            _price_at = lambda ts: tariff_price_at(prov, ts)  # noqa: E731
-            _cheap_at = PriceView(prov).cheap_at
-            # (#1310) The rows' ``cheap``: the tariff's rate, asked of its
-            # week. ``_cheap_at`` (the packer's) refuses a day with one rate,
-            # so a whole off-peak Sunday was not cheap beside Monday 00:00.
-            _rate_cheap_at = rate_cheap_fn(prov)
-            _co2_at = lambda ts: self._co2_at(ts)  # noqa: E731
-            # (Rien's shape, 08-08) slots follow the MARKET: 15-min where
-            # the published curve is 15-min, hourly where there is no
-            # curve to ask. An hourly slot on a 15-min market wears its
-            # first quarter's price for the whole hour and hides sub-hour
-            # cheap windows.
-            _step_s = market_step_s(prov)
-
-            slots = []
-            # Start AT the stamp (the 00:01 midnight-pause finding,
-            # 09.08): the first slot is the PARTIAL remainder of the
-            # current market interval, so a mid-interval re-plan can
-            # continue an interrupted run instead of pausing it to the
-            # next boundary. The loop's aligned ends return to the grid
-            # from the second slot on; the gate's stamp-authority rule
-            # (c45326f) now simply has a slot where it always claimed
-            # authority.
-            t = now.replace(microsecond=0)
-            # (horizon-spanning) The DAY part — now → tonight's window
-            # open. Expected-surplus hours arrive as price-0 slots capped
-            # at the surplus W (day_ledger, sine-shaped from the scalar
-            # forecast); with no forecast the day degrades to plain
-            # priced slots — the horizon still spans, nothing free is
-            # invented. Absent only when stamped inside the night.
-            day_end = plan_day_end
-            if day_end is not None and t < day_end:
-                day_kwh = 0.0
-                sunrise = sunset = now
-                try:
-                    day_kwh = plan_day_remaining_kwh(self)
-                except Exception:  # noqa: BLE001 — no forecast, priced day
-                    day_kwh = 0.0
-                try:
-                    _sr_h, _sr_m = (int(x) for x in
-                                    self.time_manager.get_sunrise_time()
-                                    .split(":"))
-                    _ss_h, _ss_m = (int(x) for x in
-                                    self.time_manager.get_sunset_plus_10_time()
-                                    .split(":"))
-                    sunrise = now.replace(hour=_sr_h, minute=_sr_m,
-                                          second=0, microsecond=0)
-                    sunset = now.replace(hour=_ss_h, minute=_ss_m,
-                                         second=0, microsecond=0)
-                except Exception:  # noqa: BLE001 — no curve, priced day
-                    day_kwh = 0.0
-                from .day_ledger import build_day_slots
-                slots.extend(build_day_slots(
-                    start=t, end=day_end, day_kwh=day_kwh,
-                    sunrise=sunrise, sunset=sunset,
-                    home_w_at=_home_at,
-                    price_at=_price_at, level_cheap_at=_cheap_at,
-                    rate_cheap_at=_rate_cheap_at,
-                    # (#755) The sun is not free — it costs the feed-in you
-                    # forgo. At 0 the packer preferred solar by fiat and a
-                    # night hour cheaper than the export rate could never
-                    # win; priced, the preference is economic and can lose.
-                    export_rate=self._export_rate_at(),
-                    co2_at=_co2_at,
-                    step_s=_step_s,
-                    # (#1411) the thin-sun rule's two words about a sun
-                    # hour: is the export price one the user gave, and
-                    # is the tariff at a peak level
-                    export_known=_export_known_of(self),
-                    level_peak_at=lambda ts: PriceView(prov).at(ts).peak,
-                ))
-                t = day_end
-            while t < night_end:
-                # Align to market boundaries even after an off-grid
-                # day/night boundary (a 20:38 window open must not shift
-                # every slot to :38 — prices change on the market grid).
-                end = min(align_to_step(t + _td(seconds=_step_s), _step_s),
-                          night_end)
-                if end <= t:
-                    end = min(t + _td(seconds=_step_s), night_end)
-                try:
-                    co2 = _co2_at(t)
-                except Exception:  # noqa: BLE001 — no reading, honestly
-                    co2 = None
-                gate_cheap = bool(_cheap_at(t))
-                slots.append(LedgerSlot(
-                    start=t, end=end,
-                    price=_price_at(t),
-                    level_cheap=gate_cheap,
-                    tariff_cheap=(gate_cheap if _rate_cheap_at is None
-                                  else bool(_rate_cheap_at(t))),
-                    home_w=_home_at(t),
-                    co2=co2,
-                ))
-                t = end
-            if not slots:
-                _LOGGER.info(
-                    "ENERGY-PLAN (%s #638): empty night window "
-                    "(now past %s?) — no plan", tag, night_end)
-                # An empty window is not a reason to erase a correct quiet
-                # answer: with nothing to schedule, "nothing needs tonight"
-                # is still what the card must show (it is what this branch
-                # published before the answer moved below the ledger).
-                self._energy_plan_shadow = (
-                    _quiet_answer() if quiet_night else None)
-                # No plan means no partial wait either — don't leave a clock
-                # running that a later night would inherit.
-                self._shadow_partial_since = None
-                return True
-
-            ledger = build_night_ledger(
-                slots, soc_kwh=soc_kwh, floor_kwh=floor_kwh,
-                max_discharge_w=max_discharge_w, peak_limit_w=peak_w,
-                capacity_kwh=cap_kwh,
-                # (#1362) "keep the battery in cheap hours": the live hold
-                # keeps the pack there, so the walk does too — the card
-                # showed the battery feeding the house while SEM held it
-                house_sink_enabled=plan_house_sink(
-                    self.config, getattr(self, "_battery_adapters", None)))
-            # ── Arbitrage advice (#638, the last string) ────────────────
-            # The advisor reads the SAME walked ledger the pack consumes
-            # — prices on both horizons, the home's hour-by-hour grid
-            # draw, the SOC room, the power caps, tomorrow's forecast.
-            # ADVICE ALWAYS (it is the framework's sharpest audit: if
-            # the books lie anywhere, an absurd advice is the first
-            # symptom); demand injection is config-gated OFF and nothing
-            # actuates from it (#533 state — live proof post-1.8 on
-            # a decision).
-            arb = None
-            try:
-                from .arbitrage import arbitrage_advice
-                try:
-                    _fd2 = getattr(getattr(self, "_forecast_reader", None),
-                                   "forecast_data", None)
-                    _tom = float(getattr(
-                        _fd2, "forecast_tomorrow_kwh", 0.0) or 0.0)
-                except Exception:  # noqa: BLE001 — no forecast, no cap
-                    _tom = 0.0
-                # Never grid-charge what tomorrow's sun fills free:
-                # tomorrow's production minus a flat 12-h daytime home
-                # draw ≈ what could reach the battery unpaid. Over-
-                # estimating the free sun UNDER-buys — restraint is the
-                # safe direction for a shadow advisor.
-                _tomorrow_free = max(0.0, _tom - flat_home_w * 12.0 / 1000.0)
-                _adv = arbitrage_advice(
-                    ledger,
-                    soc_kwh=soc_kwh, capacity_kwh=cap_kwh,
-                    max_charge_w=float(getattr(
-                        getattr(scheduler, "_config", None),
-                        "battery_max_charge_power_w", 5000.0) or 5000.0),
-                    max_discharge_w=max_discharge_w,
-                    round_trip_efficiency=float(self.config.get(
-                        "battery_roundtrip_efficiency", 0.92) or 0.92),
-                    # No flow surface yet — an options-dict override until
-                    # the mode ships for real (post-1.8).
-                    cycle_cost_per_kwh=float(self.config.get(
-                        "battery_cycle_cost_per_kwh", 0.05) or 0.05),
-                    tomorrow_free_kwh=_tomorrow_free,
-                )
-                _iso = lambda rows: [  # noqa: E731 — local shape adapter
-                    {**b, "start": b["start"].isoformat(),
-                     "end": b["end"].isoformat()} for b in rows]
-                # (C7, the PROD card 16.08) The advice is computed on
-                # every stamp because it audits the ledger — but on an
-                # install where arbitrage cannot act it is an instrument
-                # readout, not an answer. Publish the gate WITH the verdict
-                # so the card can stay silent about a closed feature while
-                # diagnostics and the log line keep the full reading.
-                _arb_on = self._arbitrage_enabled(
-                    len(getattr(power, "batteries", {}) or {}))
-                arb = {
-                    "enabled": _arb_on,
-                    "opportunity": _adv.opportunity,
-                    "charge_kwh": _adv.charge_kwh,
-                    "est_profit": _adv.est_profit,
-                    "reason": _adv.reason,
-                    "charge_blocks": _iso(_adv.charge_blocks),
-                    "discharge_blocks": _iso(_adv.discharge_blocks),
-                }
-                _LOGGER.info("ENERGY-PLAN (%s) arbitrage: %s",
-                             tag, _adv.reason)
-                if _adv.opportunity and self.config.get(
-                        "arbitrage_shadow_demand"):
-                    # Worst priority is a hard property: the shadow cycle
-                    # must never displace a real need from a slot.
-                    labels["arbitrage:battery"] = None
-                    demands.append(Demand(
-                        id="arbitrage:battery", kind="battery",
-                        energy_kwh=float(_adv.charge_kwh),
-                        max_power_w=float(getattr(
-                            getattr(scheduler, "_config", None),
-                            "battery_max_charge_power_w", 5000.0) or 5000.0),
-                        min_power_w=0.0,
-                        deadline=night_end, priority=999, source="grid",
-                    ))
-            except Exception:  # noqa: BLE001 — advice must never cost a plan
-                arb = None
-            # (#778) The forecast-led SPEND's plan block — the WHEN the
-            # budget never had. One just-in-time block ending at the night
-            # window's start: latest-possible selling lands after the solar
-            # tail by construction and is done the minute the night takes
-            # over. Exists only while the arc's master switch is on;
-            # everything downstream (gate, verdict, decide) is inert
-            # without it.
-            fsell = None
-            try:
-                if bool(self.config.get("forecast_spending_enabled", False)):
-                    from .forecast_sell import forecast_sell_blocks
-                    _pe0 = getattr(self, "_planning_evidence", {}) or {}
-                    _ns_hhmm, _ = self.time_manager.get_night_window()
-                    _night_start0 = self.time_manager.get_offset_time(_ns_hhmm)
-                    _blocks = forecast_sell_blocks(
-                        dt_util.now(), _night_start0,
-                        float(_pe0.get("battery_spendable_kwh") or 0.0),
-                        max_discharge_w,
-                        # (#1184) a running sale keeps its block open
-                        selling=bool(getattr(
-                            self, "_forecast_sell_active", False)))
-                    if _blocks:
-                        fsell = {
-                            "enabled": True,
-                            "kwh": _blocks[0]["kwh"],
-                            "blocks": [
-                                {**b, "start": b["start"].isoformat(),
-                                 "end": b["end"].isoformat()}
-                                for b in _blocks],
-                        }
-                        _LOGGER.info(
-                            "ENERGY-PLAN (%s) forecast spend: %.1f kWh "
-                            "before the night (%s–%s)", tag,
-                            _blocks[0]["kwh"],
-                            _blocks[0]["start"].strftime("%H:%M"),
-                            _blocks[0]["end"].strftime("%H:%M"))
-            except Exception:  # noqa: BLE001 — a spend block never costs a plan
-                fsell = None
-            # (#1411) The live thin-sun rule compares against THIS ledger's
-            # hours, per charger that may take grid power in a sun hour.
-            try:
-                from .thin_sun import refs_from_ledger
-                self._thin_sun_refs = {
-                    str(d.id)[3:]: refs_from_ledger(
-                        ledger, deadline=d.deadline,
-                        min_w=d.min_power_w, max_w=d.max_power_w)
-                    for d in demands
-                    if d.kind == "ev" and d.grid_in_sun
-                    and str(d.id).startswith("ev:")}
-            except Exception:  # noqa: BLE001 — no refs = the rule stays off
-                self._thin_sun_refs = {}
-            from .self_consumption import predict_self_consumption
-            if quiet_night and not demands:
-                # Nothing to pack — but the books are open now, so the quiet
-                # answer carries what the ledger knows. (``demands`` can have
-                # grown by exactly one above: with ``arbitrage_shadow_demand``
-                # on, the shadow cycle IS tonight's plan and gets packed like
-                # any other demand — that branch used to be unreachable.)
-                self._energy_plan_shadow = _quiet_answer(
-                    arb, fsell, _slot_rows(ledger),
-                    predict_self_consumption(ledger, []).as_dict(),
-                    ledger_slots=ledger,
-                    battery_end=battery_at_end(ledger, floor_kwh, cap_kwh))
-                return True
-            plan = pack_night(demands, ledger, floor_kwh=floor_kwh,
-                              max_discharge_w=max_discharge_w,
-                              peak_limit_w=peak_w)
-            real_ev = round(sum(d.energy_kwh for d in demands
-                                if d.kind == "ev"), 2)
-            _LOGGER.info(
-                "ENERGY-PLAN (%s #638): %d demand(s), %d slot(s), "
-                "est cost %s, fits=%s | EV %.1f kWh (per-charger map)",
-                tag, len(demands), len(slots),
-                "unknown" if plan.total_cost is None else f"{plan.total_cost:.2f}", plan.fits,
-                real_ev,
-            )
-            if cap_kwh <= 0:
-                # (#1063) no battery: there is nothing to hand over. Round
-                # 2: UNKNOWN with nothing read walks no pack either — the
-                # log says which of the two it was.
-                _LOGGER.info("ENERGY-PLAN (%s): no home battery (%s) — the "
-                             "house runs on the sun or the grid", tag,
-                             "none found" if presence_of(self).get(
-                                 Module.BATTERY) is Presence.UNKNOWN
-                             else "module absent")
-            elif plan.takeover is not None:
-                _LOGGER.info(
-                    "ENERGY-PLAN (%s): battery carries home until "
-                    "%s — the grid takes over from there "
-                    "(floor %.1f kWh of %.1f kWh)",
-                    tag, f"{plan.takeover:%H:%M}", floor_kwh, soc_kwh)
-            else:
-                _LOGGER.info(
-                    "ENERGY-PLAN (%s): battery carries home through "
-                    "the whole night (floor %.1f kWh of %.1f kWh)",
-                    tag, floor_kwh, soc_kwh)
-            for line in plan.summary_lines():
-                _LOGGER.info("ENERGY-PLAN (%s): %s", tag, line)
-            for a in plan.allocations:
-                _LOGGER.debug("ENERGY-PLAN (%s) alloc: %s", tag, a.reason)
-            # (#638 G3c) STRUCTURED shape for the card, beside the log-shaped
-            # strings the diagnose payload has always carried. The card must
-            # not have to parse "ev:x: YIELDS 1.5 kWh — 0.5/2.0 kWh (peak
-            # cap)" back apart: the packer already has this as dataclasses,
-            # so publish the fields, not the sentence. Both stay — the
-            # strings are what the log lines and the soak notes quote.
-            kind_of = {d.id: d.kind for d in demands}
-            source_of = {d.id: d.source for d in demands}
-            cop_of = {d.id: d.cop_at for d in demands}       # (#1081)
-            allocs_of = {}
-            for _a in plan.allocations:
-                allocs_of.setdefault(_a.demand_id, []).append(_a)
-            rows = [{
-                "id": r.demand_id,
-                "kind": kind_of.get(r.demand_id, "load"),
-                # None = no device name to show; the card localizes by kind.
-                "label": labels.get(r.demand_id),
-                "status": r.status,
-                "planned_kwh": round(r.planned_kwh, 2),
-                "needed_kwh": round(r.needed_kwh, 2),
-                "est_cost": (round(r.est_cost, 2) if r.est_cost is not None else None),
-                "note": r.note or None,
-                # (#1354) the note as codes the card translates
-                "notes": [{"code": c, "params": dict(p)}
-                          for c, p in getattr(r, "note_codes", ())],
-                # (#1321) why its runs landed where they did — one code
-                # for the Plan card's "Why this plan" list
-                "why": demand_why(allocs_of.get(r.demand_id, ()), ledger,
-                                  source_of.get(r.demand_id, "grid"),
-                                  cop_of.get(r.demand_id)),
-            } for r in plan.results]
-            # The ledger itself — the card's hour axis and battery
-            # trajectory, in the ONE shape a quiet night draws too.
-            slot_rows = _slot_rows(ledger)
-            from .energy_plan_actuation import plan_blocks
-            blocks = plan_blocks(plan.allocations)
-            try:
-                heat_cost = _plan_heat_cost(
-                    controller, demands, plan.allocations, ledger,
-                    _plan_cop_at)
-            except Exception:  # noqa: BLE001 — Diagnose never costs a plan
-                heat_cost = {}
-            self._energy_plan_shadow = {
-                **({"heat_cost": heat_cost} if heat_cost else {}),
-                "computed_at": now.isoformat(),
-                "fits": plan.fits,
-                **_cost_keys(ledger, plan.total_cost, plan.cost_if_now,
-                             any(d.source != "battery" for d in demands
-                                 if any(a.demand_id == d.id
-                                        for a in plan.allocations))),
-                "takeover": (plan.takeover.isoformat()
-                             if plan.takeover is not None else None),
-                "demands": rows,
-                "slots": slot_rows,
-                "blocks": blocks,
-                "summary": plan.summary_lines() + (
-                    # Say what was left OUT and why, next to what was packed
-                    # (finding #4): "the plan has no EV line" reads identically
-                    # whether the charger opted out or the builder lost it.
-                    [f"ev opted out of the night by mode: "
-                     f"{', '.join(mode_opted_out)}"] if mode_opted_out else []
-                ) + (
-                    # Same rule for an absent car (night 3): the missing EV
-                    # line must say it was the plug, not the packer.
-                    [f"ev not planned, no car connected: "
-                     f"{', '.join(disconnected)}"] if disconnected else []),
-                "allocations": [a.reason for a in plan.allocations],
-                # (#638 C7) Every device deliberately left out, with a
-                # MACHINE why — the card translates per user language.
-                # Prose in ``summary`` is for logs, not for rendering.
-                "not_scheduled": (
-                    ev_not_scheduled(
-                        self.config, mode_opted_out, disconnected, car_full)
-                    + left_out_loads
-                    + battery_left_out),
-                # None on a whole fleet. A string here means the battery
-                # figures above cover a SUBSET — the plan is still the best
-                # available answer, but it is not the fleet's answer (#638
-                # finding #3). Never silently absent: a degraded plan that
-                # reads like a healthy one is what made this bug invisible.
-                "battery_fleet_partial": partial_note,
-                # (#1063) False when the ledger walked no battery: the card
-                # then draws no battery icon and no hand-over time.
-                "has_battery": cap_kwh > 0,
-                "battery_floor_pct": _plan_floor[0],
-                "battery_floor_source": _plan_floor[1],
-                # (night 3, finding 3) a re-stamped night must be
-                # distinguishable from the first answer.
-                "replan_cause": replan_cause,
-                # (#638, the last string) the advisor's verdict with its
-                # numbers — always present on a full plan, None only when
-                # the advisor itself failed (never costs a plan).
-                "arbitrage": arb,
-                "forecast_sell": fsell,
-                # (#755 pillar 2) The share of the horizon's solar this
-                # schedule expects to keep, and how much of the keeping is
-                # the plan's own doing rather than the house being awake.
-                # Stated up front so the morning can be a comparison
-                # instead of an anecdote.
-                "self_consumption": predict_self_consumption(
-                    ledger, blocks).as_dict(),
-                # (#1321) where the battery ends tonight, on the plan's own
-                # trajectory and floor — the Plan card's "Expected" tile
-                "battery_end": battery_at_end(ledger, floor_kwh, cap_kwh),
-            }
-            return True
-        except Exception:  # noqa: BLE001 — shadow must never break the cycle
-            # WARNING during the shadow soak: a swallowed failure here is
-            # invisible in a 100-line journal window and cost a night of
-            # verification. Never breaks the cycle either way. True: stamp
-            # the night — one WARNING per night, not one per 10 s cycle.
-            _LOGGER.warning("energy plan shadow failed (shadow-phase, "
-                            "no impact on control)", exc_info=True)
-            return True
-
     async def _send_notifications(
-        self, charging_state, power, energy, costs, performance,
-        charging_context, forecast_data, discharge_limit,
-        calculated_current, available_power,
+        self, charging_state: str, power: PowerReadings, energy: EnergyTotals, costs: CostData, performance: PerformanceMetrics,
+        charging_context: ChargingContext, forecast_data: Any, discharge_limit: float | None,
+        calculated_current: float, available_power: float,
     ) -> None:
         """Send state-change and event-based notifications (#29).
 
@@ -15808,7 +12348,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
         fall back to the fleet-level call — identical behaviour to
         v1.6.8.
         """
-        def _clamp_state(text, limit=255):
+        def _clamp_state(text: str, limit: int = 255) -> str:
             """State values only — attributes are unlimited and keep the
             full reason."""
             t = str(text) if text is not None else None
@@ -15964,7 +12504,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
             _LOGGER.warning("Notification service call failed: %s", e)
 
     async def _announce_estimate_stop(
-        self, cid: str, intel: dict, cfg_708: dict, charger_name: str,
+        self, cid: str, intel: dict[str, Any], cfg_708: dict[str, Any], charger_name: str,
         charger_connected: bool,
     ) -> None:
         """#708 — the estimate-stop / auto-resume announcements, ONE charger.
@@ -16001,13 +12541,13 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
         det_708._estimate_stop_bound = latched
         if event == "stop":
             await self._notification_manager.notify_ev_estimate_stop(
-                target_soc=tgt, sensor_soc=soc_708,
+                target_soc=cast(float, tgt), sensor_soc=soc_708,
                 sensor_age_min=intel.get("vehicle_soc_age_min") or 0,
                 charger_name=charger_name, flag_key=cid,
             )
         elif event == "resume":
             await self._notification_manager.notify_ev_estimate_resume(
-                sensor_soc=soc_708, target_soc=tgt,
+                sensor_soc=soc_708, target_soc=cast(float, tgt),
                 charger_name=charger_name, flag_key=cid,
             )
         elif event == "release":
@@ -16067,7 +12607,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
                     self._ev_retry_count,
                 )
 
-    def _configured_entity_ids(self) -> set:
+    def _configured_entity_ids(self) -> set[str]:
         """(#915) Every entity id this install already points SEM at.
 
         A proposal about one of them is not information — the Config card
@@ -16179,7 +12719,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
         else:
             _ri_soc.clear_soc_zones_out_of_order(self.hass)
 
-    def _check_battery_platform_pin(self, battery_id, batt_idx, bat_count) -> None:
+    def _check_battery_platform_pin(self, battery_id: str, batt_idx: int, bat_count: int) -> None:
         """(#900, fixed 07.09 for #919) Is this battery pinned to `generic`
         on an install whose brand integration is loaded?
 
@@ -16227,6 +12767,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
         # its answer with it.
         seen = getattr(self, "_pinned_verdicts", None)
         if seen is None or batt_idx == 0:
+            self._pinned_verdicts: dict[Any, Any]
             seen = self._pinned_verdicts = {}
         seen[battery_id] = (pinned, pending)
         if batt_idx < bat_count - 1 or len(seen) < bat_count:
@@ -16248,7 +12789,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
         else:
             _ri_pin.clear_battery_platform_pinned_generic(self.hass)
 
-    def _primary_battery_adapter(self):
+    def _primary_battery_adapter(self) -> Any | None:
         """The adapter for the primary battery, or None before the first
         cycle has built one.
 
@@ -16323,6 +12864,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
             # that setup: the same list the adapter choice reads
             from .battery_adapters import program_group_setup
             _prog_entities, _prog_platform = program_group_setup(_cfg)
+            self._detection_report: dict[str, Any] | None
             self._detection_report = build_detection_report(
                 self.hass, configured_entities=self._configured_entity_ids(),
                 strategy_values=_sv, configured_chargers=_chargers,
@@ -16378,7 +12920,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
 
 
     def _resolve_target(
-        self, cfg: dict, base_key: str, bound: str, default: float, full: float,
+        self, cfg: dict[str, Any], base_key: str, bound: str, default: float, full: float,
     ) -> float:
         """Resolve the floor (Min) or ceiling (Max) charge target (#245).
 
@@ -16394,16 +12936,22 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
         Max can never fall below the guaranteed floor. (The old ev_limit_surplus
         switch was folded into Max: Max < full == limit on.)
         """
-        min_val = cfg.get(base_key) if cfg.get(base_key) is not None else self.config.get(base_key, default)
+        min_val: Any
+        if base_key == "daily_ev_target":
+            from ..consts.ev_charge_modes import at_least_kwh
+            min_val = at_least_kwh(self.config, cfg)   # (#1539) the one answer
+        else:
+            min_val = cfg.get(base_key) if cfg.get(base_key) is not None else self.config.get(base_key, default)
         if bound == "min":
-            return min_val
+            return cast(float, min_val)
         max_key = f"{base_key}_max"
+        max_val: Any
         max_val = cfg.get(max_key) if cfg.get(max_key) is not None else self.config.get(max_key)
         if max_val is None:
             return full
-        return max(max_val, min_val)
+        return cast(float, max(max_val, min_val))
 
-    def _maybe_warn_soc_cap(self, cid, charger_cfg, real_soc, charging_state,
+    def _maybe_warn_soc_cap(self, cid: str, charger_cfg: dict[str, Any], real_soc: float | None, charging_state: str,
                             *, mode_off: bool = False) -> None:
         """#526: raise/clear a repair when a SOC-% charge cap can't be enforced.
 
@@ -16456,12 +13004,12 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
         # else: a SOC target, no SOC, a car on the plug, not charging now —
         # the Repair stays as it is.
 
-    def _charger_identities(self) -> Dict[str, frozenset]:
+    def _charger_identities(self) -> Dict[str, frozenset[str]]:
         """(#1404) Each charger's integration names: the domain of its
         service (the part before the dot) and the integration that owns
         each entity it is built from. The notification manager
         ties a display service to the one charger it is named for."""
-        out: Dict[str, frozenset] = {}
+        out: Dict[str, frozenset[str]] = {}
         reader = getattr(self, "_sensor_reader", None)
         for cid, dev in (getattr(self, "_ev_devices", None) or {}).items():
             names = set()
@@ -16528,7 +13076,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
             return None
         return flat
 
-    def _resolve_charger_soc(self, cid: str, cfg: dict) -> float | None:
+    def _resolve_charger_soc(self, cid: str, cfg: dict[str, Any]) -> float | None:
         """Per-charger vehicle SOC: real sensor, else anchored virtual SOC, else None."""
         ent = cfg.get("vehicle_soc_entity")
         if ent:
@@ -16538,13 +13086,136 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
                     return finite_float(st.state)
                 except (ValueError, TypeError):
                     pass
+        # (#1470) a dark sensor may lean on the estimate only when a REAL
+        # reading anchored it in this plug-in. A restored or taper-guessed
+        # anchor is display only: an estimate must not set a car's need.
+        # (#1509) nor may it lean on a level from before a restart: that one
+        # reaches the need as the measured ceiling (``_soc_need``) only.
         det = (getattr(self, "_ev_taper_detectors", {}) or {}).get(cid)
-        if det is not None and getattr(det, "_soc_anchored", False):
-            return det.get_virtual_soc(None)
+        if (det is not None and getattr(det, "_soc_anchored", False)
+                and getattr(det, "level_remembered", False) is not True
+                and getattr(det, "_soc_anchor_value", None) is not None
+                and getattr(det, "anchor_kind", None) == "sensor"):
+            return cast("float | None", det.get_virtual_soc(None))
         return None
 
+    async def _write_level_events(self) -> None:
+        """(#1509) A plug-in began or ended, or a saved level was refused:
+        write the energy store now, once for all chargers. Up to five minutes
+        may pass until the regular save, and a crash in them brought the old
+        plug-in's level back.
+
+        Events within a minute of the last write share the next one (a
+        flapping plug). A disk that refuses is asked again at most every
+        five minutes, as in ``_save_cleared_battery_flip``; until then the
+        regular save goes on as before."""
+        due = [d for d in (getattr(self, "_ev_taper_detectors", None) or {}).values()
+               if getattr(d, "level_write_due", False) is True]
+        storage = self._storage
+        if not due or storage is None:
+            return
+        now = time.monotonic()
+        if now < vars(self).get("_level_write_not_before", float("-inf")):
+            return
+        written = await storage.async_save_energy_now() is True
+        self._level_write_not_before = now + (
+            LEVEL_WRITE_GAP_S if written else _FLIP_STORE_RETRY_S)
+        if written:
+            for det in due:
+                det.level_write_due = False
+
+    def _note_plug_facts(self, power: PowerReadings) -> None:
+        """(#1509) Give each charger's detector what ITS OWN sensors say about
+        the plug-in: is a car there, since when, and the two energy counters.
+        A sensor two chargers share is neither's. A charger with no plug
+        sensor cannot be asked, so it keeps no level over a restart."""
+        from .ev_availability import charger_state, plug_sensor_entity
+
+        detectors = getattr(self, "_ev_taper_detectors", None) or {}
+        if not detectors:
+            return
+        try:
+            now = dt_util.now()
+            chargers = [c for c in (self.config.get("ev_chargers") or [])
+                        if isinstance(c, dict)]
+            primary = self.primary_charger_id()
+            lifetime_of = self._own_ev_counters()
+            session_of = {
+                c.get("id") or f"ev_charger_{i}":
+                    c.get("ev_session_energy_sensor")
+                    or (self.config.get("ev_session_energy_sensor") if i == 0 else None)
+                for i, c in enumerate(chargers)}
+            shared = [e for e in session_of.values() if e]
+            for cid, det in detectors.items():
+                cfg = next((c for i, c in enumerate(chargers)
+                            if (c.get("id") or f"ev_charger_{i}") == cid), {})
+                plug = plug_sensor_entity(cfg, self.config)
+                session = session_of.get(cid)
+                if session and shared.count(session) > 1:
+                    session = None
+                lifetime = lifetime_of.get(cid)
+                state = self.hass.states.get(plug) if plug else None
+                connected: bool | None = None
+                since = None
+                if state is not None and str(state.state).lower() not in (
+                        STATE_UNKNOWN, STATE_UNAVAILABLE, ""):
+                    connected = charger_state(cid, power, self.config, "connected")
+                    if self._sensor_reader._read_binary_sensor(plug, "ev_plug"):
+                        since = getattr(state, "last_changed", None)
+                level = cfg.get("vehicle_soc_entity") or (
+                    self.config.get("vehicle_soc_entity") if cid == primary else None)
+                det.note_plug_facts(
+                    PlugFacts(
+                        connected=connected, plugged_since=since,
+                        session_kwh=energy_state_to_kwh(
+                            self.hass.states.get(session)) if session else None,
+                        lifetime_kwh=energy_state_to_kwh(
+                            self.hass.states.get(lifetime)) if lifetime else None,
+                        sources=(level, plug, session, lifetime)),
+                    now, level_now=self._own_vehicle_soc(cid))
+        except Exception:  # noqa: BLE001 — no facts is no remembered level
+            _LOGGER.debug("plug-in facts not read (#1509)", exc_info=True)
+
+    def _soc_need(self, cfg: dict[str, Any] | None, vehicle_soc: float | None,
+                  bound: str = "min") -> tuple[SocRemaining, Any, float]:
+        """(#1509) A % target's need: ``(SocRemaining, pack size, % target)``.
+
+        ``need.effective_kwh is None`` is the whole-pack case: no reading
+        and no measured ceiling. ``_calculate_remaining_need`` then charges
+        to taper; the plan's ask signature (``night_need_term``) reads the
+        same test, so its "level read" bit moves exactly when the need
+        leaves or enters that case. The pack size (this charger's, else the
+        main settings', else 40 kWh) and the % target ``bound`` names are
+        read here too, so a change to either makes the plan again.
+        """
+        cfg = cfg or {}
+        ev_capacity: Any = (
+            cfg.get("ev_battery_capacity_kwh")
+            if cfg.get("ev_battery_capacity_kwh") is not None
+            else self.config.get("ev_battery_capacity_kwh", 40)
+        )
+        soc_target = self._resolve_target(cfg, "ev_target_soc", bound, 80, 100)
+        ceiling_soc = None
+        detectors = getattr(self, "_ev_taper_detectors", None)
+        det = detectors.get(cfg.get("id")) if (detectors and cfg) else None
+        # (#1509) never another car's measured level: a second charger whose
+        # detector is not built yet has none, not the primary's.
+        if det is None and detectors and (
+                not cfg.get("id") or cfg["id"] == self.primary_charger_id()):
+            det = self._ev_taper_detector  # primary (single-charger installs)
+        if det is not None:
+            ceiling_soc = det.energy_accounted_soc()
+        # (#708) ONE source for the effective-SOC remaining — same helper
+        # the estimate-stop announcement uses, so the message can never
+        # claim a stop the decision did not make. The measured ceiling
+        # only ever caps (pulls the stop earlier); the speculative
+        # estimate is not an input (#446).
+        need = soc_remaining_need(
+            soc_target, vehicle_soc, ceiling_soc, ev_capacity)
+        return need, ev_capacity, soc_target
+
     def _calculate_remaining_need(
-        self, energy, vehicle_soc: float | None = None, charger_cfg: dict | None = None,
+        self, energy: EnergyTotals, vehicle_soc: float | None = None, charger_cfg: dict[str, Any] | None = None,
         bound: str = "min",
     ) -> float:
         """Calculate remaining EV charging need in kWh.
@@ -16577,11 +13248,6 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
             Defaults to "effectively unlimited" when no Max is set.
         """
         cfg = charger_cfg or {}
-        ev_capacity = (
-            cfg.get("ev_battery_capacity_kwh")
-            if cfg.get("ev_battery_capacity_kwh") is not None
-            else self.config.get("ev_battery_capacity_kwh", 40)
-        )
         # ``ev_target_mode`` was renamed to ``ev_target_type`` (#235); read
         # both for back-compat. Per-charger config wins over the
         # integration-level default.
@@ -16606,21 +13272,9 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
             # positive again and charging auto-resumes — the resumes are
             # spaced by the sensor's own update interval, and each round
             # shrinks, so the floor promise is kept without flapping.
-            ceiling_soc = None
-            detectors = getattr(self, "_ev_taper_detectors", None)
-            det = detectors.get(cfg.get("id")) if (detectors and cfg) else None
-            if det is None and detectors:
-                det = self._ev_taper_detector  # primary (single-charger installs)
-            if det is not None:
-                ceiling_soc = det.energy_accounted_soc()
-            soc_target = self._resolve_target(cfg, "ev_target_soc", bound, 80, 100)
-            # (#708) ONE source for the effective-SOC remaining — same helper
-            # the estimate-stop announcement uses, so the message can never
-            # claim a stop the decision did not make. The measured ceiling
-            # only ever caps (pulls the stop earlier); the speculative
-            # estimate is not an input (#446).
-            need = soc_remaining_need(
-                soc_target, vehicle_soc, ceiling_soc, ev_capacity)
+            # (#1509) the need, read by the one helper the plan's ask
+            # signature reads too (``_soc_need``)
+            need, ev_capacity, _target = self._soc_need(cfg, vehicle_soc, bound)
             if need.effective_kwh is None:
                 # No sensor, no anchor: pre-#708 fallback — charge to taper.
                 return float(ev_capacity)
@@ -16643,7 +13297,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
         )
         return max(0, daily_target - consumed)
 
-    def _export_guard_store(self):
+    def _export_guard_store(self) -> Any | None:
         """(#955) Where an engaged export cut outlives this lifetime — an HA
         restart never unloads the entry, and a cut nobody remembers is an
         inverter stuck at zero feed-in with nothing left that knows why.
@@ -16658,7 +13312,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
         except Exception:  # noqa: BLE001 — a store never costs a cycle
             return None
 
-    def export_release_recipes(self) -> dict:
+    def export_release_recipes(self) -> dict[str, Any]:
         """(#955) Per battery, how to undo the cut WITHOUT the adapters —
         what unload stashes for a removal and what the store carries across
         a restart. Empty when nothing is engaged or nothing was written."""
@@ -16676,23 +13330,35 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
                 rec = None
             if rec:
                 out[str(bid)] = rec
+        # (#1498) a saved put-back no adapter holds is still SEM's cut: the
+        # store and the removal replay keep it, or it is lost for good
+        # The saved one is the older value: it wins over a newer cut of the
+        # same battery, whose capture can read SEM's own cut back.
+        for bid, rec in (getattr(self, "_export_priors_pending", None) or {}).items():
+            out[str(bid)] = dict(rec)
         return out
 
-    async def _export_guard_persist(self, engaged: bool) -> None:
-        """Write the cut's existence (and the release recipes) to the store."""
+    async def _export_guard_persist(self, engaged: bool,
+                                    unconfirmed: bool = False) -> None:
+        """Write the cut's existence (and the release recipes) to the store.
+        ``unconfirmed``: (#1496) the cut was sent but met a "no" or no
+        answer, so a restart takes it over as refused, its put-back owed."""
         store = self._export_guard_store()
         if store is None:
             return
         try:
             if engaged:
-                await store.async_save({"engaged": True, "since": dt_util.now().isoformat(),
-                                        "recipes": self.export_release_recipes()})
+                rec = {"engaged": True, "since": dt_util.now().isoformat(),
+                       "recipes": self.export_release_recipes()}
+                if unconfirmed:
+                    rec["unconfirmed"] = True
+                await store.async_save(rec)
             else:
                 await store.async_save({"engaged": False})
         except Exception as exc:  # noqa: BLE001 — a store never costs a cycle
             _LOGGER.debug("export guard store write failed: %s", exc)
 
-    async def _export_guard_adopt(self, guard) -> None:
+    async def _export_guard_adopt(self, guard: Any) -> None:
         """First tick of a lifetime: if a previous lifetime engaged the cut,
         take it over — the guard starts ENGAGED and the adapters get their
         priors back — so the cut is released when the meter reopens instead
@@ -16711,45 +13377,117 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
         # release gate must see it, or the cut could never be handed back.
         guard._applied = True
         guard.reason = f"adopted an export cut from a previous lifetime (since {rec.get('since')})"
+        if rec.get("unconfirmed"):
+            # (#1496) sent, then a "no" or no answer: not known to hold, so
+            # not "engaged"; it may have landed, so its put-back is owed
+            guard.state = "refused"
+            guard._release_owed = True
+            guard._refusals = max(1, int(getattr(guard, "_refusals", 0) or 0))
+            # CAUSE: the store says the previous lifetime's cut was sent and
+            # never confirmed (``unconfirmed``)
+            guard.reason = ("adopted an export cut that was sent but not "
+                            f"confirmed (since {rec.get('since')}) — the old "
+                            "limit goes back when the price does")
         recipes = rec.get("recipes") or {}
+        if not isinstance(recipes, dict):
+            recipes = {}
         # (#1274) Adapters are built later in the battery pipeline, so on a
         # real first tick there are none yet: a recipe with no adapter waits
         # for its battery instead of being dropped.
-        adapters = getattr(self, "_battery_adapters", None) or {}
+        # (#1498) It waits until an adapter that sends exactly it takes it,
+        # or until it is sent and lands: a battery that is gone, or a generic
+        # one built before its brand loads, never takes it.
+        from .battery_adapters.base import (
+            another_holds_export_cut, export_recipe_well_formed,
+        )
         self._export_priors_pending = {
-            str(bid): prior for bid, prior in recipes.items()
-            if prior and bid not in adapters}
+            str(bid): dict(prior) for bid, prior in recipes.items()
+            if export_recipe_well_formed(prior)}
+        adapters = getattr(self, "_battery_adapters", None) or {}
         for bid, adapter in adapters.items():
-            prior = recipes.get(str(bid))
+            prior = self._export_priors_pending.get(str(bid))
             if not prior:
                 continue   # the previous lifetime held nothing on this one
             try:
+                if (not adapter.replays_export_prior(prior)
+                        or another_holds_export_cut(adapters, bid)):
+                    continue   # (#1498) it cannot send it: the record stays
                 adapter.adopt_export_prior(prior)
             except Exception:  # noqa: BLE001
-                pass
+                continue
+            self._export_priors_pending.pop(str(bid), None)
 
-    def _adopt_pending_export_prior(self, battery_id, adapter) -> None:
-        """Hand a battery the prior a previous lifetime saved for it, once."""
+    def _adopt_pending_export_prior(self, battery_id: str, adapter: Any) -> None:
+        """Hand a battery the prior a previous lifetime saved for it, once,
+        and only if its adapter sends exactly that put-back (#1498)."""
         pending = getattr(self, "_export_priors_pending", None)
         if not pending:
             return
         guard = getattr(self, "_export_guard", None)
-        if getattr(guard, "state", None) != "engaged":
+        if getattr(guard, "release_in_flight", False) is True:
+            # (#1498) the release goes out after the battery loop, this
+            # cycle, and sends what is still saved: keep it until it lands
+            return
+        # (#1495) Asked of the cut, not of "engaged": with the meter open on
+        # the first tick the guard is already "releasing" before any adapter
+        # exists, and clearing then lost the old value, so the release wrote
+        # nothing or took the cap off instead of the mode SEM found.
+        if (getattr(guard, "state", None) == "idle"
+                or not getattr(guard, "_applied", False)):
             pending.clear()   # the cut was handed back; an old recipe must not re-arm it
             return
-        prior = pending.pop(str(battery_id), None)
+        prior = pending.get(str(battery_id))
         if not prior:
             return   # the previous lifetime held nothing on this one
+        from .battery_adapters.base import another_holds_export_cut
         try:
+            if not adapter.replays_export_prior(prior):
+                # (#1498) a generic battery built before its brand loads: the
+                # record waits for the brand's adapter, or is sent as saved
+                return
+            if another_holds_export_cut(
+                    getattr(self, "_battery_adapters", None), battery_id):
+                return   # (#1498) one holder; this one is sent as saved
             adapter.adopt_export_prior(prior)
         except Exception:  # noqa: BLE001
-            pass
+            return
+        pending.pop(str(battery_id), None)
 
-    async def async_release_export_guard(self, *, reason: str):
+    def _keep_export_cut_of(self, battery_id: str, adapter: Any) -> None:
+        """(#1498) An adapter about to be replaced (a generic battery whose
+        brand finished loading) may hold SEM's cut. Its put-back is saved
+        first, so the new adapter takes it or the release sends it; before,
+        it was dropped with the old adapter."""
+        guard = getattr(self, "_export_guard", None)
+        if guard is None or not (getattr(guard, "_applied", False)
+                                 or getattr(guard, "release_in_flight", False) is True):
+            # the cut was handed back. In the cycle that sends the release
+            # the guard already reads idle: that release still needs it
+            return
+        try:
+            if not adapter.holds_export_cut():
+                return
+            rec = adapter.export_release_recipe()
+        except Exception:  # noqa: BLE001 — a brand that cannot answer holds nothing
+            return
+        from .battery_adapters.base import export_recipe_well_formed
+        if not export_recipe_well_formed(rec):
+            return
+        pending = getattr(self, "_export_priors_pending", None)
+        if not isinstance(pending, dict):
+            pending = self._export_priors_pending = {}
+        # an older saved value for this battery stays: it is what SEM found
+        pending.setdefault(str(battery_id), dict(rec))
+
+    async def async_release_export_guard(self, *, reason: str) -> str | None:
         """(#955, the #908 rule) Put the inverter's feed-in back if — and only
         if — SEM is the one holding it. Never raises: a teardown that fails
         half way must still let HA remove the entry. Returns a sentence for
         the log, or None when there was nothing to release."""
+        # (#1496) a write still out answers first: a release that crosses a
+        # late cut would leave the cut on
+        from .actuate_export import settle_export_write
+        await settle_export_write(self)
         guard = getattr(self, "_export_guard", None)
         if guard is None or not getattr(guard, "_applied", False):
             # #908 again: a guard that only ever HELD wrote nothing, so a
@@ -16762,7 +13500,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
             guard.state = "idle"
             guard.reason = f"observer — nothing was written, nothing to release ({reason})"
             return None
-        released = []
+        released, failed = [], []
         for bid, adapter in (getattr(self, "_battery_adapters", None) or {}).items():
             try:
                 if not adapter.holds_export_cut():
@@ -16775,17 +13513,42 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
                 await adapter.command_release_export()
                 released.append(str(bid))
             except Exception as exc:  # noqa: BLE001 — teardown must finish
+                failed.append(str(bid))
                 _LOGGER.warning("export guard: could not release %s on %s: %s",
                                 bid, reason, exc)
+        # (#1498) A cut no adapter holds lives in its saved put-back (a
+        # battery that is gone, or a brand still loading): it is sent as
+        # saved, and stays saved if refused. Last: it is the older value.
+        _pending = getattr(self, "_export_priors_pending", None) or {}
+        if _pending:
+            from .actuate_export import replay_saved_cuts
+            _before = set(_pending)
+            _refused = await replay_saved_cuts(self.hass, _pending)
+            released += sorted(_before - set(_pending))
+            failed += sorted(set(_pending))
+            for _line in _refused:
+                _LOGGER.warning("export guard: could not put back %s on %s",
+                                _line, reason)
+        _persist = getattr(self, "_export_guard_persist", None)
+        if failed:
+            # (#1495) The old export limit did not go back. The store keeps
+            # the cut and its old value, so the next start of SEM adopts it
+            # and sends it again. Before, it was saved as released, and
+            # nothing ever put the export limit back.
+            guard.reason = f"export limit put back failed on {reason}"
+            if callable(_persist):
+                await _persist(True)
+            return (f"export guard could not release on {reason}: "
+                    f"{', '.join(failed)} (kept, sent again on the next start)"
+                    + (f"; released {', '.join(released)}" if released else ""))
         guard.state = "idle"
         guard.reason = f"released on {reason}"
-        _persist = getattr(self, "_export_guard_persist", None)
         if callable(_persist):
             await _persist(False)
         return (f"export guard released on {reason}: "
                 f"{', '.join(released) or 'nothing to release'}")
 
-    async def _apply_export_decision(self, fleet) -> None:
+    async def _apply_export_decision(self, fleet: Any) -> None:
         """(#955) Decide the export axis and write it — the whole dispatch.
 
         Deliberately thin, and deliberately a METHOD: the decision is made by
@@ -16794,32 +13557,121 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
         be exercised without a whole coordinator, which is how the first build
         shipped a guard that released a cut it never made.
         """
-        from .actuate_export import actuate_export
+        from .actuate_export import (
+            actuate_export, export_write_running, run_export_write,
+        )
         from .charger_types import ExportIntent
         from .decide_export import decide_export
+        if export_write_running(self):
+            # (#1496) an earlier write has no answer yet: nothing new goes
+            # out, and the guard did not move (``_compute_export_command``)
+            return
         decision = decide_export(fleet)
         guard = getattr(self, "_export_guard", None)
         # (#855, the meter) THIS cycle's dry-run rows — a fresh list every
         # cycle, like the chargers' withheld log: it answers "what would SEM
         # send NOW", never what it once considered.
-        _rows: list = []
-        refused = await actuate_export(
-            decision, self._export_control_adapter(),
-            observer=self._observer_mode,
-            controller=getattr(self, "_surplus_controller", None),
-            # (#764) the roster is swept every cycle; a held cut has to keep
-            # saying so or it is retired while it is still being held.
-            standing=getattr(guard, "state", None),
-            withheld=_rows)
-        self._export_withheld = _rows
-        if refused and guard is not None:
-            guard.report_refused(refused)   # a refusal is a state (#925)
-        elif decision.intent is not ExportIntent.NONE and not self._observer_mode:
-            # The store remembers the cut across a restart; only a REAL write
-            # may claim it (#936: observer leaves the house exactly as found).
-            persist = getattr(self, "_export_guard_persist", None)
-            if callable(persist):
-                await persist(decision.intent is ExportIntent.LIMIT)
+        _rows: list[Any] = []
+        _ask = getattr(self, "external_yielding", None)
+        _yielded = bool(callable(_ask) and _ask("battery"))
+        import time as _time
+        _ticked = getattr(self, "_export_tick_mono", None)
+        _sent_at = _ticked if isinstance(_ticked, float) else _time.monotonic()
+        _adapter = self._export_control_adapter()
+        _pending = getattr(self, "_export_priors_pending", None)
+        _saved_before = len(_pending or {})
+        if _pending and decision.intent is ExportIntent.RELEASE:
+            # (#1498) a cut no adapter holds: its saved put-back is the
+            # release, and the picked adapter is asked only if it holds a
+            # cut of its own — never its own "no cap" over the saved one.
+            # In observer mode or while SEM yields actuate_export sends
+            # nothing; the observer row shows the saved put-back.
+            from .actuate_export import SavedCutRelease
+            _adapter = SavedCutRelease(self.hass, _pending, _adapter)
+        # (#1496) The write and its answer run together; the cycle waits for
+        # them only a few seconds (``run_export_write``), so a slow inverter
+        # no longer holds all control for up to a minute. Run on its own once
+        # it outlasts that wait, it reads nothing of a later cycle.
+        async def _write_and_answer() -> None:
+            import asyncio as _asyncio
+            from .actuate_export import EXPORT_WRITE_MAX_S, ExportRefusal
+            _hooked = None
+            _persist_first = getattr(self, "_export_guard_persist", None)
+            if (decision.intent is ExportIntent.LIMIT and _adapter is not None
+                    and not self._observer_mode and not _yielded
+                    and callable(_persist_first)):
+                # (#1496) the store learns of the cut before it leaves: a
+                # restart while the write waits runs no unload
+                async def _save_first() -> None:
+                    await _persist_first(True, unconfirmed=True)
+                try:
+                    _adapter._export_before_send = _save_first
+                    _hooked = _adapter
+                except Exception:  # noqa: BLE001 — an adapter that takes no hook
+                    _hooked = None
+            try:
+                # (#1496) bounded: a write with no timeout of its own must
+                # not hold the guard for good
+                refused = await _asyncio.wait_for(actuate_export(
+                    decision, _adapter,
+                    observer=self._observer_mode,
+                    controller=getattr(self, "_surplus_controller", None),
+                    # (#764) the roster is swept every cycle; a held cut has to keep
+                    # saying so or it is retired while it is still being held.
+                    standing=getattr(guard, "state", None),
+                    withheld=_rows,
+                    # (#1460) the inverter's yield, as on the battery path
+                    yielded=_yielded), EXPORT_WRITE_MAX_S)
+            except TimeoutError:
+                refused = ExportRefusal(
+                    f"export control failed: no answer in {EXPORT_WRITE_MAX_S:.0f} s",
+                    sent=True)
+            finally:
+                if _hooked is not None:
+                    _hooked._export_before_send = None
+            self._export_withheld = _rows
+            if (_yielded and not self._observer_mode and guard is not None
+                    and decision.intent is not ExportIntent.NONE):
+                # (#1479) the yield held the cut or release back: the guard must
+                # not count it as made, or it never sends it once SEM steers
+                guard.command_withheld()
+            if getattr(refused, "not_now", False):
+                # (#1496) the adapter could not cut in this cycle and sent
+                # nothing: the guard steps back and asks again next cycle
+                if guard is not None:
+                    guard.command_withheld(str(refused))
+            elif refused and guard is not None:
+                # (#1495) the wait before a release goes out again counts from
+                # the answer, not from the tick: a slow write can take 60 s
+                _sent = bool(getattr(refused, "sent", False))
+                guard.report_refused(refused, elapsed_s=_time.monotonic() - _sent_at,
+                                     sent=_sent)
+                if decision.intent is ExportIntent.LIMIT and _sent:
+                    # (#1496) the cut left SEM and may still land: the store
+                    # keeps it and its old value, so a restart puts it back
+                    _persist = getattr(self, "_export_guard_persist", None)
+                    if callable(_persist):
+                        await _persist(True, unconfirmed=True)
+                _n = int(getattr(guard, "_release_refusals", 0) or 0)
+                if decision.intent is ExportIntent.RELEASE and _n & (_n - 1) == 0:
+                    # try 1, 2, 4, 8 …: said, not repeated every 15 min
+                    _LOGGER.warning("export guard: the old export limit was not "
+                                    "put back (try %d) — %s", _n, guard.reason)
+                if decision.intent is ExportIntent.RELEASE and _saved_before:
+                    # (#1498) part may have gone back: the store keeps only what
+                    # is still owed, or a restart sends a landed put-back again
+                    _persist = getattr(self, "_export_guard_persist", None)
+                    if callable(_persist):
+                        await _persist(True)
+            elif (decision.intent is not ExportIntent.NONE
+                  and not self._observer_mode and not _yielded):
+                # (#1460) a yielded cycle wrote nothing, so it claims no cut
+                # The store remembers the cut across a restart; only a REAL write
+                # may claim it (#936: observer leaves the house exactly as found).
+                persist = getattr(self, "_export_guard_persist", None)
+                if callable(persist):
+                    await persist(decision.intent is ExportIntent.LIMIT)
+        await run_export_write(self, _write_and_answer())
 
     async def _ensure_export_guard(self) -> None:
         """(#955) Build the tracker and adopt a prior lifetime's cut, ONCE.
@@ -16846,7 +13698,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
             except Exception:  # noqa: BLE001 — a store that cannot be read is
                 _LOGGER.debug("export guard: no prior cut adopted", exc_info=True)
 
-    def _compute_export_command(self, power, *, now=None) -> None:
+    def _compute_export_command(self, power: PowerReadings, *, now: float | None = None) -> None:
         """(#955) Tick the export tracker and leave its command on the cycle.
 
         The peak guard's shape (``_compute_peak_slot_allowance`` →
@@ -16863,6 +13715,9 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
         from . import reason_codes as RC
         from .export_guard import ExportGuard
         from .sink_verdicts import OPEN
+        # (#1495) the real clock of this tick: a refused write's wait counts
+        # from its answer, which comes after the battery pipeline
+        self._export_tick_mono = _time.monotonic()
         if getattr(self, "_export_guard", None) is None:
             # Only a rig-shaped stand-in reaches here un-adopted: on a real
             # install ``_ensure_export_guard`` has already run, awaited, this
@@ -16872,6 +13727,18 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
             self._export_guard = ExportGuard(
                 engage_hold_s=float(self.config.get("export_guard_engage_s", 120) or 120),
                 release_hold_s=float(self.config.get("export_guard_release_s", 300) or 300))
+        from .actuate_export import export_write_running
+        if export_write_running(self):
+            # (#1496) the last write has no answer yet: the guard stays as
+            # it was, so the answer meets the command that was sent
+            from .export_guard import LIMIT_EXPORT, ExportCommand
+            if getattr(self._export_guard, "_emitted", None) == LIMIT_EXPORT:
+                # CAUSE: this guard emitted the cut (``_emitted``) and its
+                # write has not answered yet (``export_write_running``)
+                self._export_guard.reason = ("export cut sent — waiting for "
+                                             "the inverter to answer")
+            self._export_command = ExportCommand(None, 0.0, self._export_guard.reason)
+            return
         enabled = bool(self.config.get("export_guard_enabled", False))
         verdict = (getattr(self, "_sink_verdicts", None) or {}).get("grid_export")
         state = getattr(verdict, "state", OPEN) if enabled else OPEN
@@ -16911,7 +13778,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
                 "reason", "no verdict"),
         }
 
-    def _export_control_adapter(self):
+    def _export_control_adapter(self) -> Any | None:
         """(#955) The adapter that can actually cut this house's export.
 
         NOT ``_primary_battery_adapter()``: that one is positional
@@ -16995,13 +13862,20 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
                 else "pause record cleared — the mode was set back by hand",
             )
 
-    def _compute_peak_slot_allowance(self, power) -> None:
+    def _compute_peak_slot_allowance(self, power: PowerReadings) -> None:
         """(#864) The slot-budget allowance — the PREVENTIVE peak bound.
 
         The tracker integrates grid import over the current 15-minute clock
         slot; the allowance is what the rest of the slot may average so the
         slot lands on target. ``None`` means "no cap", which ``decide`` reads
         as no cap at all.
+
+        (#1559) While the load manager sheds, the allowance never passes
+        ``limit − hysteresis`` (:meth:`_shed_ceiling_w`). Its shed fires on
+        the 15-minute rolling average at the limit itself and drops the car
+        to its minimum; an allowance at the limit — or the end-of-slot burst
+        above it — put that average on the line, and the car went 24 A ↔
+        8 A every few minutes on a steady house.
 
         That is why this cannot fail quietly. ``None`` is ALSO what an
         unlimited install publishes when the Control-tab slider sits at MAX
@@ -17051,12 +13925,22 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
             # and the forced charge through this one allowance.
             _ceiling_kw = self._slot_ceiling_kw()
             if _ceiling_kw is not None:
+                # (#1559) While the load manager sheds, the slot lands UNDER
+                # its shed line, not on it: the budget is the shed ceiling's,
+                # and no end-of-slot burst passes it. Budgeting against the
+                # ceiling (not only capping) is what corrects a car that
+                # draws more than its amps predict (a 240 V grid read at
+                # 230 V): its overspend lowers the rest of the slot.
+                _shed_w = self._shed_ceiling_w(_ceiling_kw)
+                _aim_kw = _ceiling_kw if _shed_w is None else _shed_w / 1000.0
                 allowed = slot_allowed_import_w(
-                    _ceiling_kw,
+                    _aim_kw,
                     self._peak_slot_tracker.imported_kwh,
                     self._peak_slot_tracker.elapsed_s,
                     blind=bool(getattr(self._peak_slot_tracker, "blind", False)),
                 )
+                if allowed is not None and _shed_w is not None:
+                    allowed = min(float(allowed), _shed_w)
         except (AttributeError, TypeError, ValueError,
                 ZeroDivisionError, ImportError):
             _LOGGER.warning(
@@ -17084,6 +13968,50 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
                 return None
             return float(lm._active_target_kw())
         return self._operator_cap_kw()
+
+    def _shed_ceiling_w(self, limit_kw: float) -> Optional[float]:
+        """(#1559) The most a live offer may fill while the load manager
+        sheds: ``limit − hysteresis``, the level it sheds back down to.
+
+        ``None`` when the load manager does not shed (none, or switched
+        off): no shed line, nothing to keep away from. A load manager that
+        cannot say whether it sheds is taken as shedding — the lower number
+        is the safe one. The hysteresis is the load manager's own, the one
+        its restore uses; one that is not a number is the default, never a
+        reason for the guard to fail.
+
+        While it still holds loads shed for the peak, the load manager stays
+        in SHEDDING from its WARNING level up (``warning_zone_keep_shedding``)
+        and lets them back only below it. Then the line is the warning level
+        less the hysteresis: a car at ``limit − hysteresis`` sat inside that
+        band and went to its minimum until every load was back."""
+        lm = getattr(self, "_load_manager", None)
+        if lm is None:
+            return None
+        enabled = getattr(lm, "is_enabled", None)
+        if callable(enabled) and not enabled():
+            return None
+        from ..consts.core import DEFAULT_PEAK_HYSTERESIS
+        from .peak_guard import below_shed_trigger_w
+        hyst = getattr(lm, "_hysteresis", None)
+        if hyst is None:
+            hyst = (getattr(self, "config", None) or {}).get(
+                "peak_hysteresis", DEFAULT_PEAK_HYSTERESIS)
+        try:
+            hyst_kw = float(hyst or 0.0)
+        except (TypeError, ValueError):
+            hyst_kw = float(DEFAULT_PEAK_HYSTERESIS)
+        if not math.isfinite(hyst_kw):
+            hyst_kw = float(DEFAULT_PEAK_HYSTERESIS)
+        line_w = below_shed_trigger_w(float(limit_kw) * 1000.0, hyst_kw)
+        held = getattr(lm, "_devices_shed", None) or ()
+        is_phase = getattr(lm, "_is_phase_shed", None)
+        if any(not (callable(is_phase) and is_phase(d)) for d in held):
+            warning_kw = float(lm._effective_levels()[0])
+            if 0.0 < warning_kw < float(limit_kw):
+                line_w = min(line_w, below_shed_trigger_w(
+                    warning_kw * 1000.0, hyst_kw))
+        return line_w
 
     def _battery_forced_grid_w(self, power: PowerReadings) -> float:
         """(#1069) Grid watts of a forced battery charge SEM is running.
@@ -17128,8 +14056,8 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
         # Forecast (dampened solar remaining today).
         forecast_remaining = 0.0
         try:
-            forecast = self._cycle_forecast
-            if forecast.available:
+            forecast = available_forecast(self)
+            if forecast is not None:
                 forecast_remaining = self._forecast_tracker.apply_dampening(
                     forecast.forecast_remaining_today_kwh
                 )
@@ -17186,13 +14114,11 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
             except Exception:
                 battery_priority = None
 
-        # (#747) the peak posture, resolved the same way the surplus
-        # update resolves it — ONE vocabulary for both engines.
-        from .surplus_controller import effective_peak_state
+        # (#747) the peak posture, read the same way the surplus update
+        # reads it — ONE vocabulary for both engines.
         try:
-            _peak_state = effective_peak_state(
-                self._load_manager.get_state() if self._load_manager else None,
-                bool(getattr(self, "_vpp_shed_loads", False)),
+            _peak_state = (
+                self._load_manager.get_state() if self._load_manager else None
             )
         except Exception:  # noqa: BLE001 — no LM yet (early startup)
             _peak_state = None
@@ -17261,10 +14187,17 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
                 departure=self._ev_departure_dt(),
                 morning_hours=float(self.config.get("ev_morning_window_hours", 2.0) or 2.0),
                 forecast_refills_pack=self._forecast_refills_pack(),
-                pacing_horizon_end=self._pacing_horizon_end(),
                 # (#970) keep the battery for the peak limit — own switch;
                 # nothing is read for it while the switch is off
                 **self._peak_hold_inputs(power),
+                # (#1439) keep it full until the cheap hours end — own switch
+                keep_full=_keep_full_now(self),
+                # (#1362) a one-price day under a two-rate tariff: keep the
+                # pack for the next dear hour while the coming sun fits
+                **_dear_hold_of(self, power).verdict_inputs(),
+                # (#1506) a pack too small for every hour until the sun
+                # refills it waits in the hours below its cut price
+                **_save_inputs(self, power),
             )
             self._note_peak_hold(_verdicts.get("house"))
         except Exception:  # noqa: BLE001 — a verdict bug must not kill a cycle
@@ -17304,8 +14237,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
                 .get("battery_dynamic_floor_pct")),
             battery_priority=battery_priority,
             battery_commanded=self._battery_commanded(),
-            curtailment_grant_w=(self._curtailment_grant_w(power)
-                                 + self._absorb_grant_w(power)),
+            curtailment_grant_w=self._absorb_grant_w(power),
             sink_verdicts=_verdicts,
             export_command=getattr(self, "_export_command", None),
             export_guard_enabled=bool(self.config.get("export_guard_enabled", False)),
@@ -17319,9 +14251,9 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
                 getattr(self, "_battery_boost", None), "floor_soc", None),
         )
 
-    def _absorb_grant_w(self, power) -> float:
-        """(#1080) The closed-meter grant for the car, through the same
-        surplus seam as the curtailment grant. Only while the value rules
+    def _absorb_grant_w(self, power: PowerReadings) -> float:
+        """(#1080) The closed-meter grant for the car, through the fleet
+        state's one surplus seam. Only while the value rules
         are in force (``_active_export_threshold``): without them the meter
         closes on a negative price as before and nothing changes. Prices
         are read through the tariff provider, as the verdicts read them."""
@@ -17335,12 +14267,15 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
             if getattr(_gv, "state", "open") != "closed":
                 return 0.0
             from .curtailment import absorb_grant_w, solar_mode_floor
+            from .ev_phases import running_phases
             prov = getattr(self, "_tariff_provider", None)
-            wants_solar, floor_w = solar_mode_floor(self.hass, self.config)
+            wants_solar, floor_w = solar_mode_floor(   # (#1476) phases now
+                self.hass, self.config,
+                phases_for=lambda cid, cfg: running_phases(self, cid, cfg))
             # The import price must be READ, not guessed: a dead price entity
             # falls back to a cached average or the configured default, and
             # "could not ask" is not "worth it" (#925, review of #1080).
-            _import = prov.get_current_import_rate()
+            _import = prov.get_current_import_rate()  # type: ignore[union-attr]  # a None raises and is caught below
             if getattr(prov, "_last_price_source", None) != "entity":
                 _import = None
             grant = absorb_grant_w(
@@ -17351,136 +14286,12 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
                 home_w=float(power.home_consumption_power or 0.0),
                 battery_charge_w=float(power.battery_charge_power or 0.0),
                 floor_w=floor_w,
-                export_value=prov.get_current_export_rate(),
+                export_value=prov.get_current_export_rate(),  # type: ignore[union-attr]  # a None raises and is caught below
                 import_price=_import)
             self._absorb_last = {"grant_w": round(grant),
                                  "floor_w": round(floor_w)}
             return grant
         except Exception:  # noqa: BLE001 — a grant must never break a cycle
-            return 0.0
-
-    def _curtailment_grant_w(self, power) -> float:
-        """#743 — one probe tick per cycle; the grant rides the fleet
-        state into every charger's surplus. Opt-in
-        (``curtailment_probe_enabled``, default off) — disabled, the
-        probe stays in state 'off' and this returns 0.0 every cycle.
-        See ``coordinator/curtailment.py`` for the state machine.
-        """
-        try:
-            from .curtailment import CurtailmentProbe, ProbeInputs
-
-            probe = getattr(self, "_curtailment_probe", None)
-            if probe is None:
-                probe = CurtailmentProbe()
-                self._curtailment_probe = probe
-            # (#955) While SEM itself limits export, the #743 probe must not go
-            # looking for an inverter "someone else" is limiting: it would
-            # harvest the very energy the guard is deliberately clipping.
-            _eg = getattr(self, "_export_guard", None)
-            if _eg is not None and getattr(_eg, "state", "idle") == "engaged":
-                self._curtailment_last = {"state": "held_by_export_guard", "grant_w": 0.0}
-                return 0.0
-            enabled = bool(self.config.get("curtailment_probe_enabled", False))
-            if not enabled:
-                # Cheap early-out, but tick once so the state reads 'off'.
-                probe.tick(
-                    ProbeInputs(
-                        enabled=False, expected_w=0.0, production_w=0.0,
-                        export_w=0.0, home_w=0.0, battery_charge_w=0.0,
-                        ev_draw_w=0.0, ev_connected=False,
-                        ev_wants_solar=False, probe_floor_w=0.0,
-                    ),
-                    now=time.monotonic(),
-                )
-                self._curtailment_last = {"state": probe.state, "grant_w": 0.0}
-                return 0.0
-
-            # RAW forecast "power now" — no forecast, no suspicion.
-            # Deliberately NOT dampened (#743 follow-up): the dampening
-            # factor is computed live from today's actual-vs-forecast
-            # ratio, and a curtailed day's actual is clamped to
-            # consumption — so on exactly the day the probe exists for,
-            # the dampened value sinks toward what the inverter shows
-            # and the probe measures its own blindness. Same class the
-            # 1.8 half fixed one layer up ("every dampened consumer
-            # under-plans exactly the hidden kilowatts the probe
-            # reveals") — the probe is also a dampened consumer.
-            # Optimism costs one bounded failed probe, which is the
-            # probe's whole design.
-            expected_w = 0.0
-            try:
-                forecast = self._cycle_forecast
-                if forecast.available:
-                    expected_w = float(forecast.power_now_w)
-            except Exception:  # noqa: BLE001
-                expected_w = 0.0
-
-            from .sensor_reader import parse_export_limited
-            from .curtailment import solar_mode_floor
-
-            wants_solar, floor_w = solar_mode_floor(self.hass, self.config)
-
-            # Brand sharpening: manual override wins, else autodetect on
-            # the solar sensor's device (Huawei/GoodWe/SolaX/Victron/…).
-            export_limited = None
-            limit_entity = (
-                self.config.get("export_limit_entity")
-                or self._sensor_reader.detect_export_limit_entity(
-                    self.config.get("solar_production_sensor"),
-                )
-            )
-            if limit_entity:
-                st = self.hass.states.get(limit_entity)
-                if st is not None:
-                    export_limited = parse_export_limited(
-                        st.state,
-                        st.attributes.get("unit_of_measurement"),
-                    )
-
-            grant = self._curtailment_probe.tick(
-                ProbeInputs(
-                    enabled=True,
-                    expected_w=expected_w,
-                    production_w=float(power.solar_power or 0.0),
-                    export_w=float(power.grid_export_power or 0.0),
-                    home_w=float(power.home_consumption_power or 0.0),
-                    battery_charge_w=float(power.battery_charge_power or 0.0),
-                    # FLEET-READ: the probe reasons about the whole
-                    # house's energy balance (production vs total local
-                    # consumption) — the fleet sum is the correct term.
-                    ev_draw_w=float(power.ev_power or 0.0),
-                    ev_connected=bool(power.ev_connected),
-                    ev_wants_solar=wants_solar,
-                    probe_floor_w=floor_w,
-                    export_limited=export_limited,
-                ),
-                now=time.monotonic(),
-            )
-            grant = float(grant or 0.0)
-            # Every tick records the terms it judged (#743). A probe that
-            # DECLINES leaves no trace in the meters, so without this a
-            # live "why didn't it fire?" has six indistinguishable
-            # answers. Read-only; the trace copies it, nothing reads it
-            # back into a decision.
-            from .curtailment import marks_day_curtailed
-            if marks_day_curtailed(probe.state):
-                # (#743) today's measured solar is clamped to consumption —
-                # a poisoned sample for the dampening tracker.
-                self._curtailment_day = dt_util.now().date()
-            self._curtailment_last = {
-                "state": probe.state,
-                "grant_w": round(grant),
-                "expected_w": round(expected_w),
-                "production_w": round(float(power.solar_power or 0.0)),
-                "export_w": round(float(power.grid_export_power or 0.0)),
-                "export_limited": export_limited,
-                "limit_entity": limit_entity or None,
-                "wants_solar": wants_solar,
-                "floor_w": round(floor_w),
-            }
-            return grant
-        except Exception:  # noqa: BLE001 — the probe must never break a cycle
-            self._curtailment_last = {"state": "error", "grant_w": 0.0}
             return 0.0
 
     def _battery_commanded(self) -> bool:
@@ -17498,510 +14309,22 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
           reads THIS cycle's decision.
         Reads ``_last_battery_decisions`` (intent stored as its ``.value``
         string). ``scheduled`` night charge emits ``force_charge`` — covered,
-        no U6 leak."""
+        no U6 leak. (#1569 review) A forced op the battery cannot take
+        (``unsent``) still counts: the user asked for the charge, so its sun
+        stays the battery's."""
         decisions = getattr(self, "_last_battery_decisions", None) or {}
         return any(
             d.get("intent") in ("force_charge", "force_discharge")
             for d in decisions.values()
         )
 
-    def _build_charging_context(
-        self,
-        power: PowerReadings,
-        energy: Any,
-    ) -> ChargingContext:
-        """Build charging context for state machine.
-
-        Assembles all inputs the state machine needs: battery flags, EV
-        budget, charging strategy (from SOC zones), and night-specific
-        fields (NT period, night end time, EV max power, forecast-adjusted
-        night target). Computes the canonical EV budget once via
-        ``flow_calculator.calculate_canonical_ev_budget`` and caches it
-        on ``self._cycle_ev_budget`` so the actuator can read the
-        same value on the same cycle (#282 Phase B/D unification).
-
-        Args:
-            power: Current sensor readings.
-            energy: Daily/monthly energy totals.
-
-        Returns:
-            Populated ChargingContext for state machine decision.
-        """
-        # Calculate charging-related flags.
-        # Note: `battery_priority_soc` was previously read here with default 80,
-        # while `_calculate_charging_strategy` (above) reads it with default 30.
-        # Same key, two semantics — see #98. The 4-zone strategy meaning is
-        # canonical: SOC below this = "all solar to battery, EV blocked".
-        # The legacy "needs priority" check is just a safety gate and works
-        # correctly with the 30 default too (it just unblocks earlier).
-        # ``battery_minimum_soc`` retired (misleading "hard stop" — never
-        # gated discharge). The legacy ``battery_too_low`` safety flag now
-        # references the canonical zone floor ``battery_priority_soc``
-        # (this whole legacy state-machine feed is removed in the legacy
-        # retirement; the repoint keeps it sane until then).
-        battery_priority_soc = self.config.get("battery_priority_soc", 30)
-
-        # (#875/#1284) a SOC never read is no level: not low, no priority
-        _soc_low = (bool(getattr(power, "battery_soc_known", True))
-                    and power.battery_soc < battery_priority_soc)
-        battery_too_low = _soc_low
-        battery_needs_priority = _soc_low
-        # Ceiling (Max, default full) gates the surplus stop; floor (Min) drives
-        # night top-up (#245). Resolve the (primary) charger's config so the base
-        # context honors the PER-CHARGER targets, not just global. One car per
-        # charger; the multi-charger loop still overrides per charger downstream.
-        # #351 M9 — capture the cycle SOC into a local before the two
-        # calls so both reads see the same value (mirrors the
-        # per-charger-loop fix above).
-        _primary_cfg = self._primary_charger_cfg()
-        # (#1405) the first charger's own car level, never another car's
-        cycle_soc_local = self._own_vehicle_soc(self.primary_charger_id())
-        remaining = self._calculate_remaining_need(
-            energy, cycle_soc_local, _primary_cfg, bound="max"
-        )
-        remaining_floor = self._calculate_remaining_need(
-            energy, cycle_soc_local, _primary_cfg, bound="min"
-        )
-        # "daily_target_reached" here means the surplus CEILING (Max) is reached.
-        daily_target_reached = remaining <= 0.1
-
-        # Surplus stops at the Max ceiling (#245). Max defaults to full, so by
-        # default this is only true at car-full — i.e. surplus charges freely.
-        # (The ev_limit_surplus switch from #235 was folded into Max.)
-        soc_limit_active = daily_target_reached
-
-        # Calculate excess solar
-        excess_solar = power.solar_power - power.home_consumption_power - power.battery_charge_power
-
-        # Build the FleetCycleState — the single source of truth for
-        # fleet inputs this cycle. Both the primary view (built below)
-        # and the multi-charger loop downstream derive their views
-        # from this SAME state object. Eliminates the post-#358
-        # plumbing-asymmetry class: any new fleet input lands as a
-        # field on FleetCycleState and is automatically visible to
-        # every charger's decide() in this cycle.
-        self._tick_battery_boost(power)   # (#1025) before the fleet state
-        fleet_state = self._build_fleet_cycle_state(power, energy)
-        self._cycle_fleet_state = fleet_state
-        forecast_remaining = fleet_state.forecast_remaining_kwh
-
-        battery_capacity = self.battery_capacity_kwh
-
-        # Compute the night plan BEFORE the primary view so its
-        # deadline_amps + should_wait_for_cheap (tariff_wait) flow
-        # into the primary charger's ``decide()`` call. Pre-this
-        # commit the night plan was computed at the END of
-        # ``_build_charging_context``, after ``decide()`` had
-        # already run — so the primary charger never saw the
-        # tariff wait flag and ``SolarPlusCheapMode`` could only
-        # take the non-wait branch. Multi-charger loop downstream
-        # already had access via the cached ChargingContext; this
-        # brings the primary to parity.
-        night_target = operational_night_target(self._ev_devices, remaining_floor)
-        night_plan = None
-        deadline_amps = 0
-        deadline_active = False
-        tariff_wait = False
-        deadline_reachable = True
-        # (#1308) *Finish by departure*: the one plan made by day, in the
-        # gap after the night end.
-        _gap = (not self.time_manager.is_night_mode()
-                and self._departure_gap_for(_primary_cfg))
-        if (self.time_manager.is_night_mode() or _gap) and night_target > 0.1:
-            night_plan = self._compute_night_plan(
-                _primary_cfg, night_target, energy, night_over=_gap)
-            # (#638 G4) the joint-plan overlay for the PRIMARY charger —
-            # the same overlay the multi-charger loop applies to every
-            # charger it visits. The primary's plan is computed HERE, at a
-            # second site, so skipping it would actuate every charger
-            # except the one a single-charger install actually has (the
-            # per-charger-vs-primary parity class, #683/#684).
-            try:
-                from .energy_plan_actuation import apply_ev_overlay
-                _pcid = _primary_cfg.get("id") or "ev_charger"
-                _gate = self._energy_plan_gate(f"ev:{_pcid}")
-                # Same measured W/A the demand was packed with (see the
-                # multi-charger site) — plan and floor share one power model.
-                _wpa = self._ev_watts_per_amp(_pcid, _primary_cfg, power)
-                # (#1415) the same helper as the per-charger site: it reads
-                # every flag off this plan and writes the result back.
-                apply_ev_overlay(
-                    night_plan, _gate,
-                    remaining_kwh=night_target,
-                    watts_per_amp=_wpa,
-                    wpa_table=self._wpa_table_for(_pcid),   # (#904)
-                    nominal_wpa=(float(self._active_phases_for(_pcid, _primary_cfg)
-                                       or _primary_cfg.get("ev_phases") or 3)
-                                 * float(_primary_cfg.get("ev_voltage") or 230)),
-                    min_amps=int(_primary_cfg.get("ev_min_current") or 6),
-                    max_amps=int(_primary_cfg.get("ev_max_current")
-                                   or DEFAULT_MAX_CHARGING_CURRENT),
-                    # (#1415) a peak limit or a phase guard: no departure wait
-                    rate_capped=self._ev_rate_capped(),
-                )
-            except Exception:  # noqa: BLE001 — overlay must never break the
-                # night path; a crash equals "no plan", the safe direction.
-                _LOGGER.debug("#638 G4 primary EV overlay skipped",
-                              exc_info=True)
-            deadline_amps = night_plan.deadline_amps
-            deadline_active = night_plan.deadline_active
-            tariff_wait = night_plan.should_wait_for_cheap
-            deadline_reachable = night_plan.reachable
-        self._cycle_night_plan = night_plan
-
-        # Step 7: use the new architecture's decide() for the primary
-        # charger's strategy + reason. The legacy
-        # _determine_charging_strategy / _self_consumption_strategy /
-        # _zone_based_strategy / _canonical_strategy_from_legacy are
-        # gone — every per-charger decision flows through decide(view).
-        from .build_view import build_charger_view
-        from .charger_types import ChargerIntent as _CI
-        from .decide import decide as _decide
-        from .flow_calculator import EVBudgetStrategy
-
-        # Primary view — built from the FleetCycleState above.
-        # All fleet inputs (power readings, is_night, tariff_level,
-        # forecast_remaining_kwh) come from fleet_state. Only per-
-        # charger overrides are direct kwargs.
-        _primary_view = build_charger_view(
-            fleet_state,
-            charger_id=(_primary_cfg.get("id") or "ev_charger"),
-            # #576 — the primary charger's slot in the one priority list.
-            ev_priority=self._ev_priority_for(_primary_cfg.get("id") or "ev_charger"),
-            wpa_table=self._wpa_table_for(_primary_cfg.get("id") or "ev_charger"),
-            # (#1412) the phases SEM set or measured
-            active_phases=self._active_phases_for(
-                _primary_cfg.get("id") or "ev_charger", _primary_cfg),
-            thin_sun=_thin_sun_of(                   # (#1411)
-                self, _primary_cfg.get("id") or "ev_charger", _primary_cfg),
-            charger_cfg=_primary_cfg,
-            mode=self._effective_charge_mode_for(_primary_cfg),
-            daily_ev_kwh=self._charger_daily_kwh(
-                _primary_cfg.get("id") or "ev_charger", energy,
-            ),
-            target_kwh=remaining_floor,
-            # Night plan flags (#246 deadline + #247 tariff wait).
-            # Computed above so the primary view's decide() sees the
-            # same wait-for-cheap and deadline-floor info the
-            # multi-charger loop downstream gets.
-            plan=verdict_from_night_plan(night_plan),
-            deadline_amps=deadline_amps,
-            departure_floor=bool(getattr(night_plan, "to_departure", False)) if night_plan else False,
-            top_up_amps=int(getattr(night_plan, "top_up_amps", 0) or 0) if night_plan else 0,
-            night_deliverable_kwh=self._night_deliverable_kwh(_primary_cfg),
-            # #548 — max-SOC ceiling; stop surplus charging at the car's max.
-            soc_ceiling_reached=soc_limit_active,
-            # #678 — same ceiling the actuator clamps to. ``effective_max_current``
-            # already folds in the control number's own max (#536), so the
-            # strategy string can't advertise amps the hardware refuses.
-            hardware_max_a=self._primary_hardware_max_a(_primary_cfg),
-        )
-        _primary_decision = _decide(_primary_view)
-        from .vpp_dispatch import vpp_pause_override as _vpp_pause
-        _primary_decision = _vpp_pause(
-            _primary_decision, getattr(self, "_vpp_ev_override", None) == "pause")
-        strategy = _primary_decision.intent.value
-        reason = _primary_decision.reason
-
-        # (#657) "Is there meaningful sun?" — read off the SAME view decide()
-        # just consumed, so the flag the user sees can't disagree with the
-        # gate that produced the decision (``decide.py`` calls the sun gone
-        # below ``min_solar_w``). Deliberately not re-derived from config:
-        # the min_solar_w fallback chain lives in build_view and duplicating
-        # it is how the 200-vs-1000 divergence happened.
-        #
-        # Scope note: this is the SOLAR gate only, not "everything is fine".
-        # A car can be blocked with solar_sufficient=True — by tariff (see the
-        # already-published ``ev_tariff_waiting`` / ``ev_next_cheap_window``
-        # attributes) or by the battery buffer (``battery_too_low`` /
-        # ``battery_needs_priority``). The three flags plus the tariff pair are
-        # the answer set; none of them alone is.
-        solar_sufficient = (
-            float(_primary_view.fleet.solar_w)
-            >= float(_primary_view.fleet.min_solar_w)
-        )
-
-        # Map ChargerIntent → EVBudgetStrategy for the canonical budget
-        # consumer (sem_available_power, sem_calculated_current).
-        if _primary_decision.intent in (_CI.DISABLE, _CI.RELEASE):
-            canonical_strategy = EVBudgetStrategy.IDLE
-        elif _primary_decision.intent is _CI.IDLE:
-            canonical_strategy = EVBudgetStrategy.IDLE
-        elif _primary_decision.intent is _CI.CHARGE_MAX:
-            canonical_strategy = EVBudgetStrategy.NOW
-        elif (_primary_view.fleet.is_night
-              and _primary_view.mode not in (
-                  # (#885) solar_plus_battery shares solar_only's night
-                  # contract — its night decision is the same floor
-                  # top-up or idle, never the MIN_PV night lane.
-                  "solar_only", "solar_plus_battery")):
-            # min_plus_solar / solar_plus_cheap night top-up uses MIN_PV
-            canonical_strategy = EVBudgetStrategy.MIN_PV
-        elif (_primary_view.mode == "solar_plus_cheap"
-              and "day (cheap tariff)" in str(_primary_decision.reason)):
-            # (#856) a cheap DAYTIME hour tops the Min floor up from grid
-            # through the same seam as the night window — it is a grid
-            # top-up, not solar, and the budget sensors must say so.
-            canonical_strategy = EVBudgetStrategy.MIN_PV
-        elif _primary_view.mode == "solar_only":
-            canonical_strategy = EVBudgetStrategy.SOLAR_ONLY
-        else:
-            # min_plus_solar / solar_plus_cheap day → zone-aware
-            # battery-assist OR self-consumption.
-            from .decide import soc_zone as _zone
-            _z = _zone(
-                _primary_view.fleet.battery_soc,
-                _primary_view.fleet.auto_start_soc,
-                _primary_view.fleet.buffer_soc,
-                _primary_view.fleet.priority_soc,
-            )
-            canonical_strategy = (
-                EVBudgetStrategy.BATTERY_ASSIST if _z >= 3
-                else EVBudgetStrategy.SOLAR_ONLY
-            )
-        # MIN_PV needs a min_power_floor; NOW needs an override. The
-        # state machine doesn't read either, so leave them at defaults
-        # here (the actuator's own dispatch fills those in when relevant —
-        # see ev_control._cycle_ev_budget consumer in Phase B/C).
-        min_power_floor_w = 0.0
-        override_max_w = None
-        # Use the configured phases × voltage, not a hardcoded 3×230 — a
-        # 1-phase charger's amps→watts floor was 3× too high (it would refuse
-        # to MIN_PV / over-cap NOW). Defaults (3, 230) keep 3-phase unchanged.
-        _phase_v = (
-            int(self.config.get("ev_phases", 3))
-            * int(self.config.get("ev_voltage", 230))
-        )
-        if canonical_strategy == EVBudgetStrategy.MIN_PV:
-            # min current × phases × voltage — KEBA / Wallbox EU minimum.
-            min_power_floor_w = self.config.get("ev_min_current", 6) * _phase_v
-        elif canonical_strategy == EVBudgetStrategy.BATTERY_ASSIST:
-            # #501: BATTERY_ASSIST consumes the floor as the assist
-            # top-up bound (assist fills surplus→min gap only), NOT
-            # as a net_w floor — see the strategy branch.
-            min_power_floor_w = self.config.get("ev_min_current", 6) * _phase_v
-        elif canonical_strategy == EVBudgetStrategy.NOW:
-            override_max_w = self.config.get(
-                "ev_max_current", DEFAULT_MAX_CHARGING_CURRENT) * _phase_v
-
-        ev_budget_obj = self._flow_calculator.calculate_canonical_ev_budget(
-            power,
-            strategy=canonical_strategy,
-            battery_soc=power.battery_soc,
-            battery_capacity_kwh=battery_capacity,
-            forecast_remaining_kwh=forecast_remaining,
-            battery_auto_start_soc=self.config.get("battery_auto_start_soc", 90),
-            battery_buffer_soc=self.config.get("battery_buffer_soc", 70),
-            battery_assist_max_power_w=self.config.get(
-                "battery_assist_max_power",
-                self.config.get("super_charger_power", 4500),
-            ),
-            battery_assist_min_surplus_w=self.config.get(
-                "battery_assist_min_surplus", 1200
-            ),
-            min_power_floor_w=min_power_floor_w,
-            override_max_w=override_max_w,
-        )
-        # Cache for the actuator — ev_control reads self._cycle_ev_budget
-        # instead of recomputing.
-        self._cycle_ev_budget = ev_budget_obj
-        ev_budget = ev_budget_obj.net_w
-        ev_current = ev_budget_obj.current_a
-
-        # (The #545 observe-only assist-headroom diagnostic was retired here
-        # once #545 shipped + closed — the chicken-and-egg is fixed.)
-
-        # (#762) transition-gated — 1792 identical idle lines per day.
-        log_on_change(
-            _LOGGER, "charging_strategy", logging.DEBUG,
-            "Charging strategy: %s — %s",
-            strategy, reason,
-        )
-
-        # Night plan was computed earlier (before primary view's decide())
-        # — variables ``night_target``, ``deadline_amps``,
-        # ``deadline_active``, ``tariff_wait``, ``deadline_reachable``
-        # are already populated and consumed below.
-
-        return ChargingContext(
-            ev_connected=operational_ev_connected(self._ev_devices, power.ev_connected),
-            ev_charging=bool(self._ev_devices) and power.ev_charging,
-            battery_soc=power.battery_soc,
-            battery_too_low=battery_too_low,
-            battery_needs_priority=battery_needs_priority,
-            solar_sufficient=solar_sufficient,
-            calculated_current=ev_current,
-            excess_solar=excess_solar,
-            available_power=ev_budget,
-            daily_target_reached=daily_target_reached,
-            daily_ev_energy=energy.daily_ev,
-            daily_ev_energy_offset=0,  # TODO: Support offset utility meter
-            remaining_ev_energy=remaining,
-            charging_strategy=strategy,
-            charging_strategy_reason=reason,
-            # EVBudgetStrategy is a string-constant class (not an Enum),
-            # so canonical_strategy is already the value string.
-            canonical_strategy=canonical_strategy,
-            night_target_kwh=night_target,
-            soc_limit_active=soc_limit_active,
-            night_deadline_amps=deadline_amps,
-            night_deadline_active=deadline_active,
-            night_tariff_wait=tariff_wait,
-            night_deadline_reachable=deadline_reachable,
-            night_departure_floor=bool(getattr(night_plan, "to_departure", False)) if night_plan else False,
-        )
-
-    def _update_battery_session_tracking(
-        self, power: PowerReadings, power_flows: PowerFlows
-    ) -> None:
-        """Track battery charge/discharge sessions with source attribution.
-
-        Hysteresis on three axes so the session reflects the
-        user-visible continuous flow, not the inverter's micro-
-        rebalancing during sunset / cloud transits / load steps:
-
-        - **Power dead-band** = 200 W. Below this the cycle counts as
-          idle. Wider than the inverter's idle-state drift; still well
-          below any meaningful charge/discharge.
-        - **Idle cycles to end** = 18 (~3 min at the default 10 s
-          interval). A 30 s gap that comes back into discharge keeps
-          the session intact; 3 min of true idle ends it.
-        - **Direction-change cycles to flip** = 3. A single cycle of
-          the opposite direction (briefly +50 W of charge during a
-          discharge transient) does NOT end the session. Three in a
-          row does.
-
-        Pre-hysteresis (50 W / 3 idle / 1-cycle flip) caused
-        screenshots where the user's 1-hour continuous discharge was
-        reported as a 2-minute session because the inverter briefly
-        rebalanced through 0 W during the sunset transition (#405).
-        """
-        POWER_THRESHOLD = 200.0
-        IDLE_CYCLES_TO_END = BATTERY_SESSION_IDLE_CYCLES
-        OPPOSITE_CYCLES_TO_FLIP = 3
-
-        charging = power.battery_charge_power > POWER_THRESHOLD
-        discharging = power.battery_discharge_power > POWER_THRESHOLD
-        session = self._battery_session
-
-        # Determine current activity
-        if charging:
-            current_type = "charge"
-        elif discharging:
-            current_type = "discharge"
-        else:
-            current_type = "idle"
-
-        # Direction-change hysteresis — require N consecutive cycles
-        # in the opposite direction before treating it as a real flip.
-        if (
-            session.active
-            and current_type != "idle"
-            and current_type != session.session_type
-        ):
-            self._battery_session_opposite_count += 1
-            if self._battery_session_opposite_count >= OPPOSITE_CYCLES_TO_FLIP:
-                session.active = False
-                self._battery_session_opposite_count = 0
-                _LOGGER.debug(
-                    "Battery session ended (direction flip after %d cycles): %s, %.2f kWh, %d min",
-                    OPPOSITE_CYCLES_TO_FLIP,
-                    session.session_type,
-                    session.energy_kwh,
-                    session.duration_minutes,
-                )
-            else:
-                # Transient opposite-direction blip — keep session
-                # alive but skip accumulation this cycle.
-                return
-        elif current_type == session.session_type:
-            # Matched the active session direction → reset the counter.
-            self._battery_session_opposite_count = 0
-
-        # Handle idle — count consecutive idle cycles
-        if current_type == "idle":
-            if session.active:
-                self._battery_session_idle_count += 1
-                if self._battery_session_idle_count >= IDLE_CYCLES_TO_END:
-                    session.active = False
-                    self._battery_session_opposite_count = 0
-                    _LOGGER.debug(
-                        "Battery session ended (idle): %s, %.2f kWh, %d min",
-                        session.session_type, session.energy_kwh, session.duration_minutes,
-                    )
-            return
-
-        # Reset idle counter when power is active
-        self._battery_session_idle_count = 0
-
-        # Accumulate energy. Use the actual update interval (the
-        # DataUpdateCoordinator base may throttle this under HA load —
-        # config["update_interval"] is the REQUESTED interval, not the
-        # observed one). #351 L1.
-        interval_s = self.update_interval.total_seconds()
-        hours = interval_s / 3600.0
-
-        # Start new session. (#1155) This cycle books one whole interval of
-        # energy, so the session starts one interval back: the duration
-        # then spans the same time as the energy. Started at now(), the
-        # first average divided a full interval of kWh by a few
-        # microseconds (548 MW on a 5.5 kW battery), and every later one
-        # was (n+1)/n too high.
-        if not session.active:
-            self._battery_session = BatterySessionData(
-                active=True,
-                session_type=current_type,
-                start_time=(dt_util.now() - timedelta(seconds=interval_s)).isoformat(),
-            )
-            session = self._battery_session
-            _LOGGER.debug("Battery session started: %s", current_type)
-
-        if session.session_type == "charge":
-            total_increment = (power.battery_charge_power * hours) / 1000.0
-            solar_increment = (power_flows.solar_to_battery * hours) / 1000.0
-            grid_increment = (power_flows.grid_to_battery * hours) / 1000.0
-            session.energy_kwh += total_increment
-            session.solar_energy_kwh += solar_increment
-            session.grid_energy_kwh += grid_increment
-            # (#1046) the split of the flows, not solar over the measured
-            # charge: a cycle the flows leave unassigned (dark inverter) is
-            # in energy_kwh but in neither flow, and read as "not solar".
-            share = solar_share_pct(session.solar_energy_kwh, session.grid_energy_kwh)
-            if share is not None:
-                session.solar_share_pct = share
-            # Use live dynamic tariff rate instead of static config value (#223)
-            import_rate = self._energy_calculator._import_rate
-            session.cost += grid_increment * import_rate
-        else:  # discharge
-            discharge_increment = (power.battery_discharge_power * hours) / 1000.0
-            session.energy_kwh += discharge_increment
-            # Use live dynamic tariff rate instead of static config value (#223)
-            import_rate = self._energy_calculator._import_rate
-            session.savings += discharge_increment * import_rate
-
-        # Update duration and average power
-        if session.start_time:
-            try:
-                start = dt_util.parse_datetime(session.start_time)
-                if start:
-                    elapsed = (dt_util.now() - start).total_seconds() / 60.0
-                    session.duration_minutes = max(0, elapsed)
-                    if session.duration_minutes > 0:
-                        session.avg_power_w = (session.energy_kwh * 60000) / session.duration_minutes
-            except (ValueError, TypeError):
-                pass
-
     #: (#1436) the battery session's number fields, as saved
-    _BATTERY_SESSION_NUMBERS = (
-        "duration_minutes", "energy_kwh", "solar_energy_kwh",
-        "grid_energy_kwh", "solar_share_pct", "cost", "savings",
-        "avg_power_w",
-    )
+    _BATTERY_SESSION_NUMBERS = ("duration_minutes", "energy_kwh", "avg_power_w")
 
     def _save_battery_session_state(self) -> None:
         """(#1436) Keep the battery session for a restart, as the car's
-        (#282). Lost, a restart cut it to 0 mid-session: the card lost it,
-        and Home Assistant booked the fall as negative use."""
+        (#282). Lost, a restart cut it to 0 mid-session and its average
+        power started again."""
         if not self._storage:
             return
         bs = self._battery_session
@@ -18019,7 +14342,10 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
         A session saved longer ago than those idle cycles comes back ended:
         SEM did not see the battery while it was down, so the session cannot
         go on, and its duration and average power would count the outage.
-        Its figures stay for display; the next session starts anew."""
+        Its figures stay for display; the next session starts anew.
+
+        (#1522) A record from an older version also holds the session's
+        solar share, cost and savings; they are not read."""
         if not self._storage:
             return
         saved = self._storage.get_battery_session_state()
@@ -18066,10 +14392,13 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
         state = self._storage.get_ev_session_state()
         if not state:
             return
+        # (#1538) at a restart no charger exists yet: keep the rows
+        from .restart_hold import keep_saved_rows
+        keep_saved_rows(self, state)
 
         from .types import SessionData
 
-        def _restore_session_data(saved: dict) -> SessionData:
+        def _restore_session_data(saved: dict[str, Any]) -> SessionData:
             return SessionData(
                 active=saved.get("session_active", False),
                 start_time=saved.get("start_time"),
@@ -18166,12 +14495,14 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
 
         # Multi-charger (#112): save all chargers
         if self._ev_devices:
+            from .restart_hold import saved_fields as _wait_fields
             per_charger = {}
             for cid, ev_dev in self._ev_devices.items():
                 sd = self._session_data_per_charger.get(cid)
                 per_charger[cid] = self._serialize_session_state(
                     ev_dev._session_active, ev_dev._current_setpoint, sd,
                 )
+                per_charger[cid].update(_wait_fields(self, cid))    # (#1538)
             # Also save primary charger at top level for backward compat with
             # older releases that read the top-level keys without traversing
             # the "chargers" dict.
@@ -18197,8 +14528,8 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
             })
 
     def _serialize_session_state(
-        self, session_active: bool, current_setpoint: float, sd,
-    ) -> dict:
+        self, session_active: bool, current_setpoint: float, sd: SessionData | None,
+    ) -> dict[str, Any]:
         """Build a storage-safe dict for one charger's session state (#282).
 
         Persists more than session_active/current_setpoint now: the full
@@ -18211,7 +14542,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
             "current_setpoint": current_setpoint,
         }
         if sd is not None:
-            payload.update({
+            payload.update(cast("dict[str, Any]", {
                 "start_time": sd.start_time,
                 "duration_minutes": sd.duration_minutes,
                 "energy_kwh": sd.energy_kwh,
@@ -18224,7 +14555,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
                 "avg_power_w": sd.avg_power_w,
                 "energy_source": getattr(sd, "energy_source", "sem_estimate"),
                 "meter": dict(getattr(sd, "meter", None) or {}),
-            })
+            }))
         return payload
 
     def _update_per_charger_detector_energy(
@@ -18252,6 +14583,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
         detector = self._ev_taper_detectors.get(cid)
         if detector is None:
             return
+        per_charger_cfg: dict[str, Any]
         per_charger_cfg = next(
             (c for c in (self.config.get("ev_chargers") or [])
              if c.get("id") == cid), {}
@@ -18276,7 +14608,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
                     pass
         detector.update_energy(per_increment, per_hw_total)
 
-    def _charger_power_w(self, cid: str, power, ev_dev=None) -> float:
+    def _charger_power_w(self, cid: str, power: PowerReadings | None, ev_dev: Any = None) -> float:
         """(#643) THIS charger's draw for coordinator-side consumers.
 
         Canonical read: the cycle's ``power.ev_power_per_charger[cid]`` —
@@ -18313,439 +14645,13 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
             return 0.0
         return w
 
-    def _update_ev_intelligence(
-        self, power: PowerReadings, energy,
-    ) -> "EVIntelligenceData":
-        """Update EV taper detection, virtual SOC, and charge skip logic (#106).
-
-        Multi-charger (#112): runs taper detection per charger using per-charger
-        power readings. The primary charger's results drive virtual SOC and
-        charge skip decisions (only one EV vehicle assumed for SOC tracking).
-        """
-        from .types import EVIntelligenceData, EVTaperData
-
-        now = dt_util.now()
-        interval_hours = self.update_interval.total_seconds() / 3600
-
-        # #589 (EV W2/W3): the PRIMARY charger's own per-charger taper result,
-        # captured in the loop below so the fleet-sum re-update is not needed.
-        primary_id = next(iter(self._ev_devices)) if self._ev_devices else None
-        primary_taper_data = None
-        # Multi-charger (#112): run per-charger taper detection
-        if self._ev_devices and len(self._ev_devices) >= 1:
-            own_counters = self._own_ev_counters()  # (#1049)
-            for cid, ev_dev in self._ev_devices.items():
-                if cid not in self._ev_taper_detectors:
-                    # (#1127) its own car's size and target, not the flat copy
-                    self._ev_taper_detectors[cid] = EVTaperDetector(
-                        self.config, charger_id=cid)
-                    # Restore state if available
-                    if self._storage:
-                        stored = self._storage.get_ev_intelligence_state()
-                        per_charger_state = (stored or {}).get("chargers", {}).get(cid)
-                        if per_charger_state:
-                            self._ev_taper_detectors[cid].restore_state(per_charger_state)
-
-                # (#643) canonical smoothed per-charger read — the taper
-                # detector was ingesting the raw 0-blip the rest of the
-                # system median-filters away.
-                charger_power = self._charger_power_w(cid, power, ev_dev)
-
-                charger_setpoint = getattr(ev_dev, "_current_setpoint", 0.0)
-                # Use per-charger session state; fall back to power threshold
-                # as proxy — do NOT OR with global ev_connected which belongs
-                # to the primary charger only.
-                charger_connected = getattr(ev_dev, "_session_active", False)
-                if not charger_connected and ev_dev.power_entity_id:
-                    charger_connected = charger_power > 50
-
-                # Accumulate per-charger daily energy (#193).
-                #
-                # Boundary: each charger's "EV day" ends at its own ``Charge by``
-                # deadline (#280) — not sunrise. The legacy sunrise boundary
-                # wiped the counter between hitting Min (~03:00) and the night
-                # window's end (~07:00) on short summer nights, causing SEM to
-                # see ``remaining = daily_target`` again and re-fire night
-                # charging until 07:00 — billing the user twice for the same
-                # daily target. Resetting at the deadline instead means the
-                # counter only rolls over once today's commitment is closed.
-                # Solar charging between sunrise and the deadline accumulates
-                # into yesterday's bucket — harmless, since Min was already hit.
-                # Per-charger daily rollover — MUST run every cycle, even when
-                # the charger draws no power. #517: nesting the reset inside
-                # ``if charger_power > 0`` meant an unplugged/idle charger never
-                # rolled over, so its "today" counter carried yesterday's value
-                # forward indefinitely and grew across idle days (RienduPre saw
-                # 81.5 kWh "Vandaag" on a charger that wasn't even connected,
-                # while the correctly-resetting fleet total showed 0). Only the
-                # INCREMENT is gated on power; the date check / reset is not.
-                cfg_for_cid = (
-                    next((c for c in (self.config.get("ev_chargers") or [])
-                          if c.get("id") == cid), {})
-                ) or {}
-                target_time = self._charger_target_time(cfg_for_cid)
-                ev_day = self.time_manager.get_current_meter_day_offset_based(
-                    target_time
-                ).isoformat()
-                # (#1146) The sensors' day is the calendar day: it starts
-                # at local midnight, before the EV-day check below.
-                self._charger_calendar_day_roll(
-                    cid, dt_util.now().date().isoformat())
-                if self._daily_ev_per_charger_date.get(cid) != ev_day:
-                    # (#1132) The bucket closing is this car's own EV day:
-                    # learn it, so its away-day estimate drops by its own
-                    # use, not by every car's.
-                    if self._daily_ev_per_charger_date.get(cid) is not None:
-                        self._predictor.observe_car_ev(
-                            dt_util.now() - timedelta(days=1), cid,
-                            self._daily_ev_per_charger.get(cid, 0.0))
-                    # (#1146) …and today's kWh stay on the calendar day.
-                    self._charger_calendar_day_carry(cid)
-                    # Per-charger reset (Car A at 07:00, Car B at 08:00 don't
-                    # disturb each other) — only this cid's bucket rolls over.
-                    self._daily_ev_per_charger[cid] = 0.0
-                    self._daily_ev_per_charger_date[cid] = ev_day
-                if charger_power > 0:
-                    increment = charger_power * interval_hours / 1000  # W → kWh
-                    self._daily_ev_per_charger[cid] = (
-                        self._daily_ev_per_charger.get(cid, 0.0) + increment
-                    )
-                # (#1049) …held to this charger's own counter, like the fleet
-                # row: a power sensor that reads high is not kept.
-                self._daily_ev_per_charger[cid] = (
-                    self._energy_calculator.follow_charger_counter(
-                        cid, ev_day,
-                        self._daily_ev_per_charger.get(cid, 0.0),
-                        own_counters.get(cid),
-                    )
-                )
-
-                if charger_power > 0 or charger_connected:
-                    _td = self._ev_taper_detectors[cid].update(
-                        charger_power, charger_setpoint, charger_connected, now,
-                        charger_offering=self._charger_offering(cid),
-                    )
-                    # #589 (EV W2/W3): keep the primary's OWN taper result so we
-                    # don't re-feed the fleet sum into the primary detector below
-                    # (that false-anchored the primary's SOC on another charger's
-                    # power). Its own per-charger power is the correct input.
-                    if cid == primary_id:
-                        primary_taper_data = _td
-
-                # Per-charger energy update (#318). Without this every
-                # per-charger detector keeps ``_energy_since_full=0`` so
-                # the SOC estimator falls through to the same default for
-                # every charger — symptom: "Charger 1 and Charger 2 show
-                # identical SOC, both rise when only one is charging"
-                # (RienduPre, 2026-05-31 multi-charger Wallbox + Growatt).
-                # The primary detector's update_energy below at line ~3326
-                # was only feeding the global ``self._ev_taper_detector``,
-                # not the per-charger detectors in ``self._ev_taper_detectors``.
-                self._update_per_charger_detector_energy(
-                    cid, charger_power, interval_hours,
-                )
-
-                # (#1011) A start THIS charger did not take is recorded on THIS
-                # charger's detector — connected, a real offer, no draw for
-                # ~3 min. Never a full charge (only a taper or a sensor says
-                # full); a real draw clears it via update_energy above, an
-                # unplug via reset_session. This is the per-charger home of the
-                # decline; the global block below is a deviceless fallback.
-                _offered = max(int(charger_setpoint or 0),
-                               self._last_commanded_amps_per_charger.get(cid, 0))
-                if charger_connected and charger_power < 50 and _offered >= 6:
-                    _dc = self._decline_stall_count.get(cid, 0) + 1
-                    self._decline_stall_count[cid] = _dc
-                    if _dc >= 18:  # ~3 min of 0 W while connected and offered
-                        _pcdet = self._ev_taper_detectors[cid]
-                        if not _pcdet.declined_start:
-                            _LOGGER.info(
-                                "Charger %s: start declined — connected, %d A "
-                                "offered, 0 W for 3+ min; recorded as declined, "
-                                "not full (#1011)", cid, int(charger_setpoint),
-                            )
-                        _pcdet.note_declined_start(now.isoformat())
-                        self._decline_stall_count[cid] = 0
-                else:
-                    self._decline_stall_count[cid] = 0
-
-        # #589 Surface-B retirement: the primary charger's detector is now
-        # resolved by the _ev_taper_detector property (computed from
-        # _ev_taper_detectors[primary_id]) — no per-cycle swap. The former
-        # `_ev_taper_detector = _ev_taper_detectors[primary_id]`
-        # reassignment was one of the two parallel per-charger swap surfaces
-        # (#589); deleting it removes a state-leak surface.
-
-        # Get current EV setpoint (0 if no EV device)
-        ev_setpoint = 0.0
-        if self._ev_device:
-            ev_setpoint = getattr(self._ev_device, "_current_setpoint", 0.0)
-
-        # Run taper detection. #589 (EV W2/W3): for multi-charger the primary
-        # charger's OWN detector was already updated per-charger above (#318),
-        # and its result is in ``primary_taper_data``. The previous code then
-        # re-updated that same primary detector with the FLEET sum
-        # (``power.ev_power``) every cycle — so another charger's draw
-        # false-anchored the primary's SOC/peak (the exact fleet-read class the
-        # AST lint can't catch because the read was annotated). Now the fleet
-        # update ONLY runs on the legacy single-detector path (no per-charger
-        # devices configured at all).
-        if self._ev_devices:
-            taper_data = (
-                primary_taper_data if primary_taper_data is not None
-                else EVTaperData()
-            )
-        # FLEET-READ: legacy single-detector path — reached ONLY when no
-        # per-charger devices exist, so the fleet total IS this one charger.
-        elif power.ev_power > 0 or power.ev_connected:  # FLEET-READ: legacy single-detector gate
-            taper_data = self._ev_taper_detector.update(
-                power.ev_power, ev_setpoint, power.ev_connected, now,  # FLEET-READ: legacy single-detector input
-            )
-        else:
-            taper_data = EVTaperData()
-
-        # Track energy since last full charge (hardware counter preferred).
-        # (#639, audit class 3) LEGACY-ONLY like the #589 W2/W3 update() gate:
-        # on per-charger installs the primary detector is already fed its OWN
-        # increment + counter by _update_per_charger_detector_energy — running
-        # this fleet-sum block too double-fed it (energy_since_full at ~2x →
-        # virtual SOC reads LOW → night over-charge + delayed nearly-full).
-        if hasattr(energy, "daily_ev") and not self._ev_devices:
-            # FLEET-READ: ``daily_ev`` is the fleet daily total; matches
-            # the fleet-level ``sensor.sem_daily_ev_energy``. Per-charger
-            # daily energy is on ``charger_<id>_daily_energy`` populated
-            # separately by ``_update_per_charger_detector_energy``.
-            ev_increment = power.ev_power * interval_hours / 1000
-            # Read hardware total energy counter for drift-free tracking
-            hw_total = None
-            ev_total_entity = self.config.get("ev_total_energy_sensor") or getattr(
-                self._sensor_reader.config, 'ev_daily_energy_sensor', None
-            )
-            if ev_total_entity:
-                hw_state = self.hass.states.get(ev_total_entity)
-                if hw_state and hw_state.state not in ("unknown", "unavailable"):
-                    try:
-                        hw_total = finite_float(hw_state.state)
-                    except (ValueError, TypeError):
-                        pass
-            self._ev_taper_detector.update_energy(ev_increment, hw_total)
-
-        # Reset on disconnect
-        self._finish_fleet_session(power)
-
-        # Stall detection → full charge: if car is connected AND SEM has
-        # been commanding a charge AND the EV still draws 0 W for ~3 min,
-        # the BMS is refusing further current and the car is genuinely
-        # full. The ``commanded_amps_fleet >= 6`` gate is the load-bearing
-        # bit: without it, ``solar_only`` with insufficient surplus
-        # (e.g. cloudy day, 869 W < 3-phase 4 140 W floor) trips the
-        # stall and falsely anchors SOC at 100 %, after which
-        # ``charge_needed`` stays False forever and the EV never starts.
-        # Legacy single-detector stall path; runs only when multi-charger
-        # isn't configured (per-charger stall lives on
-        # ``_ev_stalled_since_per_charger``). Demo of the v1.6.16
-        # ``.as_fleet_total(reason)`` form — the reason rides in the
-        # bytecode rather than a comment line above the read.
-        if (not self._ev_devices                    # (#1011) per-charger loop owns it otherwise
-                and power.ev_connected and not power.ev_charging
-                and power.ev_power.as_fleet_total("legacy single-detector stall path") < 50
-                and self._last_commanded_amps_fleet >= 6):
-            stall_count = getattr(self, '_full_stall_count', 0) + 1
-            self._full_stall_count = stall_count
-            if stall_count >= 18:  # ~3 minutes of 0W while connected
-                # (#1011) A start the car did not take is recorded as exactly
-                # that — never as a full charge. This used to pin the
-                # estimate to 100 %, stamp "last full charge" and zero the
-                # deficit: on PROD 27.09.2026 it stamped a full charge on a
-                # day nothing charged (the box's total was unchanged since
-                # the real full the evening before), and on #983's install it
-                # called a 54 % pack full. A refusal has other causes; only a
-                # taper or a sensor may say full. The night plan still treats
-                # a declining car as no sink (ev_availability), under its own
-                # name.
-                det = self._ev_taper_detector
-                if not det.declined_start:
-                    _LOGGER.info(
-                        "EV start declined: car connected, %d A offered, 0 W "
-                        "for 3+ min — recorded as declined, not as full (#1011)",
-                        int(self._last_commanded_amps_fleet),
-                    )
-                det.note_declined_start(dt_util.now().isoformat())
-                self._full_stall_count = 0
-        else:
-            self._full_stall_count = 0
-
-        # Virtual SOC (prefer real vehicle SOC if available).
-        # (#1405) The detector is the first charger's, so it is fed that
-        # car's own level: the main-settings sensor may name the car on
-        # another charger, and a fuller car there stopped this one early
-        # (its anchor caps the stop, #708). No charger list: the flat one.
-        primary_soc = (self._own_vehicle_soc(primary_id) if self._ev_devices
-                       else self._cycle_vehicle_soc)
-        estimated_soc = self._ev_taper_detector.get_virtual_soc(primary_soc)
-
-        # Self-healing: if SOC is at 0% but car just charged, something is wrong
-        # Reset to a reasonable estimate based on recent session energy
-        if estimated_soc <= 0 and self._session_data.energy_kwh > 1.0 and power.ev_connected:
-            capacity = self._ev_taper_detector.capacity_kwh  # (#1127) this car's pack
-            session_soc = min(95.0, self._session_data.energy_kwh / capacity * 100 * 0.92) if capacity > 0 else 0.0
-            self._ev_taper_detector._energy_since_full = (100 - session_soc) / 100 * capacity
-            self._ev_taper_detector._estimated_soc = session_soc
-            # #708 — anchor what we just wrote. ``update_energy`` is inert
-            # until the detector is anchored, so a healed-but-unanchored
-            # estimate would FREEZE for the rest of the charge: worse than
-            # the moving-but-wrong value it replaced. The stall→full anchor
-            # below sets this for the same reason.
-            self._ev_taper_detector._soc_anchored = True
-            self._ev_taper_detector.set_anchor("session", dt_util.now().isoformat())  # (#1011)
-            estimated_soc = session_soc
-            _LOGGER.warning(
-                "SOC self-healed: was 0%% after %.1f kWh session → %.0f%%",
-                self._session_data.energy_kwh, session_soc,
-            )
-
-        # EV consumption prediction (display-only — feeds the
-        # ``predicted_daily_ev_kwh`` diagnostic sensor; no longer
-        # drives skip decisions per #440).
-        predicted_daily = self._predictor.predict_ev_consumption_tomorrow(now)
-
-        # No real SOC and no calibration yet → the virtual 100% default is
-        # misleading. Report None so the sensor shows "unknown" until a real
-        # reference (sensor / taper / stall) — do NOT prefill a guessed value.
-        # Matches the per-charger path in _build_per_charger_intelligence. (#245)
-        _d = self._ev_taper_detector
-        if primary_soc is None and not _d._soc_anchored and _d._energy_since_full == 0.0:
-            estimated_soc_display: Optional[float] = None
-        else:
-            estimated_soc_display = round(estimated_soc, 1)
-
-        return EVIntelligenceData(
-            taper=taper_data,
-            estimated_soc_pct=estimated_soc_display,
-            last_full_charge=self._ev_taper_detector.last_full_timestamp,
-            energy_since_full_kwh=round(self._ev_taper_detector.energy_since_full, 2),
-            predicted_daily_ev_kwh=predicted_daily,
-            ev_battery_health_pct=self._ev_taper_detector.battery_health_pct,
-        )
-
-    def _build_per_charger_intelligence(self) -> dict:
-        """Build per-charger intelligence data from per-charger taper detectors (#193)."""
-        if not self._ev_taper_detectors:
-            return {}
-
-        ev_chargers_cfg = self.config.get("ev_chargers", [])
-        result = {}
-        for cid, detector in self._ev_taper_detectors.items():
-            # Per-charger vehicle SOC pass-through (#193): without this, every
-            # detector starts at _energy_since_full=0 and reports 100% forever
-            # — even when the user configured a real vehicle_soc_entity.
-            charger_cfg = next((c for c in ev_chargers_cfg if c.get("id") == cid), {})
-            per_charger_soc_entity = charger_cfg.get("vehicle_soc_entity", "")
-            per_charger_vehicle_soc: Optional[float] = None
-            # Explicit per-iteration reset: the provenance memo below reads
-            # this, and a charger without a SOC entity must not inherit the
-            # previous charger's state object (#708 / the #616 class).
-            soc_state = None
-            if per_charger_soc_entity:
-                soc_state = self.hass.states.get(per_charger_soc_entity)
-                if soc_state and soc_state.state not in (STATE_UNKNOWN, STATE_UNAVAILABLE):
-                    try:
-                        per_charger_vehicle_soc = finite_float(soc_state.state)
-                    except (ValueError, TypeError):
-                        _LOGGER.debug("Vehicle SOC %s not numeric: %r (#259)", per_charger_soc_entity, soc_state.state)
-
-            # If we have no real SOC and the detector has no calibration data,
-            # the virtual 100% default is misleading — return None so the sensor
-            # displays as unavailable until first real reading.
-            if per_charger_vehicle_soc is None and not detector._soc_anchored and detector._energy_since_full == 0.0:
-                soc: Optional[float] = None
-            else:
-                soc = detector.get_virtual_soc(per_charger_vehicle_soc)
-
-            taper_data = detector.get_taper_data() if hasattr(detector, 'get_taper_data') else None
-
-            # (#440) Per-charger skip-decision latch removed alongside the
-            # skip-decision wiring — charge mode is the sole authority
-            # on whether to charge at night now.
-            #
-            # #708 — provenance of the SOC reading: WHAT was last read and
-            # WHEN. The instant comes from the reading's own
-            # ``last_changed``, deliberately: a poll that re-publishes the
-            # same value bumps only ``last_reported``, and for steering a
-            # value that hasn't CHANGED in 28 minutes of charging is
-            # exactly as stale as one that wasn't re-published.
-            #
-            # It is remembered, equally deliberately. When an entity goes
-            # unavailable HA writes a NEW state, so reading ``last_changed``
-            # off the live entity dates the OUTAGE, not the reading — a
-            # sensor dead for half an hour reported "0 min ago", and the
-            # card's info line lost the value it was explaining at the
-            # moment the estimate took over the gauge. The age of a reading
-            # is measured from the reading, so we keep the last usable one.
-            if per_charger_vehicle_soc is not None and soc_state is not None:
-                self._soc_last_seen[cid] = (
-                    per_charger_vehicle_soc, soc_state.last_changed
-                )
-            _seen = self._soc_last_seen.get(cid) if per_charger_soc_entity else None
-            soc_last: Optional[float] = None
-            soc_last_at: Optional[str] = None
-            soc_age_min: Optional[float] = None
-            if _seen is not None and _seen[1] is not None:
-                soc_last, _seen_at = _seen
-                soc_last_at = _seen_at.isoformat()
-                soc_age_min = round(
-                    (dt_util.utcnow() - _seen_at).total_seconds() / 60
-                )
-
-            result[cid] = {
-                "estimated_soc": round(soc, 1) if soc is not None else None,
-                # (#1011) provenance of the estimate + a refusal as its own
-                # fact — attributes of the estimated_soc sensor, no entities.
-                "estimated_soc_anchor": getattr(detector, "anchor_kind", None),
-                "estimated_soc_anchor_at": getattr(detector, "anchor_at", None),
-                "start_declined_since": getattr(detector, "_start_declined_at", None),
-                "start_declined_last": getattr(detector, "_start_declined_last_at", None),
-                # #383: surface the real per-charger vehicle SOC reading
-                # so each charger card can display its own car's SOC
-                # instead of falling back to the global ``sem_vehicle_soc``
-                # sensor (which gets context-swap clobbered across the
-                # per-charger loop). ``None`` when no
-                # ``vehicle_soc_entity`` is configured for this charger.
-                "vehicle_soc": (
-                    round(per_charger_vehicle_soc, 1)
-                    if per_charger_vehicle_soc is not None else None
-                ),
-                "minutes_to_full": taper_data.minutes_to_full if taper_data else None,
-                "battery_health": detector.battery_health_pct,
-                # #708 — measurement-only session estimate + sensor age,
-                # for the charger card's stale-sensor info line. NOT a
-                # SOC display value: the gauge keeps showing the sensor.
-                "energy_accounted_soc": (
-                    round(det_ea, 1)
-                    if (det_ea := detector.energy_accounted_soc()) is not None
-                    else None
-                ),
-                # #708 — provenance: the last usable reading and the instant
-                # it was taken. The card renders "Car: {soc}% ({age} min
-                # ago)" from these, so the line survives the sensor it
-                # describes going unavailable. A TIMESTAMP, not an age: an
-                # age attribute moves every minute and would re-arm the
-                # #581 recorder churn; the card ticks the clock itself.
-                "vehicle_soc_last": soc_last,
-                "vehicle_soc_last_at": soc_last_at,
-                "vehicle_soc_age_min": soc_age_min,
-                "estimate_stop_active": detector._estimate_stop_active,
-            }
-
-        return result
-
     # Guard against an absurd catch-up after a long outage. The decay itself
     # is already clamped at battery capacity (``apply_daily_decay`` caps
     # ``energy_since_full``), so this only bounds the loop and the log noise.
     MAX_DECAY_CATCHUP_DAYS = 7
 
     def _record_source_ledgers(
-        self, now_time, energy, today_s, today, dark_min=0.0,
+        self, now_time: Any, energy: Any, today_s: str, today: date, dark_min: float = 0.0,
     ) -> None:
         """(#822) Score every installed forecast source against reality.
 
@@ -18817,7 +14723,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
             {n: v.get("today_kwh") for n, v in seen.items()},
         )
 
-    def _persist_source_ledgers(self, ledgers) -> None:
+    def _persist_source_ledgers(self, ledgers: dict[str, Any]) -> None:
         """(#1022) A dark mark must survive a restart (the reader's count
         does not), so it is written when set."""
         if self._storage is None:
@@ -18828,7 +14734,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
         except (AttributeError, TypeError, ValueError) as err:
             _LOGGER.warning("source ledgers not persisted: %s", err)
 
-    def _persist_forecast_ledger(self, led) -> None:
+    def _persist_forecast_ledger(self, led: Any) -> None:
         """(#1022) Same, for the active ledger."""
         if self._storage is None:
             return
@@ -18837,23 +14743,25 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
         except (AttributeError, TypeError, ValueError) as err:
             _LOGGER.warning("forecast ledger not persisted: %s", err)
 
-    def _solar_day_counts(self, power) -> bool:
+    def _solar_day_counts(self, power: PowerReadings) -> bool:
         """(#1022) Does today still count for the learners? Same rule as
         the ledgers: dark minutes over the limit, or a persisted dark mark
-        from before a restart, and it does not."""
-        from .forecast_ledger import DARK_DAY_MAX_MIN
+        from before a restart, and it does not.
 
-        try:
-            dark = float(getattr(power, "solar_downtime_min_today", 0.0) or 0.0)
-        except (TypeError, ValueError):
-            dark = 0.0
+        (#1569) The minutes and the mark are of ONE day: the reading's own
+        date, the date the tracker files today under. SEM's day clock
+        (#645) answers only for a reading that names no date; on the first
+        cycle after midnight that clock still names yesterday."""
+        from .forecast_ledger import DARK_DAY_MAX_MIN, dark_minutes_on
+
         led = getattr(self, "_forecast_ledger", None)
-        # (#645) SEM's own day clock, not a second one
-        _day = getattr(self, "_tracker_date", None)
+        _day = (getattr(power, "solar_downtime_day", None)
+                or getattr(self, "_tracker_date", None))
+        dark = dark_minutes_on(power, "" if _day is None else str(_day))
         marked = led is not None and _day is not None and led.is_dark(str(_day))
         return dark <= DARK_DAY_MAX_MIN and not marked
 
-    def source_accuracy(self) -> dict:
+    def source_accuracy(self) -> dict[str, Any]:
         """(#822) Per-source trust, for the card and the diagnostics.
 
         ``None`` for a source with too few settled days — the ledger refuses
@@ -18872,7 +14780,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
                 continue
         return out
 
-    def source_recommendation(self) -> Optional[dict]:
+    def source_recommendation(self) -> Optional[dict[str, Any]]:
         """(#822) The installed source closest for this roof, or None.
 
         Advice only: the user's pick stays the lever, so nothing here
@@ -18892,335 +14800,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
         except Exception:  # noqa: BLE001
             return None
 
-    def _record_forecast_horizons(
-        self, forecast_data, energy, now_time, power=None,
-    ) -> None:
-        """(#778) Keep the per-horizon forecast ledger up to date.
-
-        Records what we believe today about today, tomorrow and the day after,
-        and settles today with what the sun has actually delivered so far. The
-        settle is deliberately every-cycle and idempotent: the last value
-        written before midnight is the day's final figure, which needs no
-        rollover hook and cannot be lost to a restart at 23:59.
-        """
-        from datetime import timedelta
-
-        from .forecast_ledger import ForecastLedger
-
-        led = getattr(self, "_forecast_ledger", None)
-        if led is None:
-            raw = {}
-            if self._storage is not None:
-                try:
-                    raw = self._storage.get_forecast_ledger_state() or {}
-                except Exception:  # noqa: BLE001
-                    raw = {}
-            led = ForecastLedger.from_dict(raw)
-            self._forecast_ledger = led
-
-        today = now_time.date()
-        today_s = str(today)
-
-        # Settle today with what has actually arrived (idempotent). (#1022)
-        # A day the solar input was dark for is marked, not settled.
-        actual = getattr(energy, "daily_solar", None)
-        dark_min = getattr(power, "solar_downtime_min_today", 0.0)
-        if actual is not None and led.settle_day(today_s, actual, dark_min):
-            self._persist_forecast_ledger(led)
-
-        # Record the horizons once a day — once SUCCESSFULLY, which is not the
-        # same thing. The first version marked the day done before knowing
-        # whether anything had been recorded, so a restart on a cycle where the
-        # forecast was not yet populated burned that day permanently: the rig
-        # showed `horizons=[]` against a settled actual, for a day whose
-        # forecast was sitting right there.
-        if getattr(self, "_forecast_ledger_day", None) != today_s:
-            recorded = 0
-            for horizon, value in (
-                (0, getattr(forecast_data, "forecast_today_kwh", None)),
-                (1, getattr(forecast_data, "forecast_tomorrow_kwh", None)),
-                (2, getattr(forecast_data, "forecast_d2_kwh", None)),
-            ):
-                # 0.0 means "this source does not publish that far" — recording
-                # it as a forecast of nothing would teach the ledger a lie.
-                if value:
-                    led.record(str(today + timedelta(days=horizon)), horizon, value)
-                    recorded += 1
-            if recorded:
-                self._forecast_ledger_day = today_s
-                _LOGGER.info(
-                    "#778 ledger: recorded %d horizon(s) for %s "
-                    "(today=%s tomorrow=%s d2=%s)",
-                    recorded, today_s,
-                    getattr(forecast_data, "forecast_today_kwh", None),
-                    getattr(forecast_data, "forecast_tomorrow_kwh", None),
-                    getattr(forecast_data, "forecast_d2_kwh", None),
-                )
-            else:
-                _LOGGER.warning(
-                    "#778 ledger: nothing recorded for %s — forecast reads "
-                    "today=%r tomorrow=%r d2=%r",
-                    today_s,
-                    getattr(forecast_data, "forecast_today_kwh", None),
-                    getattr(forecast_data, "forecast_tomorrow_kwh", None),
-                    getattr(forecast_data, "forecast_d2_kwh", None),
-                )
-            if recorded and self._storage is not None:
-                try:
-                    self._storage.set_forecast_ledger_state(led.to_dict())
-                except (AttributeError, TypeError, ValueError) as _se:
-                    _LOGGER.warning("forecast ledger not persisted: %s", _se)
-
-        # (#822) The same question, asked of every installed source.
-        #
-        # Users install two or three forecast integrations to find out which
-        # one is right for their roof, and SEM has been picking one and
-        # ignoring the rest. The obvious comparison — put their numbers side
-        # by side — is worthless: on the dev rig they read 125.6 / 47.2 / 20.0
-        # kWh for one day, and that 6x spread was three DIFFERENT CONFIGURED
-        # ARRAYS, not three opinions. SEM cannot see how a third-party
-        # integration was configured, so it cannot normalise them.
-        #
-        # What it can do is score each against what the roof actually
-        # produced — exactly what the ledger above already does for the active
-        # source. One ledger per source, same settle, same trust maths: a
-        # source configured for the wrong array scores badly and says so, and
-        # the answer is measured rather than assumed.
-        try:
-            self._record_source_ledgers(now_time, energy, today_s, today, dark_min)
-        except Exception:  # noqa: BLE001 — comparison never costs a cycle
-            _LOGGER.debug("source ledgers skipped", exc_info=True)
-
-        # (#778 phase 1) Publish the evidence, act on none of it. These are the
-        # quantities honestly computable today; the spendable budget itself
-        # waits for the day ledger's refill term (phase 3), because publishing
-        # it from a raw forecast would systematically over-promise.
-        def _round_or_none(value, digits):
-            """Round for publication, preserving an honest None."""
-            return None if value is None else round(float(value), digits)
-
-        from .measured_capacity import measured_capacity, capacity_progress
-
-        tracker = getattr(self, "_battery_night", None)
-        cap = None
-        try:
-            # `sealed` is a METHOD, not a property (the sibling reader 25
-            # lines below says so, having been bitten once already). Passing
-            # it uncalled handed measured_capacity a bound method, which
-            # raises on iteration — and the blanket except below turned that
-            # into "no verdict yet", so the card read "Learning · 7 / 5
-            # Nights" forever: progress counted the real records, the verdict
-            # never saw them. Spotted from the dashboard, 30.08.
-            _recs = None
-            if tracker is not None:
-                _recs = (tracker.sealed() if callable(tracker.sealed)
-                         else tracker.sealed)
-            cap = measured_capacity(_recs)
-        except (AttributeError, TypeError, ValueError) as err:
-            # NARROWED and LOUD (audit, 30.08). The bug above was caught by
-            # a bare ``except Exception`` that turned it into "no verdict
-            # yet", and the card read "Learning · 7 / 5 Nights" for months
-            # while the verdict silently never resolved. Leaving the same
-            # handler in place ten lines under its own postmortem would keep
-            # the next instance just as quiet — and a recurrence is not
-            # cosmetic: ``usable_kwh`` falls back to the NAMEPLATE, which
-            # spendable_budget's docstring calls failing in the dangerous
-            # direction, selling energy the pack does not have.
-            _LOGGER.warning(
-                "Battery capacity verdict FAILED — falling back to the "
-                "configured nameplate, which sizes every budget against a "
-                "pack that may not exist (#778/#873): %s", err, exc_info=True,
-            )
-            cap = None
-
-        nameplate = self.config.get("battery_capacity_kwh")
-        drift = None if cap is None else cap.drift_vs(nameplate)
-
-        # (#778 phases 3-4) Assemble the budget from measured inputs. Every
-        # term prefers evidence over configuration and falls back honestly:
-        #   capacity  — measured kWh/% if enough qualifying nights, else the
-        #               configured nameplate;
-        #   need      — the high-percentile observed drain (the learner-safe
-        #               envelope), else None, which spends nothing;
-        #   refill    — tomorrow's forecast AFTER the house and committed
-        #               demands, trust-scaled per horizon, never the raw scalar.
-        from .measured_capacity import expected_overnight_need
-        from .refill_estimate import (
-            committed_ev_demand_kwh,
-            estimate_refill,
-        )
-        from .spendable_budget import spendable_budget
-
-        # `sealed` is a METHOD on BatteryNightTracker, not a property — reading
-        # it without calling handed measured_capacity a bound method and every
-        # sensor went unavailable. Caught on .175 only because the handler above
-        # was narrowed to WARNING; as a DEBUG line it was invisible.
-        sealed = []
-        try:
-            if tracker is not None:
-                sealed = tracker.sealed() if callable(tracker.sealed) else tracker.sealed
-        except (AttributeError, TypeError):
-            sealed = []
-
-        usable_kwh = cap.usable_kwh if cap is not None else _f_or_none(nameplate)
-        need_kwh = expected_overnight_need(sealed)
-        # (#925 audit, then SEEN on .175 07.09) `battery_soc` is 0.0 by
-        # dataclass default and never None — the twin flag is the only way
-        # to know it was read. Ungated, a dark SOC computed the whole
-        # budget against a literal 0 %, and the rig showed exactly that:
-        # `sensor.sem_battery_soc` unavailable, and the published reason
-        # reading "nothing spendable — tonight's own load needs all 0.0 kWh
-        # stored" with a confident dynamic_floor_pct beside it. Both
-        # dawn_headroom_kwh() and spendable_budget() HAVE an honest
-        # "SOC unknown" branch; neither could ever be reached.
-        #
-        # It fails safe numerically — the reserve always exceeds a stored
-        # zero, so the answer is 0.0 either way — but a number a user
-        # cannot explain is one they will not trust, which is the module's
-        # own rule 5. `_run_charge_pacing` sixty lines away already asks
-        # this question correctly.
-        soc_now = (
-            None if getattr(power, "battery_soc_unavailable", False)  # DARK-SOC: action — spendable rule 4, an unknown input spends nothing; a blink costs one cycle's budget (#934, decision)
-            else getattr(power, "battery_soc", None))
-
-        # (#778, found live on .175 30.08) The room that answers "will
-        # tomorrow put the spend back" is the room at DAWN, after the
-        # overnight draw — not the room at sunset. Measuring it now zeroed
-        # the refill for a FULL pack, which is the one case where spending
-        # is provably free, and made spendable non-monotonic in SOC (95 %
-        # spent 0.75 kWh, 100 % spent 0.00). One expression, in one place,
-        # with its own tests: see refill_estimate.dawn_headroom_kwh.
-        from .refill_estimate import dawn_headroom_kwh
-        headroom = dawn_headroom_kwh(usable_kwh, soc_now, need_kwh)
-
-        refill = estimate_refill(
-            getattr(forecast_data, "forecast_tomorrow_kwh", None),
-            house_tomorrow_kwh=need_kwh,
-            # (#778) The FLEET's claim, not one global key — see
-            # committed_ev_demand_kwh. A multi-charger install used to commit
-            # one car's worth of demand for the whole fleet, overstating what
-            # tomorrow refills and therefore what tonight may spend.
-            committed_demand_kwh=committed_ev_demand_kwh(self.config),
-            pack_headroom_kwh=headroom,
-            trust=led.trust(1),
-        )
-
-        budget = spendable_budget(
-            soc_pct=soc_now,
-            usable_capacity_kwh=usable_kwh,
-            overnight_need_kwh=need_kwh,
-            expected_refill_kwh=refill.refill_kwh,
-            # A dict default does NOT fire when the key is present holding
-            # null, which is how an install that never set a reserve looks.
-            # Pass the absence through and let spendable_budget name what
-            # silence means, in one place.
-            static_floor_pct=self.config.get("battery_reserve_soc"),
-            # Absences pass through; spendable_budget names what silence
-            # means, in one place, for all three tunables.
-            pessimism=self.config.get("forecast_pessimism"),
-            discharge_efficiency=self.config.get("battery_discharge_efficiency"),
-            # (Build 0) measured trust on the refill relaxes the default
-            # pessimism to 1.0 — the p20 measurement does that job now.
-            refill_trusted=bool(getattr(refill, "trusted", False)),
-        )
-
-        # (#778 phase 6) The state a card renders, published rather than
-        # inferred. See planning_phase for why the reason strings must not be
-        # matched on.
-        from .measured_capacity import MIN_NEED_SAMPLES, usable_nights
-        # (2.1 audit, item 3) The reason to wait, shown while waiting: with
-        # hindsight, how much of last night's stored energy was genuinely
-        # surplus — the pack ended above its floor by that much. Same
-        # arithmetic as the budget, with the actual drain in place of the
-        # forecast and no forecast margin: a demonstration, not a promise.
-        last_surplus, last_date = None, None
-        try:
-            from .spendable_budget import spendable_budget as _sb
-            for _r in reversed(sealed or []):
-                if not _r.get("trainable") or _r.get("reserve_hit"):
-                    continue
-                _hind = _sb(
-                    soc_pct=_r.get("soc_start"),
-                    usable_capacity_kwh=usable_kwh,
-                    overnight_need_kwh=_r.get("drain_kwh"),
-                    expected_refill_kwh=1e9,
-                    static_floor_pct=self.config.get("battery_reserve_soc"),
-                    pessimism=1.0,
-                    discharge_efficiency=self.config.get(
-                        "battery_discharge_efficiency"),
-                    refill_trusted=True,
-                )
-                last_surplus = round(max(0.0, _hind.spendable_kwh), 2)
-                last_date = _r.get("date")
-                break
-        except Exception:  # noqa: BLE001 — a demonstration never costs a cycle
-            last_surplus, last_date = None, None
-        from .forecast_ledger import MIN_SAMPLES_FOR_TRUST
-        from .planning_phase import planning_phase
-
-        phase = planning_phase(
-            nights_sealed=usable_nights(sealed),
-            nights_required=MIN_NEED_SAMPLES,
-            overnight_need_kwh=need_kwh,
-            usable_capacity_kwh=usable_kwh,
-            spendable_kwh=budget.spendable_kwh,
-        )
-
-        self._planning_evidence = {
-            "planning_phase": phase,
-            "battery_last_night_surplus_kwh": last_surplus,
-            "battery_last_night_date": last_date,
-            # The progress a user watches while the evidence accrues. Without
-            # these the learning state is a bare 0.0, which reads as "nothing
-            # to spend" rather than "not measured yet".
-            # The count the GATE uses, not the raw record length: a night
-            # sealed twice, or sealed untrainable, is not progress.
-            "nights_sealed": usable_nights(sealed),
-            "nights_recorded_raw": len(sealed),
-            "nights_required": MIN_NEED_SAMPLES,
-            "forecast_days_d1": led.settled_samples(1),
-            "forecast_days_d2": led.settled_samples(2),
-            "forecast_days_required": MIN_SAMPLES_FOR_TRUST,
-            # False means no source publishes this horizon at all — a fact
-            # that never resolves by waiting, unlike thin evidence.
-            "forecast_d1_available": led.has_horizon(1),
-            "forecast_d2_available": led.has_horizon(2),
-            # (#884) The three-state answer the card needs. `available`
-            # is kept for older cards, but it cannot tell "no records
-            # yet" from "this source has none" — which is how a fresh
-            # install got told its provider does not publish d2.
-            "forecast_d1_state": led.horizon_state(1),
-            "forecast_d2_state": led.horizon_state(2),
-            "forecast_d2_path": getattr(
-                forecast_data, "forecast_d2_path", "unknown"),
-            "battery_measured_capacity_kwh": None if cap is None else cap.usable_kwh,
-            "battery_capacity_kwh_per_pct": None if cap is None else cap.kwh_per_pct,
-            # (#778) progress counts what already qualifies — the verdict
-            # is None below MIN_SAMPLES and must not drag the count to 0
-            "battery_capacity_samples": capacity_progress(sealed),
-            "battery_capacity_drift_pct": (
-                None if drift is None else round(drift * 100.0, 1)),
-            "battery_capacity_reason": (
-                "not enough qualifying nights yet" if cap is None else cap.reason),
-            # Trust stays None until a horizon has earned it — never a
-            # confident-looking 1.0 (see forecast_ledger).
-            # Rounded at the publisher (bug class 51): trust is a ratio a
-            # person reads as a percentage, and 0.840207806207237 churns a
-            # recorder row on every cycle for digits nobody can act on.
-            "forecast_trust_d1": _round_or_none(led.trust(1), 3),
-            "forecast_trust_d2": _round_or_none(led.trust(2), 3),
-            # (#778) The budget itself — still driving nothing. Published so a
-            # season of mornings can judge it before it is allowed to spend.
-            "battery_overnight_need_kwh": need_kwh,
-            "battery_expected_refill_kwh": refill.refill_kwh,
-            "battery_refill_clipped_kwh": refill.clipped_kwh,
-            "battery_refill_reason": refill.reason,
-            "battery_spendable_kwh": budget.spendable_kwh,
-            "battery_dynamic_floor_pct": budget.floor_pct,
-            "battery_spendable_reason": budget.reason,
-        }
-
-    def _record_completed_month(self, today) -> None:
+    def _record_completed_month(self, today: date) -> None:
         """(#867) Record the month that just ended, exactly once.
 
         ``PVPerformanceAnalyzer.record_monthly`` had thirteen call sites and
@@ -19263,7 +14843,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
         except (AttributeError, TypeError, ValueError) as err:
             _LOGGER.debug("Monthly PV performance not recorded: %s", err)
 
-    def _run_due_daily_decay(self, now_time, today_date, power) -> None:
+    def _run_due_daily_decay(self, now_time: datetime, today_date: date, power: PowerReadings) -> None:
         """Run the virtual-SOC daily decay if it hasn't run yet today (#645).
 
         The decay used to be a side effect of the hour-bucket rollover, gated
@@ -19321,7 +14901,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
         a source assertion, but "a stored date actually lands as a ``date``"
         has to be exercised, not read.
         """
-        stored = self._storage.get_last_decay_date()
+        stored = self._storage.get_last_decay_date()  # type: ignore[union-attr]  # a None raises and is caught below
         if not stored:
             return
         try:
@@ -19342,8 +14922,8 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
         store ten minutes after deploy.
         """
         try:
-            self._storage.set_last_decay_date(self._last_decay_date.isoformat())
-            self.hass.async_create_task(self._storage.async_save_energy_now())
+            self._storage.set_last_decay_date(self._last_decay_date.isoformat())  # type: ignore[union-attr]  # a None raises and is caught below
+            self.hass.async_create_task(self._storage.async_save_energy_now())  # type: ignore[union-attr]  # a None raises and is caught below
         except Exception as e:
             # Bookkeeping only — never take down the update cycle for it. The
             # cost of losing this write is one repeated decay after the next
@@ -19351,7 +14931,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
             # explains a virtual SOC that dropped twice.
             _LOGGER.warning("Could not persist last decay date: %s", e)
 
-    def _apply_daily_taper_decay(self, now_time, power) -> None:
+    def _apply_daily_taper_decay(self, now_time: Any, power: PowerReadings) -> None:
         """Day-rollover virtual-SOC decay, PER charger (#106, #648).
 
         While a car is away SEM can't see it being driven, so at each day
@@ -19409,6 +14989,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
         temp_factor = EVTaperDetector.temperature_correction_factor(
             self._read_outdoor_temperature()
         )
+        from ..consts.ev_charge_modes import at_least_kwh
         for cid, det in targets:
             if cid is not None:
                 _LOGGER.debug("Day rollover: decaying virtual SOC for %s", cid)
@@ -19418,7 +14999,11 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
                     now_time, cid)
             )
             # (#1127) each car falls back to its own daily target
-            fallback = det.car_setting("daily_ev_target", 10)
+            # (#1539: from the one reader of "At least")
+            # An entry without an id is known by its place (#1127).
+            own = next((c for i, c in enumerate(configured) if isinstance(c, dict)
+                        and cid in (None, c.get("id") or f"ev_charger_{i}")), None)
+            fallback = at_least_kwh(getattr(self, "config", None), own)
             det.apply_daily_decay(predicted, fallback, temp_factor)
 
     def _read_outdoor_temperature(self) -> float:
@@ -19430,7 +15015,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
         temp = self._outdoor_temperature_or_none()
         return 15.0 if temp is None else temp  # Safe default
 
-    def _finish_fleet_session(self, power) -> None:
+    def _finish_fleet_session(self, power: PowerReadings) -> None:
         """Reset the primary detector on the fleet disconnect. (#1024) The
         session RECORD is not written here: ``ev_control.
         _update_session_tracking`` writes it where the session ends, per
@@ -19468,7 +15053,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
         if hass is None:
             return None
         picked = (getattr(self, "config", None) or {}).get(CONF_OUTDOOR_TEMPERATURE_ENTITY) or None
-        tried: list = []
+        tried: list[Any] = []
         if picked:
             tried.append(("configured", picked))
         now = time.monotonic()
@@ -19506,7 +15091,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
                 # (#1081) how long ago the source last reported: the COP
                 # learner tells a live thermometer from a stuck one by it
                 try:
-                    _rep = getattr(st, "last_reported", None) or st.last_updated
+                    _rep = getattr(st, "last_reported", None) or st.last_updated  # type: ignore[union-attr]  # a None raises and is caught below
                     self._outdoor_temp_age_s = max(
                         0.0, (dt_util.utcnow() - _rep).total_seconds())
                 except Exception:  # noqa: BLE001 — not known
@@ -19543,6 +15128,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
             return
         self._temp_forecast_at = now
         try:
+            self._temp_forecast_task: Task[None] | None
             self._temp_forecast_task = self.hass.async_create_task(
                 self._refresh_temperature_forecast())
         except Exception:  # noqa: BLE001 — no loop (a test double): no forecast
@@ -19558,6 +15144,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
             return
         for kind in ("hourly", "daily"):
             try:
+                resp: Any
                 resp = await self.hass.services.async_call(
                     "weather", "get_forecasts", {"entity_id": weid, "type": kind},
                     blocking=True, return_response=True)
@@ -19567,11 +15154,13 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
             st = self.hass.states.get(weid)
             unit = ((getattr(st, "attributes", {}) or {}).get("temperature_unit") or "°C")
             out = []
+            r: Any
             for r in rows:
                 try:
                     start = dt_util.parse_datetime(str(r.get("datetime")))
                     hi = r.get("temperature")
                     lo = r.get("templow")
+                    t: float | None
                     t = float(hi) if lo is None or kind == "hourly" else (float(hi) + float(lo)) / 2
                     # (#1323) a day known by its high alone is marked: the
                     # hour lookup still uses it, the outlook does not
@@ -19591,7 +15180,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
                 self._temp_forecast = sorted(out, key=lambda x: x[0])
                 return
 
-    def _temperature_at(self, when) -> Optional[float]:
+    def _temperature_at(self, when: datetime) -> Optional[float]:
         """(#1082) The temperature at ``when``: measured now for the current
         hour, else the forecast row that covers it (an hour; a whole day
         for a daily forecast). None beyond the forecast."""
@@ -19608,95 +15197,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
         except Exception:  # noqa: BLE001
             return None
 
-    def _hint_facts(self, power, energy, costs, performance, tariff_data,
-                    now_mono: Optional[float] = None):
-        """(#1019) What the hint engine sees this cycle, from what the
-        coordinator already has. Night is SEM's own day/night clock
-        (``time_manager.is_night_mode``) — the one source the whole
-        coordinator uses, which the compressed-sun simulation moves."""
-        import time as _time
-
-        from .hints import HintFacts, enabled_categories
-
-        now_mono = _time.monotonic() if now_mono is None else float(now_mono)
-        cfg = self.config or {}
-        enabled = enabled_categories(cfg.get("hints", "off"))
-
-        dark: dict = {}
-        since = getattr(getattr(self, "_sensor_reader", None),
-                        "_sensor_unavailable_since", None) or {}
-        for entity_id, t0 in dict(since).items():
-            state = self.hass.states.get(entity_id)
-            name = None
-            if state is not None:
-                name = (getattr(state, "attributes", None) or {}).get("friendly_name")
-            dark[entity_id] = (str(name or entity_id), max(0.0, now_mono - float(t0)))
-
-        from .price_view import answer_for_level
-        price_cheap = answer_for_level(
-            getattr(tariff_data, "tariff_price_level", None)).is_cheap
-        dynamic = str(cfg.get("tariff_mode") or "") == "dynamic"
-
-        idle: list = []
-        conn = getattr(power, "ev_connected_per_charger", None) or {}
-        chrg = getattr(power, "ev_charging_per_charger", None) or {}
-        chargers = cfg.get("ev_chargers") or []
-        if chargers and conn:
-            for c in chargers:
-                cid = c.get("id")
-                if conn.get(cid) and not chrg.get(cid, False):
-                    idle.append(str(c.get("name") or cid))
-        elif getattr(power, "ev_connected", False) and not getattr(power, "ev_charging", False):
-            idle.append("EV")
-
-        currency = getattr(getattr(self.hass, "config", None), "currency", None)
-        return HintFacts(
-            now=dt_util.now(),
-            night=bool(self.time_manager.is_night_mode()),
-            enabled=enabled,
-            home_w=float(getattr(power, "home_consumption_power", 0.0) or 0.0),
-            daily_solar_kwh=float(getattr(energy, "daily_solar", 0.0) or 0.0),
-            daily_import_kwh=float(getattr(energy, "daily_grid_import", 0.0) or 0.0),
-            daily_home_kwh=float(getattr(energy, "daily_home", 0.0) or 0.0),
-            daily_ev_kwh=float(getattr(energy, "daily_ev", 0.0) or 0.0),
-            daily_cost=float(getattr(costs, "daily_net_cost", 0.0) or 0.0),
-            daily_co2_kg=getattr(costs, "daily_co2_avoided_kg", None),
-            self_use_pct=float(getattr(performance, "self_consumption_rate", 0.0) or 0.0),
-            currency=currency if isinstance(currency, str) else "",
-            dark_inputs=dark,
-            price_cheap=price_cheap,
-            dynamic_tariff=dynamic,
-            idle_plugged_cars=tuple(idle),
-        )
-
-    async def _evaluate_hints(self, power, energy, costs, performance, tariff_data) -> None:
-        """(#1019) Run the engine once per cycle. With ``hints`` off
-        nothing is built, nothing is stored. The engine's state is restored
-        from the energy store on first use and written back on every run."""
-        from .hints import HintEngine, enabled_categories
-
-        cfg = self.config or {}
-        if not any(enabled_categories(cfg.get("hints", "off")).values()):
-            return
-        engine = getattr(self, "_hint_engine", None)
-        if engine is None:
-            stored = {}
-            if self._storage is not None:
-                try:
-                    stored = self._storage.get_hints_state() or {}
-                except Exception:  # noqa: BLE001
-                    stored = {}
-            engine = HintEngine(stored)
-            self._hint_engine = engine
-        hints = engine.evaluate(self._hint_facts(power, energy, costs, performance, tariff_data))
-        nm = getattr(self, "_notification_manager", None)
-        for hint in hints:
-            if nm is not None:
-                await nm.notify_hint(hint)
-        if self._storage is not None:
-            self._storage.set_hints_state(engine.to_dict())
-
-    def _pv_health_verdict(self, power, forecast_data, now_mono: Optional[float] = None):
+    def _pv_health_verdict(self, power: PowerReadings, forecast_data: Any, now_mono: Optional[float] = None) -> PvHealth:
         """(#1022) PV health from what SEM already keeps: the forecast
         ledger's settled days (today never counts — it is still settling),
         the reader's dark minutes, and a two-hour "dark under a bright
@@ -19709,7 +15210,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
         )
 
         now_mono = _time.monotonic() if now_mono is None else float(now_mono)
-        days: list = []
+        days: list[Any] = []
         led = getattr(self, "_forecast_ledger", None)
         if led is not None:
             try:
@@ -19754,7 +15255,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
         )
 
     # Solar charging state sets
-    def _restore_per_charger_detectors(self, ev_intel_state) -> None:
+    def _restore_per_charger_detectors(self, ev_intel_state: dict[str, Any]) -> None:
         """(#756/P3) Warm every stored per-charger taper detector at setup.
 
         The demand signature's fullness term and the collector's car-full
@@ -19848,7 +15349,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
                 _LOGGER.debug("Failed to restore runtime for %s: %s", device_id, e)
 
     @staticmethod
-    def _restore_device_energy(device, data: Dict[str, Any]) -> None:
+    def _restore_device_energy(device: ControllableDevice, data: Dict[str, Any]) -> None:
         """(#768) Fill a fresh device's daily energy from storage.
 
         Only ever fills — a device that already booked energy this session
@@ -19875,7 +15376,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
             _LOGGER.debug("Failed to restore daily energy for %s: %s",
                           getattr(device, "device_id", "?"), e)
 
-    def _file_device_energy(self, meter_day, power) -> None:
+    def _file_device_energy(self, meter_day: date, power: PowerReadings) -> None:
         """(#769) File each device's just-booked kWh into the ledger.
 
         The device knows what it consumed (#768) and, where it has modes worth
@@ -19953,7 +15454,29 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
         calc.set_device_tariff_cycle(
             entries, known=[str(getattr(d, "device_id", "") or "") for d in devices])
 
-    def _check_shared_meter_prices(self, tariffs, devices) -> None:
+    def _check_price_repairs(self) -> None:
+        """(#1487) Two Repairs about the price: SEM cannot read the price it
+        was told to read, or SEM and HA's Energy Dashboard hold two different
+        typed prices. Never costs the cycle."""
+        try:
+            import time as _time
+
+            from .price_checks import PriceChecks
+            checks = getattr(self, "_price_checks", None)
+            if not isinstance(checks, PriceChecks):
+                checks = self._price_checks = PriceChecks()
+            # the last READ of the dashboard, not the last usable one: a
+            # grid taken out of it must take its Repair along
+            checks.run(
+                self.hass, self._tariff_provider,
+                getattr(self, "_ed_raw_config", None),
+                currency=str(getattr(self.hass.config, "currency", "") or ""),
+                now_mono=_time.monotonic(),
+                dashboard_known=getattr(self, "_ed_answered", False) is True)
+        except Exception as e:  # noqa: BLE001 — a Repair is never worth a cycle
+            _LOGGER.debug("Price checks skipped: %s", e)
+
+    def _check_shared_meter_prices(self, tariffs: Any, devices: list[ControllableDevice]) -> None:
         """(#1417) One meter, one price: a Repair names the devices when
         those sharing a meter carry different tariffs (the first device's
         price is used for all of them); cleared when they agree again."""
@@ -19962,6 +15485,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
             clear_shared_meter_two_prices, raise_shared_meter_two_prices,
         )
         groups = tariffs.shared_groups(devices)
+        was: set[str]
         was = getattr(self, "_shared_meter_mixed", set())
         now_mixed = set()
         for meter, group in groups.items():
@@ -20018,7 +15542,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
                     shared_meter_id(meter), day)["daily_grid_kwh"]
         return out
 
-    def _comfort_split_for(self, device, now):
+    def _comfort_split_for(self, device: ControllableDevice, now: datetime) -> str | None:
         """(#772) The comfort bucket for this cycle's kWh, or None.
 
         Derived HERE, at filing time, from the same ``comfort:{did}`` gate
@@ -20093,7 +15617,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
             return None
         derived = getattr(ed, "derived_power", {}) or {}
 
-        def _src(kind: str, entity_id) -> str:
+        def _src(kind: str, entity_id: str | None) -> str:
             if kind in derived:
                 return "derived"
             return "stat_rate" if entity_id else "none"
@@ -20131,12 +15655,12 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
 
         derived = getattr(ed, "derived_power", {}) or {}
 
-        def _pwr(kind: str, entity_id) -> str:
+        def _pwr(kind: str, entity_id: str | None) -> str:
             if kind in derived:
                 return "derived"
             return "stat_rate" if entity_id else "none"
 
-        def _e(entity_id) -> str:
+        def _e(entity_id: str | None) -> str:
             return "ok" if entity_id else "MISSING"
 
         solar = f"solar:pwr={_pwr('solar', ed.solar_power)},energy={_e(ed.solar_energy)}"
@@ -20323,7 +15847,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
 
             from ..devices.base import resolve_max_current as _resolve_max_current
 
-            def _cfg_charger(ccfg, key, default=None):
+            def _cfg_charger(ccfg: dict[str, Any], key: str, default: int | None = None) -> Any | None:
                 v = ccfg.get(key) if isinstance(ccfg, dict) else None
                 if v is not None:
                     return v
@@ -20338,7 +15862,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
                     # #604: the legacy ``ev_load_priority`` alias is gone —
                     # the v14→v15 migration mapped it into
                     # ``ev_surplus_priority``.
-                    surplus_prio = int(_cfg_charger(
+                    surplus_prio = int(_cfg_charger(  # type: ignore[arg-type]  # a None raises and is caught below
                         ccfg, "ev_surplus_priority", dev.priority,
                     ))
                     # (#576 P2.1) the drag list is the single authoritative
@@ -20352,7 +15876,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
                         reg.priority_for(cid, seed=seed_prio) if reg is not None
                         else seed_prio
                     )
-                    dev.min_current = float(_cfg_charger(ccfg, "ev_min_current", 6))
+                    dev.min_current = float(_cfg_charger(ccfg, "ev_min_current", 6))  # type: ignore[arg-type]  # a None raises and is caught below
                     # (#746) the refresh-in-place twin of the construction
                     # site — same resolver, so dragging the Max Amps slider
                     # takes effect without a reload.
@@ -20433,7 +15957,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
         """Check if required sensors are available."""
         return self._sensor_reader.sensors_ready()
 
-    def _estimate_best_surplus_window(self, forecast, power, energy, dampened_remaining: float = None) -> str:
+    def _estimate_best_surplus_window(self, forecast: Any, power: PowerReadings, energy: Any, dampened_remaining: float | None = None) -> str:
         """Estimate the best time window for running large appliances.
 
         Uses peak_time_today from forecast (if available) to suggest a window
@@ -20583,3 +16107,158 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin):
                 _LOGGER.debug("Could not get load management data: %s", e)
 
         return lm_data
+
+
+def _keeps_full_by_charge(coord: Any, adapter: BatteryControlAdapter, cfg: Mapping[str, Any]) -> bool:
+    """(#1439) This pack is kept full until the cheap hours end by its grid
+    charge's settings: the rule applies now, SEM cannot cap it at 0 W, and
+    its charge sets a target number. A pack SEM can cap keeps the #879
+    hold (``LIMIT_DISCHARGE 0 W``); this one has no other way."""
+    from .sink_verdicts import keeps_full_by_charge
+    try:
+        if not _keep_full_now(coord):
+            return False
+        gap_of = getattr(adapter, "discharge_limit_gap", None)
+        gap = gap_of(0.0) if callable(gap_of) else None
+        if not (isinstance(gap, str) and gap):
+            return False
+        return keeps_full_by_charge(adapter, cfg)
+    except Exception:  # noqa: BLE001 — a control that cannot say is not kept
+        return False
+
+
+def _forced_charge_is_hold(adapter: BatteryControlAdapter) -> Optional[bool]:
+    """(#1439 r3) ``actuate_battery``'s note: the forced charge in force is
+    the keep-full hold (True), another charge (False), or not known."""
+    v = getattr(adapter, "_charge_is_hold", None) if adapter is not None else None
+    return v if isinstance(v, bool) else None
+
+
+def _keep_full_floor(coord: Any, adapter: BatteryControlAdapter, cfg: Mapping[str, Any]) -> Optional[float]:
+    """(#1439 r2) The battery's own reserve on the number the keep-full
+    hold writes: the user's value, or the one SEM saved while it holds the
+    number (``ChargeTargetHold.user_value``). Only on a select setup (the
+    number is the pack's backup reserve there); on a switch setup the
+    number is often an upper limit, so SEM's reserve stands. None when not
+    known, and while the switch is off (nothing is read then). Reads
+    only."""
+    try:
+        if not bool((getattr(coord, "config", None) or {}).get(
+                "battery_keep_full_to_cheap_end", False)):
+            return None
+        from .battery_adapters.charge_select import select_setup
+        if not select_setup(cast("dict[str, Any]", cfg or {})):
+            return None
+        entity = str((cfg or {}).get("battery_target_soc_entity") or "").strip()
+        hold = getattr(getattr(adapter, "_charge_adapter", None),
+                       "target_hold", None)
+        user_value = getattr(hold, "user_value", None)
+        if not entity or not callable(user_value):
+            return None
+        value = user_value(entity)
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            return None
+        return float(value) if math.isfinite(value) else None
+    except Exception:  # noqa: BLE001 — not known: SEM's reserve stands in
+        return None
+
+
+def _plan_peak_hold(coord: Any, soc_kwh: float, cap_kwh: float) -> Optional[dict[str, Any]]:
+    """(#970, #1460) The live peak hold's inputs for the plan's walk
+    (``build_night_ledger(peak_hold=…)``), or ``None`` while the switch is
+    off or the fleet cannot be held. The pack level is the walk's start; the
+    quarter hour's import budget is a live-only check. A module function,
+    like ``_keep_full_now``, so a hand-built coordinator reads ``None``."""
+    from .sink_verdicts import plan_peak_hold
+    try:
+        if not plan_peak_hold(getattr(coord, "config", None),
+                              getattr(coord, "_battery_adapters", None)):
+            return None
+        cap = float(cap_kwh or 0.0)
+        return {
+            "target_w": coord._peak_hold_target_w(),
+            "pack_soc": (float(soc_kwh) / cap * 100.0) if cap > 0 else None,
+            "release_soc": float(
+                coord.config.get("battery_buffer_soc", DEFAULT_BATTERY_BUFFER_SOC)
+                or DEFAULT_BATTERY_BUFFER_SOC),
+            "sun_refills_pack": coord._sun_refills_whole_pack(),
+            "released": coord._peak_hold_was_released(),
+        }
+    except Exception:  # noqa: BLE001 — a plan without the hold, as before
+        _LOGGER.debug("peak hold for the plan failed", exc_info=True)
+        return None
+
+
+def _dear_hold_of(coord: Any, power: PowerReadings | None = None) -> DearHold:
+    """(#1362) This cycle's ``DearHold``. With ``power`` the tracker runs
+    (the cycle's one call, before the verdicts); without, the value it left
+    is read (the plan). A stand-in without the tracker keeps nothing."""
+    from .dear_hold import NOTHING, DearHold
+    if power is not None:
+        fn = getattr(coord, "_track_dear_hold", None)
+        try:
+            out = fn(power) if callable(fn) else NOTHING
+        except Exception:  # noqa: BLE001 — no answer keeps nothing more
+            out = NOTHING
+    else:
+        out = getattr(coord, "_dear_hold", None)
+    return out if isinstance(out, DearHold) else NOTHING
+
+
+def _save_for_dear_of(coord: Any, power: PowerReadings | None = None) -> SaveForDear:
+    """(#1506) This cycle's ``SaveForDear``. With ``power`` the tracker runs
+    (the cycle's one call, before the verdicts); without, the value it left
+    is read (the plan). A stand-in without the tracker saves nothing."""
+    from .save_for_dear import NOTHING, SaveForDear
+    if power is not None:
+        fn = getattr(coord, "_track_save_for_dear", None)
+        try:
+            out = fn(power) if callable(fn) else NOTHING
+        except Exception:  # noqa: BLE001 — no answer saves nothing more
+            out = NOTHING
+    else:
+        out = getattr(coord, "_save_for_dear", None)
+    return out if isinstance(out, SaveForDear) else NOTHING
+
+
+def _plan_save_for_dear(coord: Any) -> SaveForDear:
+    """(#1506) The ``SaveForDear`` the plan walks with: the cycle's own,
+    while every battery can be held the way the live hold holds it
+    (``plan_house_sink``); else nothing, and the plan is as before."""
+    from .save_for_dear import NOTHING
+    from .sink_verdicts import plan_house_sink
+    fact = _save_for_dear_of(coord)
+    if fact.cut_price is None:
+        return fact
+    try:
+        held = plan_house_sink(getattr(coord, "config", None) or {},
+                               getattr(coord, "_battery_adapters", None))
+    except Exception:  # noqa: BLE001 — a fleet that cannot say is planned as before
+        held = False
+    return fact if held else NOTHING
+
+
+def _save_inputs(coord: Any, power: PowerReadings) -> dict[str, Any]:
+    """(#1506) The house verdict's inputs for this hour: the cycle's
+    ``SaveForDear`` asked with the price now. ``{}`` when nothing is saved
+    or the price cannot be read."""
+    fact = _save_for_dear_of(coord, power)
+    if fact.cut_price is None:
+        return {}
+    try:
+        from .day_ledger import tariff_price_at
+        now = dt_util.now()
+        return fact.verdict_inputs(
+            tariff_price_at(getattr(coord, "_tariff_provider", None), now), now)
+    except Exception:  # noqa: BLE001 — an unread price saves nothing
+        return {}
+
+
+def _keep_full_now(coord: Any) -> bool:
+    """(#1439) ``coord._keep_full_tonight()``, or False on a stand-in that
+    has none (tests build coordinators from a few bound methods)."""
+    fn = getattr(coord, "_keep_full_tonight", None)
+    try:
+        return bool(fn()) if callable(fn) else False
+    except Exception:  # noqa: BLE001 — no answer keeps nothing
+        return False

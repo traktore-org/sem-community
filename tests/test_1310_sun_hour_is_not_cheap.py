@@ -205,7 +205,7 @@ class _CalendarLike:
 def _stamp_at_8(monkeypatch):
     fake = _fake_self(devices=[_fake_load()])
     fake.time_manager = _DayCapableTime()
-    fake._forecast_reader = SimpleNamespace(forecast_data=SimpleNamespace(
+    fake._forecast_reader = SimpleNamespace(forecast_data=SimpleNamespace(available=True, 
         forecast_remaining_today_kwh=20.0))
     fake._tariff_provider = _CalendarLike()
     fixed = datetime(2026, 7, 29, 8, 0,

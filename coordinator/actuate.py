@@ -17,20 +17,26 @@ sensor readings beyond what's on the :class:`ChargerPower` argument.
 """
 from __future__ import annotations
 
+from . import charger_owner as _SRC  # (#1462) precedence names live in the owner
 import logging
 import time
+from typing import Any, TYPE_CHECKING
 
 from .charger_adapters.base import ChargerAdapter
 from . import reason_codes as RC
 from .charger_types import ChargerDecision, ChargerPower, commanded_power_w, rewrite
-from .decision_log import log_of
+from .decision_log import KIND_CHARGER, log_of, note_command
 from ..utils.log_gate import log_on_change
+
+if TYPE_CHECKING:
+    from .charger_reconciler import ChargerReconciler
+    from .surplus_controller import SurplusController
 
 _LOGGER = logging.getLogger(__name__)
 
 
 def _observe(decision: ChargerDecision, adapter: ChargerAdapter,
-             controller=None) -> None:
+             controller: SurplusController | None = None) -> None:
     """OBSERVER mode = the layer-3 intercept for chargers, in one place.
 
     Exactly the cut loads already had in
@@ -49,20 +55,22 @@ def _observe(decision: ChargerDecision, adapter: ChargerAdapter,
         voltage=float(getattr(adapter, "voltage", 230.0) or 230.0),
         max_current_a=float(getattr(adapter, "max_current_a", 32.0) or 32.0),
     )
-    if controller is not None:
-        try:
-            controller.publish_observer_decision(
-                key=f"ev:{decision.charger_id}",
-                name=str(decision.charger_id),
-                action=decision.intent.value,
-                power_w=watts,
-                source=decision.mode,
-                reason=decision.reason,
-                kind="charger",
-                amps=int(decision.commanded_amps or 0),
-            )
-        except Exception:  # noqa: BLE001 — the surface must never break the seam
-            pass
+    # (#1530) the one record: here the watch-only row only. The log's row
+    # is written where the write leaves (the reconciler's apply loop), from
+    # the same decision.
+    note_command(
+        controller, kind=KIND_CHARGER, device_id=str(decision.charger_id),
+        verb=decision.intent.value, text=decision.reason, observer=True,
+        sends=False,
+        would=dict(
+            key=f"ev:{decision.charger_id}",
+            name=str(decision.charger_id),
+            action=decision.intent.value,
+            power_w=watts,
+            source=decision.mode,
+            kind="charger",
+            amps=int(decision.commanded_amps or 0),
+        ))
     # (#762) transition-gated: a WOULD that has not changed is not news.
     log_on_change(
         _LOGGER, f"observer:ev:{decision.charger_id}", logging.INFO,
@@ -72,7 +80,7 @@ def _observe(decision: ChargerDecision, adapter: ChargerAdapter,
     )
 
 
-def _owed_ids(dev) -> set:
+def _owed_ids(dev: Any) -> set[int]:
     """(#1420) The ledger entries the guard's stop left owed, by identity
     (read only: ``take_owed`` is the hand-back's)."""
     book = getattr(dev, "command_ledger", None)
@@ -85,10 +93,10 @@ async def actuate(
     decision: ChargerDecision,
     adapter: ChargerAdapter,
     power: ChargerPower,
-    reconciler,
+    reconciler: ChargerReconciler,
     *,
     observer: bool = False,
-    controller=None,
+    controller: SurplusController | None = None,
     yielded: bool = False,
     phase_override: str = "",
 ) -> None:
@@ -113,10 +121,10 @@ async def _actuate(
     decision: ChargerDecision,
     adapter: ChargerAdapter,
     power: ChargerPower,
-    reconciler,
+    reconciler: ChargerReconciler,
     *,
     observer: bool = False,
-    controller=None,
+    controller: SurplusController | None = None,
     yielded: bool = False,
     phase_override: str = "",
 ) -> None:
@@ -167,13 +175,18 @@ async def _actuate(
     # started here, and the box's failsafe is left as it is.
     _ydev = getattr(adapter, "_device", None)
     _override = bool(phase_override) and yielded and not observer
-    if _override:
+    from .charger_owner import is_guard_step_down
+    _step_down = _override and is_guard_step_down(decision)
+    if _override and not _step_down:
         # (#1381) The fuse comes first: the guard's stop goes out even though
         # SEM yields. A safety stop, so the contactor's minimum ON time does
         # not hold it. The send seam lets only this cycle's stop through; the
         # failsafe stays unarmed, so the other party's session is not ended.
         decision = rewrite(decision, reason_code=RC.CHARGER_PHASE_STOP,
-                           safety_stop=True, source="phase_guard", klass=1)
+                           safety_stop=True, source=_SRC.SRC_PHASE_GUARD, klass=_SRC.CommandClass.SAFETY)
+    # (#1420) The guard's lower current instead of the stop: the decision
+    # goes out as it is — the reconciler writes the current only (no
+    # session, no switch), and the ledger owes it back like the stop.
     try:
         if _ydev is not None:
             try:
@@ -195,12 +208,13 @@ async def _actuate(
             # locked box). A stop that went out is also logged by the
             # hand-back record (it says SEM switches it back on).
             _sent = len(_owed_ids(_ydev) - _before)
+            _what = "its lower current" if _step_down else "its stop"
             log_on_change(
                 _LOGGER, f"yield-override:ev:{decision.charger_id}",
                 logging.WARNING if _sent else logging.INFO,
                 "phase guard overrides yield: %s — %s",
                 phase_override,
-                (f"sent {decision.charger_id} its stop"
+                (f"sent {decision.charger_id} {_what}"
                  if _sent else
                  f"nothing sent to {decision.charger_id} this cycle"),
             )

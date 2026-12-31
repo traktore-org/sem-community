@@ -107,7 +107,7 @@ async def test_a_half_second_card_does_not_borrow_the_primarys_switch(sem_real_h
     the primary's. A second card with only a power reading must not pass on
     the primary's start/stop switch — SEM would then drive the primary's
     box for it. The primary itself still runs on its flat switch."""
-    from pytest_homeassistant_custom_component.common import MockConfigEntry
+    from custom_components.solar_energy_management.tests.ha_plugin import MockConfigEntry
     from custom_components.solar_energy_management.const import DOMAIN
     for eid, val, unit in (("sensor.test_grid_power", "0", "W"),
                            ("sensor.test_battery_power", "0", "W"),
@@ -146,7 +146,7 @@ async def test_a_second_charger_is_never_wired_to_the_primarys_switch(sem_real_h
                            ("sensor.test_battery_soc", "50", "%"),
                            ("sensor.test_solar_power", "0", "W")):
         hass.states.async_set(eid, val, {"unit_of_measurement": unit})
-    from pytest_homeassistant_custom_component.common import MockConfigEntry
+    from custom_components.solar_energy_management.tests.ha_plugin import MockConfigEntry
     from custom_components.solar_energy_management.const import DOMAIN
     entry = MockConfigEntry(
         domain=DOMAIN, version=12, minor_version=1,

@@ -48,8 +48,8 @@ _PRODUCER_DIRS = ("coordinator", "features")
 _PUBLISHER_LOCALS = {"result", "data", "out"}
 
 # Publish payloads stashed on ``self`` and merged in later with
-# ``result.update(self._x_publish)`` — e.g. ``self._vpp_publish = {...}`` on
-# the VPP observer early-return. Their keys are real publications but appear
+# ``result.update(self._x_publish)`` — e.g. ``self._x_publish = {...}`` on
+# an early return. Their keys are real publications but appear
 # as a plain attribute assignment, which neither rule below would see.
 _PUBLISHER_ATTR_SUFFIX = "_publish"
 
@@ -120,7 +120,7 @@ def _published_keys() -> set[str]:
                             and isinstance(t.slice.value, str)
                         ):
                             keys.add(t.slice.value)
-                        # 2b. ``self._vpp_publish = {"k": …}`` — a payload
+                        # 2b. ``self._x_publish = {"k": …}`` — a payload
                         #     merged into the cycle dict later.
                         elif (
                             isinstance(t, ast.Attribute)
@@ -133,7 +133,7 @@ def _published_keys() -> set[str]:
                                 ):
                                     keys.add(k.value)
                 # 3. Dict literals a helper RETURNS — these get merged in via
-                #    ``result.update(...)`` (forecast-tracker + VPP blocks).
+                #    ``result.update(...)`` (the forecast-tracker block).
                 if isinstance(n, ast.Return) and n.value is not None:
                     for d in ast.walk(n.value):
                         if isinstance(d, ast.Dict):

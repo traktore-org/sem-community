@@ -4,6 +4,8 @@
  * of price as levels, and one summary chip per device.
  */
 import { SOURCE_KEYS } from './next-power-bar.js';
+import { curveSpans } from './next-plan-chart.js';
+import { isAbsence } from './price-level.js';
 
 /**
  * The share of each source in what flows in now, in whole percent that add
@@ -22,6 +24,8 @@ export function sourceMix(bar) {
     return out;
 }
 
+const QUARTER = 15 * 60e3;
+
 /** A price's level: the install's own thresholds when set, else thirds of the window. */
 export function levelOf(p, { cheap = null, expensive = null, min = null, max = null } = {}) {
     if (p === null || p === undefined || !Number.isFinite(p)) return 'unknown';
@@ -33,16 +37,38 @@ export function levelOf(p, { cheap = null, expensive = null, min = null, max = n
     return 'normal';
 }
 
+/** (#1501) SEM's five levels in the strip's three. */
+const COARSE = { negative: 'cheap', very_cheap: 'cheap', cheap: 'cheap', normal: 'normal', expensive: 'expensive', very_expensive: 'expensive' };
+
 /**
  * The price strip: runs of one level across the window, from priceModel().
  * → null for a flat tariff (one rate: the strip would say nothing),
  *   else { runs: [{ s, e, level }], nowLevel }
+ * (#1501) A price from the tariff's list takes the level SEM gave it. The
+ * thresholds compare the price before fees, and the list now carries the
+ * fees, so comparing the two here would disagree with SEM. A point SEM could
+ * not rate is unknown; a price from no list point is placed in the window's
+ * thirds.
  */
-export function priceStrip(pm, win, nowMs, thresholds = {}) {
+export function priceStrip(pm, win, nowMs, upcoming = []) {
     if (!pm || pm.flat || !win) return null;
-    const lim = { ...thresholds, min: pm.min, max: pm.max };
+    const lim = { min: pm.min, max: pm.max };
+    const own = curveSpans(upcoming);
+    const levelAt = (s, e, p) => {
+        const mid = (s + e) / 2;
+        const pt = own.find(([a, b]) => a <= mid && mid < b);
+        if (!pt || pt[3] === null || pt[3] === undefined || pt[3] === '') return levelOf(p, lim);
+        const word = String(pt[3]).toLowerCase();
+        return isAbsence(word) ? 'unknown' : (COARSE[word] || levelOf(p, lim));
+    };
     const cells = [];
-    for (const st of pm.steps || []) cells.push({ s: st.s, e: st.e, level: levelOf(st.p, lim) });
+    // a step joins equal prices; its quarters are rated one by one
+    for (const st of pm.steps || []) {
+        for (let t = st.s; t < st.e; t += QUARTER) {
+            const e = Math.min(t + QUARTER, st.e);
+            cells.push({ s: t, e, level: levelAt(t, e, st.p) });
+        }
+    }
     for (const g of pm.gaps || []) cells.push({ s: g.s, e: g.e, level: 'unknown' });
     cells.sort((a, b) => a.s - b.s);
     const runs = [];

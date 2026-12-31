@@ -19,6 +19,7 @@ from __future__ import annotations
 from custom_components.solar_energy_management.coordinator.planning_phase import (
     planning_phase,
 )
+from custom_components.solar_energy_management.tests._coordinator_source import coordinator_source  # (#1463)
 
 
 def _published(evidence: dict):
@@ -69,9 +70,7 @@ class TestTheDecisionPathIsUntouched:
         idiom #925 exists to retire, and the ratchet caught me writing it.
         """
         import ast
-        from pathlib import Path
-        src = (Path(__file__).resolve().parent.parent
-               / "coordinator" / "coordinator.py").read_text(encoding="utf-8")
+        src = coordinator_source()
         tree = ast.parse(src)
         # the evidence dict maps "battery_spendable_kwh" to an ATTRIBUTE
         # read (budget.spendable_kwh), not to a gated expression

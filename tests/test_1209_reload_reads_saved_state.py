@@ -17,14 +17,14 @@ Pinned on the real integration, with HA's own storage mock as the disk.
 """
 from __future__ import annotations
 
-import importlib.util
+from custom_components.solar_energy_management.tests import ha_plugin
 from datetime import timedelta
 
 import pytest
 
 pytestmark = pytest.mark.skipif(
-    importlib.util.find_spec("pytest_homeassistant_custom_component") is None,
-    reason="pytest-homeassistant-custom-component not installed; CI runs these",
+    ha_plugin.SPEC is None,
+    reason="no Home Assistant test plugin installed; CI runs these",
 )
 
 from homeassistant.const import EVENT_HOMEASSISTANT_STOP  # noqa: E402
@@ -129,7 +129,7 @@ async def test_a_reload_keeps_what_waited_in_the_delayed_save(
     hass = sem_real_hass
     old = await _setup(hass, sem_config_entry)
     _lock_signs(old)
-    old._storage.set_hints_state({"seen": ["h1209"]})
+    old._storage.set_ev_wpa_state({"c1209": 690.0})
     await old._storage.async_save_energy_delayed()   # what each cycle does
     assert _saved_signs(hass_storage, sem_config_entry).get("grid_detected") is not True
 
@@ -141,7 +141,7 @@ async def test_a_reload_keeps_what_waited_in_the_delayed_save(
     assert new._sensor_reader._grid_sign_detected is True, (
         "the learned grid sign was lost to the reload")
     assert new._sensor_reader._grid_sign_inverted is True
-    assert new._storage.get_hints_state() == {"seen": ["h1209"]}
+    assert new._storage.get_ev_wpa_state() == {"c1209": 690.0}
 
 
 @pytest.mark.asyncio
@@ -153,26 +153,26 @@ async def test_an_ended_lifetime_writes_nothing_more(
     hass = sem_real_hass
     old = await _setup(hass, sem_config_entry)
     listeners_before = hass.bus.async_listeners().get(EVENT_HOMEASSISTANT_STOP, 0)
-    old._storage.set_hints_state({"seen": ["old"]})
+    old._storage.set_ev_wpa_state({"old": 1.0})
     await old._storage.async_save_energy_delayed()
 
     assert await hass.config_entries.async_reload(sem_config_entry.entry_id)
     await hass.async_block_till_done()
     new = sem_config_entry.runtime_data
 
-    new._storage.set_hints_state({"seen": ["new"]})
+    new._storage.set_ev_wpa_state({"new": 2.0})
     await new._storage.async_save_energy_now()
     # a late task of the old lifetime
-    old._storage.set_hints_state({"seen": ["stale"]})
+    old._storage.set_ev_wpa_state({"stale": 3.0})
     await old._storage.async_save_energy_now()
     await old._storage.async_save_energy_delayed()
     await old._storage.async_save_daily()
-    from pytest_homeassistant_custom_component.common import async_fire_time_changed
+    from custom_components.solar_energy_management.tests.ha_plugin import async_fire_time_changed
     async_fire_time_changed(hass, dt_util.utcnow() + timedelta(seconds=120))
     await hass.async_block_till_done()
 
     data = hass_storage[_energy_key(sem_config_entry)]["data"]
-    assert data.get("hints") == {"seen": ["new"]}, (
+    assert data.get("ev_wpa_ema") == {"new": 2.0}, (
         "the old lifetime wrote over the new one's file")
     assert hass.bus.async_listeners().get(EVENT_HOMEASSISTANT_STOP, 0) == listeners_before, (
         "each reload left the old store listening for HA stop")
@@ -194,7 +194,7 @@ async def test_a_removed_sem_leaves_no_store_behind(
     assert _energy_key(sem_config_entry) not in hass_storage
     assert _daily_key(sem_config_entry) not in hass_storage
 
-    from pytest_homeassistant_custom_component.common import async_fire_time_changed
+    from custom_components.solar_energy_management.tests.ha_plugin import async_fire_time_changed
     async_fire_time_changed(hass, dt_util.utcnow() + timedelta(seconds=120))
     await hass.async_block_till_done()
     hass.bus.async_fire(EVENT_HOMEASSISTANT_STOP)

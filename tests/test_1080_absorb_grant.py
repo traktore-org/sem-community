@@ -101,7 +101,7 @@ class TestCoordinatorGate:
             curtailment,
         )
         monkeypatch.setattr(curtailment, "solar_mode_floor",
-                            lambda hass, cfg: (True, 4140.0))
+                            lambda hass, cfg, **_kw: (True, 4140.0))
         h = _Host(0.0, switch=False)
         assert h._absorb_grant_w(POWER) == 0.0
         assert h._absorb_last == {"grant_w": 0.0}
@@ -112,7 +112,7 @@ class TestCoordinatorGate:
             curtailment,
         )
         monkeypatch.setattr(curtailment, "solar_mode_floor",
-                            lambda hass, cfg: (True, 4140.0))
+                            lambda hass, cfg, **_kw: (True, 4140.0))
         h = _Host(0.0)
         h._tariff_provider = SimpleNamespace(
             get_current_export_rate=lambda: None,
@@ -128,7 +128,7 @@ class TestCoordinatorGate:
             curtailment,
         )
         monkeypatch.setattr(curtailment, "solar_mode_floor",
-                            lambda hass, cfg: (True, 4140.0))
+                            lambda hass, cfg, **_kw: (True, 4140.0))
         h = _Host(0.0)
         assert h._absorb_grant_w(POWER) > 0          # the entity price grants
         h._tariff_provider._last_price_source = source
@@ -145,7 +145,7 @@ class TestCoordinatorGate:
             curtailment,
         )
         monkeypatch.setattr(curtailment, "solar_mode_floor",
-                            lambda hass, cfg: (True, 4140.0))
+                            lambda hass, cfg, **_kw: (True, 4140.0))
         h = _Host(0.0)
         a = h._absorb_grant_w(POWER)
         drawing = SimpleNamespace(**{**vars(POWER), "ev_power": 4000.0})
@@ -159,7 +159,7 @@ class TestCoordinatorGate:
             curtailment,
         )
         monkeypatch.setattr(curtailment, "solar_mode_floor",
-                            lambda hass, cfg: (True, 4140.0))
+                            lambda hass, cfg, **_kw: (True, 4140.0))
         h = _Host(0.0)
         assert h._absorb_grant_w(POWER) == 4140.0 - 2500.0
         assert h._absorb_last["grant_w"] == 1640

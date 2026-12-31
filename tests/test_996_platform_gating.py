@@ -6,14 +6,14 @@ changes. UNKNOWN builds everything.
 Real registry (the ``hass`` fixture), test-double coordinator."""
 from __future__ import annotations
 
-import importlib.util
+from custom_components.solar_energy_management.tests import ha_plugin
 from unittest.mock import MagicMock
 
 import pytest
 
 pytestmark = pytest.mark.skipif(
-    importlib.util.find_spec("pytest_homeassistant_custom_component") is None,
-    reason="pytest-homeassistant-custom-component not installed; CI runs these",
+    ha_plugin.SPEC is None,
+    reason="no Home Assistant test plugin installed; CI runs these",
 )
 
 from homeassistant.helpers import entity_registry as er  # noqa: E402
@@ -31,7 +31,7 @@ DYNAMIC = {**all_unknown(), Module.DYNAMIC_TARIFF: Presence.PRESENT}
 
 
 def _entry(hass):
-    from pytest_homeassistant_custom_component.common import MockConfigEntry
+    from custom_components.solar_energy_management.tests.ha_plugin import MockConfigEntry
     entry = MockConfigEntry(domain=DOMAIN, data={}, options={}, title="SEM #996")
     entry.add_to_hass(hass)
     return entry
@@ -44,7 +44,6 @@ def _coordinator(hass, entry, presence):
     coordinator.hass.config.currency = "EUR"
     coordinator.setup_presence = presence
     entry.runtime_data = coordinator
-    hass.data.setdefault(DOMAIN, {})[entry.entry_id] = coordinator
     return coordinator
 
 
@@ -95,7 +94,7 @@ async def test_no_export_limit_no_export_guard_switches(hass):
     _seed(hass, entry, "switch", "sem_export_guard_enabled")
     keys = await _run(switch, hass, entry)
     assert not {"export_guard_enabled", "export_guard_override_external",
-                "forecast_spending_enabled", "battery_charge_pacing_enabled"} & keys
+                "forecast_spending_enabled"} & keys
     assert "observer_mode" in keys
     assert not _exists(hass, "switch", "sem_export_guard_enabled")
 

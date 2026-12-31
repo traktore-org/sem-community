@@ -15,7 +15,8 @@ Energy Dashboard config parsed from HA's own prefs layout.
 from __future__ import annotations
 
 import ast
-import importlib.util
+
+from custom_components.solar_energy_management.tests import ha_plugin
 import pathlib
 from unittest.mock import AsyncMock, MagicMock
 
@@ -28,10 +29,10 @@ from custom_components.solar_energy_management.ha_energy_reader import (
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 COORDINATOR_MODULE = "custom_components.solar_energy_management.coordinator.coordinator"
 
-_HAS_PHACC = importlib.util.find_spec("pytest_homeassistant_custom_component") is not None
+_HAS_PHACC = ha_plugin.SPEC is not None
 real_ha = pytest.mark.skipif(
     not _HAS_PHACC,
-    reason="pytest-homeassistant-custom-component not installed; CI runs these",
+    reason="no Home Assistant test plugin installed; CI runs these",
 )
 
 SOLAR = {"type": "solar", "stat_energy_from": "sensor.pv_energy",
@@ -140,7 +141,7 @@ PER_BATTERY_SENSORS = ("power", "soc", "status", "capacity_kwh")
 
 async def _setup(hass, monkeypatch, batteries, options=None, shared_select=False):
     from homeassistant.helpers import entity_registry as er
-    from pytest_homeassistant_custom_component.common import MockConfigEntry
+    from custom_components.solar_energy_management.tests.ha_plugin import MockConfigEntry
 
     from custom_components.solar_energy_management.const import DOMAIN
     for eid, state in {**STATES, "sensor.pv_power": "3000",
@@ -318,7 +319,7 @@ async def test_a_cold_start_keeps_the_per_battery_controls(hass):
     from types import SimpleNamespace
 
     from homeassistant.helpers import entity_registry as er
-    from pytest_homeassistant_custom_component.common import MockConfigEntry
+    from custom_components.solar_energy_management.tests.ha_plugin import MockConfigEntry
 
     from custom_components.solar_energy_management.const import DOMAIN
     from custom_components.solar_energy_management.coordinator.battery_controls import (

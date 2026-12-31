@@ -8,7 +8,6 @@ from custom_components.solar_energy_management.devices.base import (
     CurrentControlDevice,
     DeviceState,
     DeviceType,
-    ScheduleDevice,
     SetpointDevice,
     SwitchDevice,
     surplus_device_from_spec,
@@ -19,9 +18,6 @@ from custom_components.solar_energy_management.devices.heat_pump_controller impo
 )
 from custom_components.solar_energy_management.devices.hot_water_controller import (
     HotWaterController,
-)
-from custom_components.solar_energy_management.devices.appliance_scheduler import (
-    ApplianceScheduler,
 )
 
 
@@ -113,18 +109,6 @@ def climate_device(mock_hass):
 
 
 @pytest.fixture
-def schedule_device(mock_hass):
-    return ScheduleDevice(
-        hass=mock_hass,
-        device_id="dishwasher",
-        name="Dishwasher",
-        rated_power=1500.0,
-        priority=7,
-        entity_id="switch.dishwasher",
-    )
-
-
-@pytest.fixture
 def heat_pump(mock_hass):
     return HeatPumpController(
         hass=mock_hass,
@@ -156,11 +140,6 @@ def hot_water(mock_hass):
         temperature_entity_id="sensor.hot_water_temp",
         min_temperature=40.0,
     )
-
-
-@pytest.fixture
-def scheduler(mock_hass):
-    return ApplianceScheduler(mock_hass)
 
 
 # ──────────────────────────────────────────────
@@ -593,100 +572,6 @@ def test_setpoint_device_type(setpoint_device):
 
 
 # ──────────────────────────────────────────────
-# ScheduleDevice tests
-# ──────────────────────────────────────────────
-
-def test_schedule_device_schedule(schedule_device):
-    """Test setting a schedule."""
-    deadline = datetime.now() + timedelta(hours=4)
-    schedule_device.schedule(deadline, estimated_runtime_minutes=120, estimated_energy_kwh=1.5)
-    assert schedule_device.deadline == deadline
-    assert schedule_device.estimated_runtime_minutes == 120
-    assert schedule_device.estimated_energy_kwh == 1.5
-    assert schedule_device._status.state == DeviceState.SCHEDULED
-
-
-def test_schedule_device_must_start_by(schedule_device):
-    """Test must_start_by calculates deadline minus runtime."""
-    deadline = datetime(2026, 3, 19, 18, 0, 0)
-    schedule_device.schedule(deadline, estimated_runtime_minutes=120)
-    expected = datetime(2026, 3, 19, 16, 0, 0)
-    assert schedule_device.must_start_by == expected
-
-
-def test_schedule_device_must_start_by_no_deadline(schedule_device):
-    """Test must_start_by returns None without deadline."""
-    assert schedule_device.must_start_by is None
-
-
-def test_schedule_device_is_deadline_approaching(schedule_device):
-    """Test is_deadline_approaching when past must_start_by."""
-    # Deadline in 30 minutes, runtime 120 minutes -> must_start_by was 90 minutes ago
-    deadline = datetime.now() + timedelta(minutes=30)
-    schedule_device.schedule(deadline, estimated_runtime_minutes=120)
-    assert schedule_device.is_deadline_approaching is True
-
-
-def test_schedule_device_is_deadline_not_approaching(schedule_device):
-    """Test is_deadline_approaching when plenty of time."""
-    deadline = datetime.now() + timedelta(hours=6)
-    schedule_device.schedule(deadline, estimated_runtime_minutes=120)
-    assert schedule_device.is_deadline_approaching is False
-
-
-@pytest.mark.asyncio
-async def test_schedule_device_activate(schedule_device):
-    """Test activate starts device."""
-    result = await schedule_device.activate(2000.0)
-    assert result == 1500.0
-    assert schedule_device._started is True
-    assert schedule_device.is_active
-
-
-@pytest.mark.asyncio
-async def test_schedule_device_activate_already_started(schedule_device):
-    """Test activate returns 0 if already started."""
-    await schedule_device.activate(2000.0)
-    schedule_device.hass.services.async_call.reset_mock()
-    result = await schedule_device.activate(2000.0)
-    assert result == 0.0
-    schedule_device.hass.services.async_call.assert_not_called()
-
-
-@pytest.mark.asyncio
-async def test_schedule_device_deactivate_while_running(schedule_device):
-    """Test deactivate is no-op when already running."""
-    await schedule_device.activate(2000.0)
-    await schedule_device.deactivate()
-    # Should still be active (not interrupted)
-    assert schedule_device._started is True
-
-
-@pytest.mark.asyncio
-async def test_schedule_device_deactivate_not_started(schedule_device):
-    """Test deactivate before start changes state appropriately."""
-    deadline = datetime.now() + timedelta(hours=4)
-    schedule_device.schedule(deadline)
-    await schedule_device.deactivate()
-    assert schedule_device._status.state == DeviceState.SCHEDULED
-
-
-def test_schedule_device_clear_schedule(schedule_device):
-    """Test clear_schedule resets state."""
-    deadline = datetime.now() + timedelta(hours=4)
-    schedule_device.schedule(deadline)
-    schedule_device.clear_schedule()
-    assert schedule_device.deadline is None
-    assert schedule_device._started is False
-    assert schedule_device._status.state == DeviceState.IDLE
-
-
-def test_schedule_device_type(schedule_device):
-    """Test device_type is SCHEDULE."""
-    assert schedule_device.device_type == DeviceType.SCHEDULE
-
-
-# ──────────────────────────────────────────────
 # HeatPumpController tests
 # ──────────────────────────────────────────────
 
@@ -813,129 +698,6 @@ def test_hot_water_get_current_temperature_no_sensor(mock_hass):
 
 
 # ──────────────────────────────────────────────
-# ApplianceScheduler tests
-# ──────────────────────────────────────────────
-
-def test_appliance_scheduler_register(scheduler):
-    """Test registering an appliance."""
-    device = scheduler.register_appliance(
-        "dishwasher", "Dishwasher", 1500.0, "switch.dishwasher", priority=7,
-    )
-    assert device.device_id == "dishwasher"
-    assert device.name == "Dishwasher"
-    assert "dishwasher" in scheduler._devices
-
-
-def test_appliance_scheduler_schedule(scheduler):
-    """Test scheduling an appliance."""
-    scheduler.register_appliance("dishwasher", "Dishwasher", 1500.0, "switch.dishwasher")
-    deadline = datetime.now() + timedelta(hours=4)
-    result = scheduler.schedule_appliance("dishwasher", deadline, 120, 1.5)
-    assert result is True
-    assert "dishwasher" in scheduler._schedules
-    assert scheduler._schedules["dishwasher"].status == "scheduled"
-
-
-def test_appliance_scheduler_schedule_unknown(scheduler):
-    """Test scheduling unknown appliance returns False."""
-    result = scheduler.schedule_appliance("nonexistent", datetime.now(), 60, 0.5)
-    assert result is False
-
-
-def test_appliance_scheduler_cancel(scheduler):
-    """Test cancelling a schedule."""
-    scheduler.register_appliance("dishwasher", "Dishwasher", 1500.0, "switch.dishwasher")
-    deadline = datetime.now() + timedelta(hours=4)
-    scheduler.schedule_appliance("dishwasher", deadline)
-    result = scheduler.cancel_schedule("dishwasher")
-    assert result is True
-    assert "dishwasher" not in scheduler._schedules
-
-
-def test_appliance_scheduler_cancel_nonexistent(scheduler):
-    """Test cancelling nonexistent schedule returns False."""
-    result = scheduler.cancel_schedule("nonexistent")
-    assert result is False
-
-
-def test_appliance_scheduler_update_completed(scheduler):
-    """Test detecting completed appliance."""
-    scheduler.register_appliance("dishwasher", "Dishwasher", 1500.0, "switch.dishwasher")
-    deadline = datetime.now() + timedelta(hours=4)
-    scheduler.schedule_appliance("dishwasher", deadline, estimated_runtime_minutes=60)
-
-    device = scheduler._devices["dishwasher"]
-    # Simulate device started running
-    device._started = True
-    device._start_time = datetime.now() - timedelta(minutes=70)
-    # Low consumption signals completion
-    device._status.current_consumption_w = 5.0
-
-    # First call transitions from "scheduled" to "running" and sets started_at
-    scheduler.update_schedules()
-    assert scheduler._schedules["dishwasher"].status == "running"
-
-    # Backdate started_at so elapsed time triggers completion check
-    scheduler._schedules["dishwasher"].started_at = datetime.now() - timedelta(minutes=70)
-
-    # Second call detects completion (elapsed >= runtime, consumption < 10, elapsed >= 5)
-    scheduler.update_schedules()
-    assert "dishwasher" not in scheduler._schedules
-    assert len(scheduler._history) == 1
-    assert scheduler._history[0].status == "completed"
-
-
-def test_appliance_scheduler_update_missed(scheduler):
-    """Test detecting missed deadline."""
-    scheduler.register_appliance("dishwasher", "Dishwasher", 1500.0, "switch.dishwasher")
-    deadline = datetime.now() - timedelta(hours=1)  # Past deadline
-    scheduler.schedule_appliance("dishwasher", deadline)
-
-    scheduler.update_schedules()
-    assert "dishwasher" not in scheduler._schedules
-    assert len(scheduler._history) == 1
-    assert scheduler._history[0].status == "missed"
-
-
-def test_appliance_scheduler_get_pending(scheduler):
-    """Test get_pending_schedules."""
-    scheduler.register_appliance("dishwasher", "Dishwasher", 1500.0, "switch.dishwasher")
-    scheduler.register_appliance("washer", "Washer", 1200.0, "switch.washer")
-    scheduler.schedule_appliance("dishwasher", datetime.now() + timedelta(hours=4))
-    scheduler.schedule_appliance("washer", datetime.now() + timedelta(hours=6))
-    pending = scheduler.get_pending_schedules()
-    assert len(pending) == 2
-
-
-def test_appliance_scheduler_get_next(scheduler):
-    """Test get_next_scheduled returns earliest deadline."""
-    scheduler.register_appliance("dishwasher", "Dishwasher", 1500.0, "switch.dishwasher")
-    scheduler.register_appliance("washer", "Washer", 1200.0, "switch.washer")
-    early = datetime.now() + timedelta(hours=2)
-    later = datetime.now() + timedelta(hours=6)
-    scheduler.schedule_appliance("dishwasher", early)
-    scheduler.schedule_appliance("washer", later)
-    nxt = scheduler.get_next_scheduled()
-    assert nxt.appliance_id == "dishwasher"
-
-
-def test_appliance_scheduler_get_next_empty(scheduler):
-    """Test get_next_scheduled returns None when empty."""
-    assert scheduler.get_next_scheduled() is None
-
-
-def test_appliance_scheduler_summary(scheduler):
-    """Test get_schedule_summary format."""
-    scheduler.register_appliance("dishwasher", "Dishwasher", 1500.0, "switch.dishwasher")
-    scheduler.schedule_appliance("dishwasher", datetime.now() + timedelta(hours=4), 120, 1.5)
-    summary = scheduler.get_schedule_summary()
-    assert summary["scheduled_appliances"] == 1
-    assert len(summary["schedules"]) == 1
-    assert summary["next_appliance"] == "Dishwasher"
-    assert "completed_today" in summary
-
-
-# ──────────────────────────────────────────────
 # Serialization / misc tests
 # ──────────────────────────────────────────────
 
@@ -966,18 +728,6 @@ def test_device_to_dict_setpoint(setpoint_device):
     assert d["normal_setpoint"] == 21.0
     assert d["boost_offset"] == 2.0
     assert d["boosted"] is False
-
-
-def test_device_to_dict_schedule(schedule_device):
-    """Test ScheduleDevice serialization."""
-    deadline = datetime(2026, 3, 19, 18, 0, 0)
-    schedule_device.schedule(deadline, 120, 1.5)
-    d = schedule_device.to_dict()
-    assert d["type"] == "schedule"
-    assert d["deadline"] == deadline.isoformat()
-    assert d["estimated_runtime_minutes"] == 120
-    assert d["started"] is False
-    assert d["must_start_by"] is not None
 
 
 def test_device_to_dict_heat_pump(heat_pump):

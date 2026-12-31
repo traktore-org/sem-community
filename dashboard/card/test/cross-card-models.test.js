@@ -132,7 +132,8 @@ test('peak: with no limit the card says "No limit" and what that means', () => {
 });
 
 test('battery: the card shows the three levels the shared model reads, and the same now/next words', () => {
-    const st = baseStates();
+    // (#1510) a home with a charger: the car-help levels show only there
+    const st = baseStates({ 'sensor.sem_charger_keba_power': S(0, { unit_of_measurement: 'W' }) });
     const lv = batteryLevels(st);
     const says = batterySaysFromStates(st);
     const next = draw('sem-next-devices-card', st);

@@ -37,7 +37,11 @@ fifth divergent copy can't be written.
 from __future__ import annotations
 
 import math
-from typing import Optional
+from typing import Optional, Any, TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from homeassistant.core import State
+    from types import SimpleNamespace
 
 # state strings that are not a reading
 _NOT_A_VALUE = (None, "", "unknown", "unavailable", "none")
@@ -50,7 +54,7 @@ _NOT_A_VALUE = (None, "", "unknown", "unavailable", "none")
 RECORDER_UNITS = {"energy": "kWh"}
 
 
-def state_number(raw) -> Optional[float]:
+def state_number(raw: Any) -> Optional[float]:
     """(#1202) A state as a finite number, or None when it gives none.
 
     Text ("none", "error"), "unknown", "unavailable" and the non-finite floats
@@ -68,7 +72,7 @@ def state_number(raw) -> Optional[float]:
     return value if math.isfinite(value) else None
 
 
-def finite_float(raw) -> float:
+def finite_float(raw: Any) -> float:
     """(#1262) ``float()`` that refuses "nan" and "inf" like it refuses text.
 
     For a call site that already catches ``ValueError`` from ``float(state)``:
@@ -136,7 +140,7 @@ _KELVIN_UNITS = frozenset({"k", "°k", "kelvin"})
 _TEMPERATURE_UNITS = _CELSIUS_UNITS | _FAHRENHEIT_UNITS | _KELVIN_UNITS
 
 
-def normalize_unit(state) -> str:
+def normalize_unit(state: State | SimpleNamespace | None) -> str:
     """The state's unit, stripped and lowercased. ``""`` when absent."""
     attrs = getattr(state, "attributes", None) or {}
     try:
@@ -146,7 +150,7 @@ def normalize_unit(state) -> str:
     return str(unit or "").strip().lower()
 
 
-def _convert(state, table, default):
+def _convert(state: State | None, table: dict[str, float], default: float | None) -> float | None:
     """Shared body: parse the state, scale it by its unit."""
     value = state_number(getattr(state, "state", None))
     if value is None:
@@ -157,7 +161,7 @@ def _convert(state, table, default):
     return value * table.get(normalize_unit(state), 1.0)
 
 
-def power_unit_scale(state) -> float:
+def power_unit_scale(state: State | None) -> float:
     """The multiplier :func:`power_state_to_watts` would apply. ``1.0`` for W,
     a missing unit, or an unrecognised one.
 
@@ -168,7 +172,7 @@ def power_unit_scale(state) -> float:
     return _POWER_TO_W.get(normalize_unit(state), 1.0)
 
 
-def power_state_to_watts(state, default: Optional[float] = None) -> Optional[float]:
+def power_state_to_watts(state: State | None, default: Optional[float] = None) -> Optional[float]:
     """A power sensor's state in WATTS, or ``default`` if it isn't readable.
 
     Accepts an HA ``State`` (or anything with ``.state`` / ``.attributes``).
@@ -179,13 +183,13 @@ def power_state_to_watts(state, default: Optional[float] = None) -> Optional[flo
     return _convert(state, _POWER_TO_W, default)
 
 
-def current_state_to_amps(state, default: Optional[float] = None) -> Optional[float]:
+def current_state_to_amps(state: State | None, default: Optional[float] = None) -> Optional[float]:
     """(#1407) A current sensor's state in AMPERES, or ``default`` if it
     isn't readable. ``mA`` is scaled; a missing unit is taken as A."""
     return _convert(state, _CURRENT_TO_A, default)
 
 
-def energy_state_to_kwh(state, default: Optional[float] = None) -> Optional[float]:
+def energy_state_to_kwh(state: State | None, default: Optional[float] = None) -> Optional[float]:
     """An energy counter's state in kWh, or ``default`` if it isn't readable.
 
     Wh and MWh counters are real hardware (#551), so an unmarked value is only
@@ -195,7 +199,7 @@ def energy_state_to_kwh(state, default: Optional[float] = None) -> Optional[floa
 
 
 def temperature_state_to_celsius(
-    state, default: Optional[float] = None,
+    state: State | SimpleNamespace, default: Optional[float] = None,
 ) -> Optional[float]:
     """A temperature sensor's state in °C, or ``default`` if it isn't readable.
 
@@ -217,13 +221,13 @@ def temperature_state_to_celsius(
     return value
 
 
-def _unit_of(state_or_unit) -> str:
+def _unit_of(state_or_unit: State | str) -> str:
     if isinstance(state_or_unit, str):
         return state_or_unit.strip().lower()
     return normalize_unit(state_or_unit)
 
 
-def is_energy_unit(state_or_unit) -> bool:
+def is_energy_unit(state_or_unit: State) -> bool:
     """True when the unit names an ENERGY counter (Wh/kWh/MWh/GWh).
 
     Used by config validation to catch an energy counter configured where a
@@ -235,7 +239,7 @@ def is_energy_unit(state_or_unit) -> bool:
     return bool(unit) and unit in _ENERGY_TO_KWH
 
 
-def is_power_unit(state_or_unit) -> bool:
+def is_power_unit(state_or_unit: State | str) -> bool:
     """True when the unit names a POWER sensor (W/kW/MW/GW).
 
     Used by entity auto-detection to decide whether a candidate *looks* like a
@@ -246,7 +250,7 @@ def is_power_unit(state_or_unit) -> bool:
     return bool(unit) and unit in _POWER_TO_W
 
 
-def is_temperature_unit(state_or_unit) -> bool:
+def is_temperature_unit(state_or_unit: State) -> bool:
     """True when the unit names a TEMPERATURE sensor (°C/°F/K).
 
     Used by ``hardware_detection`` to confirm a bare ``*temperature`` sibling is
@@ -258,7 +262,7 @@ def is_temperature_unit(state_or_unit) -> bool:
     return bool(unit) and unit in _TEMPERATURE_UNITS
 
 
-def is_battery_control_power_unit(state_or_unit) -> bool:
+def is_battery_control_power_unit(state_or_unit: State) -> bool:
     """True for units safe for a battery power setpoint (W or kW only).
 
     MW/GW are valid power *sensor* units but implausible control scales for the

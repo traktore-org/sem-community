@@ -15,9 +15,10 @@ Declaration: a line in ``tests/<baseline>.loosen``::
     # RATCHET-LOOSENED: #1234 to=225 — why this control has to exist
 
 ``to=`` must equal the new count, so an old declaration never covers a new
-growth, and the issue must be named in the newest commit that touched the
+growth, and the issue must be named in a commit that touched the
 baseline (an uncommitted change is accepted on the declaration alone; CI
-sees it committed).
+sees it committed). Any commit since the reference counts, not only the
+newest: a later commit may touch the baseline without growing it.
 """
 from __future__ import annotations
 
@@ -106,9 +107,17 @@ def modified_in_worktree(path: Path) -> bool:
     return bool(out and out.strip())
 
 
-def committed_issues(path: Path) -> set[int]:
+def committed_issues(path: Path, since: str | None = None) -> set[int]:
+    """Issues named in the commits that touched the baseline since ``since``
+    (the reference), or in the newest one with no reference. (#1362) Not
+    the newest alone: #1495 renamed two keys in the same baseline with no
+    growth, and the #1362 growth before it lost its link."""
     rel = path.resolve().relative_to(ROOT).as_posix()
-    out = _git("log", "-1", "--format=%s%n%b", "--", rel) or ""
+    out = None
+    if since:
+        out = _git("log", "--format=%s%n%b", f"{since}..HEAD", "--", rel)
+    if not out:
+        out = _git("log", "-1", "--format=%s%n%b", "--", rel) or ""
     return {int(n) for n in _ISSUE.findall(out)}
 
 
@@ -131,8 +140,8 @@ def assert_not_loosened(path: Path, measure: Callable[[dict], int], what: str) -
         f"with no declaration." + how)
     if modified_in_worktree(path):
         return
-    linked = covering & committed_issues(path)
+    linked = covering & committed_issues(path, since=ref)
     assert linked, (
         f"the {what} baseline grew {before} → {now} since {ref}; "
-        f"tests/{side} declares {sorted(covering)} but the newest commit "
-        f"touching the baseline names none of them." + how)
+        f"tests/{side} declares {sorted(covering)} but the commits that "
+        f"touched the baseline since {ref} name none of them." + how)

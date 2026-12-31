@@ -45,11 +45,13 @@ class TestAccumulator:
         assert r._solar_dark_s_today == 0.0
 
     def test_midnight_resets(self):
+        # (#1569) the reader starts a new date's count itself
         r = _reader()
-        r._accrue_solar_downtime(1000.0)
+        r._accrue_solar_downtime(1000.0, "2026-11-16")
         r._last_solar_dark = True
-        r._accrue_solar_downtime(1030.0)
-        r.reset_solar_downtime()
+        r._accrue_solar_downtime(1030.0, "2026-11-16")
+        assert r._solar_dark_s_today == 30.0
+        r._accrue_solar_downtime(1060.0, "2026-11-17")
         assert r._solar_dark_s_today == 0.0
 
     def test_a_short_flap_still_counts_its_cycle(self):

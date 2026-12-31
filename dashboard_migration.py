@@ -22,7 +22,7 @@ or rewrite the old config is saved to ``.storage/solar_energy_management.classic
 from __future__ import annotations
 
 import logging
-from typing import Any
+from typing import Any, TYPE_CHECKING, cast
 
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import issue_registry as ir
@@ -32,6 +32,9 @@ from .const import DOMAIN
 from .features.dashboard_generator import (
     NEXT_DASHBOARD_ICON, NEXT_DASHBOARD_PATH, NEXT_DASHBOARD_TITLE, DashboardGenerator,
 )
+
+if TYPE_CHECKING:
+    from homeassistant.config_entries import ConfigEntry
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -97,7 +100,7 @@ def _view_generated(view: Any, titles: frozenset[str]) -> bool:
     return isinstance(cards, list) and all(_card_generated(c) for c in cards)
 
 
-def classify(config: dict | None, titles: frozenset[str] | None = None) -> str:
+def classify(config: dict[str, Any] | None, titles: frozenset[str] | None = None) -> str:
     """``classic`` (generated, unedited), ``next`` (already the SEM dashboard)
     or ``edited``. ``titles`` = the view titles the generator can write
     (English plus its translations); default English only."""
@@ -125,7 +128,7 @@ def _translated_titles() -> frozenset[str]:
     return frozenset(t for lang in table.values() for k in keys if (t := lang.get(k)))
 
 
-def _live_dashboards(hass: HomeAssistant) -> dict:
+def _live_dashboards(hass: HomeAssistant) -> dict[str, Any]:
     ll_data = hass.data.get("lovelace")
     dashboards = getattr(ll_data, "dashboards", None)
     if dashboards is None and isinstance(ll_data, dict):
@@ -134,7 +137,8 @@ def _live_dashboards(hass: HomeAssistant) -> dict:
 
 
 async def _registered_paths(hass: HomeAssistant) -> set[str]:
-    data = await Store(hass, 1, "lovelace_dashboards").async_load() or {}
+    data: dict[str, Any]
+    data = await cast("Store[dict[str, Any]]", Store(hass, 1, "lovelace_dashboards")).async_load() or {}
     return {str(i.get("url_path")) for i in data.get("items") or []} | set(_live_dashboards(hass))
 
 
@@ -155,7 +159,7 @@ async def _save_next_in_place(hass: HomeAssistant, path: str) -> None:
     if live is not None and hasattr(live, "async_save"):
         await live.async_save(payload)
     else:
-        await Store(hass, 1, f"lovelace.{item_id}").async_save({"config": payload})
+        await cast("Store[dict[str, Any]]", Store(hass, 1, f"lovelace.{item_id}")).async_save({"config": payload})
     if item is None:
         return
     changes = {"icon": NEXT_DASHBOARD_ICON}
@@ -168,6 +172,7 @@ async def _save_next_in_place(hass: HomeAssistant, path: str) -> None:
             return
         except Exception:  # noqa: BLE001
             _LOGGER.debug("SEM migration: the running collection refused, using the file", exc_info=True)
+    store: Store[dict[str, Any]]
     store = Store(hass, 1, "lovelace_dashboards")
     data = await store.async_load() or {"items": []}
     for row in data.get("items", []):
@@ -185,7 +190,7 @@ def _raise_repair(hass: HomeAssistant, path: str) -> None:
     )
 
 
-async def async_retire_classic(hass: HomeAssistant, entry) -> str:
+async def async_retire_classic(hass: HomeAssistant, entry: ConfigEntry) -> str:
     """Run the one-time migration. Returns what it did: ``done`` (ran
     before), ``none``, ``next``, ``removed``, ``rewritten`` or ``kept``."""
     if entry.options.get(RETIRED_FLAG):
@@ -193,14 +198,15 @@ async def async_retire_classic(hass: HomeAssistant, entry) -> str:
     from .cleanup import async_dashboard_item
 
     row = await async_dashboard_item(hass, CLASSIC_PATH)  # found by URL; its config is stored under its id
-    stored = await Store(hass, 1, f"lovelace.{row['id']}").async_load() if row else None
+    stored: Any
+    stored = await cast("Store[dict[str, Any]]", Store(hass, 1, f"lovelace.{row['id']}")).async_load() if row else None
     titles = await hass.async_add_executor_job(_translated_titles) if stored else None
     verdict = classify((stored or {}).get("config"), titles) if stored else "none"
     result = "none" if verdict == "none" else verdict
     if verdict == "classic":
         # Keep a copy first, so a removal or rewrite can be undone by hand:
         # a layout-only edit (SEM cards moved or removed) reads as unedited.
-        await Store(hass, 1, COPY_KEY).async_save(
+        await cast("Store[dict[str, Any]]", Store(hass, 1, COPY_KEY)).async_save(
             {"url_path": CLASSIC_PATH, "item": row, "config": stored.get("config")})
         if NEXT_DASHBOARD_PATH in await _registered_paths(hass):
             from .cleanup import async_remove_dashboard

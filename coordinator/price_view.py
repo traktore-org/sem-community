@@ -17,7 +17,7 @@ Two QUESTIONS, not two rules (#1372 step 8):
 * **"Is hour T at a cheap level?"** — ``cheap_at(t)``, ``at(t)``. The
   planners' question. The provider answers for that hour's own day: it
   refuses a day with one rate and a tariff whose rates are equal (#994).
-* **"Is it worth acting now?"** — ``cheap_now()``, ``now()``. The live
+* **"Is it worth acting now?"** — ``now()``. The live
   gate's question: the level now, and only while the prices SEM can still
   act on differ (``price_signal.comparative_level``).
 
@@ -25,6 +25,12 @@ They must not be merged: the second looks at the prices from NOW on, so
 asked about Monday on a Sunday evening it hides Monday's cheap hours — the
 plan could not plan ahead. (``cheap_seen_from_now`` is that mix, kept for
 the one caller that has always asked it.)
+
+A third question, for one reader (#1362): **"when does the cheap RATE
+end?"** — ``dear_rate_from(t)``. The battery hold keeps the pack through a
+day with one price (a weekend under a two-rate tariff) for the next dear
+hour. It asks the rate word, which sees past the day; the two questions
+above still answer for the day, as before.
 
 The sun is NOT part of a price view: a sunny hour is cheap for the packer
 (``LedgerSlot.level_cheap``), but the tariff may still be at its peak.
@@ -36,7 +42,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from enum import Enum
-from typing import Any, Callable, Iterable, Optional, Union
+from typing import Any, Callable, Iterable, Optional, Union, cast
 
 from ..tariff.tariff_provider import PriceLevel
 from .price_signal import (
@@ -84,8 +90,8 @@ class PriceAnswer:
 def answer_for_level(level: Any) -> PriceAnswer:
     """The answer for a level SEM already resolved (a stamped string).
 
-    For callers that hold a level word, not a provider: the hints and the
-    energy assistant. None / empty is UNKNOWN, never cheap.
+    For callers that hold a level word, not a provider: the energy
+    assistant. None / empty is UNKNOWN, never cheap.
     """
     if not _name(level):
         return PriceAnswer(PriceState.UNKNOWN)
@@ -142,6 +148,12 @@ class PriceView:
         self._p = own if own is not None else provider
         self._clock = now      # kept for callers that pin a moment
 
+    @property
+    def provider(self) -> Any:
+        """The tariff that answers (identity only: to tell one tariff from
+        the next, never to ask it a price)."""
+        return self._p
+
     @classmethod
     def for_device(cls, device: Any, house_provider: Any,
                    device_tariffs: Any = None, now: Any = None,
@@ -162,7 +174,7 @@ class PriceView:
         if not callable(reader):
             return None
         try:
-            return reader()
+            return cast("Optional[datetime]", reader())
         except Exception:  # noqa: BLE001 — a provider that cannot say has no limit
             return None
 
@@ -267,7 +279,7 @@ class PriceView:
 
     def cheap_at(self, t: Optional[datetime]) -> bool:
         """The hour question: is hour ``t`` at a cheap level? ``t`` goes to
-        the provider as given (also None) — for now, ask ``cheap_now``."""
+        the provider as given (also None) — for now, ask ``now()``."""
         if hasattr(self._p, "get_price_level_at"):
             try:
                 lvl = self._p.get_price_level_at(t)
@@ -275,10 +287,6 @@ class PriceView:
                 return False
             return is_cheap_name(lvl)
         return False
-
-    def cheap_now(self) -> bool:
-        """The live question: is it cheap now, while prices still differ?"""
-        return is_cheap(self._p, None)
 
     def cheap_seen_from_now(self, t: Optional[datetime]) -> bool:
         """Hour ``t`` at a cheap level AND prices differing from now on —
@@ -308,6 +316,33 @@ class PriceView:
             return None
         return self.rate_cheap_at
 
+    def dear_rate_from(self, t: datetime,
+                       reach: timedelta = timedelta(days=8)
+                       ) -> Optional[datetime]:
+        """(#1362) When the tariff's cheap RATE next ends after ``t``: the
+        first quarter hour whose rate word is not cheap, within ``reach``.
+
+        For the hold that keeps the pack through a one-price day (a weekend
+        under a two-rate tariff): it names the hour the pack is kept for.
+        ``None`` when ``t`` is not at the cheap rate, when the tariff has no
+        rate word of its own (a dynamic tariff: its level already compares
+        the hours it knows), or when no dearer hour comes within ``reach``.
+        Eight days cover a week and a holiday beside it."""
+        if self.rate_cheap_fn() is None or not self.rate_cheap_at(t):
+            return None
+        hour = timedelta(hours=1)
+        top = t.replace(minute=0, second=0, microsecond=0)
+        steps = int(reach / hour)
+        for i in range(1, steps + 1):
+            if not self.rate_cheap_at(top + i * hour):
+                # the change sits inside the hour before: find its quarter
+                for q in (45, 30, 15):
+                    at = top + i * hour - timedelta(minutes=q)
+                    if at > t and not self.rate_cheap_at(at):
+                        return at
+                return top + i * hour
+        return None
+
     def has_cheap_rate(self) -> bool:
         """(#1385) Can the tariff call any hour cheap at all? A setting that
         waits for cheap hours is offered only then. Not ``tariff_mode ==
@@ -320,6 +355,30 @@ class PriceView:
             return reader() is True
         except Exception:  # noqa: BLE001 — a provider that cannot say has none
             return False
+
+    def coming_slots(self) -> list[tuple[datetime, Optional[float], bool]]:
+        """(#1506) The tariff's own coming price slots, the one in progress
+        first: ``(start, price, cheap)`` per slot, read in ONE pass over the
+        provider's list. ``price`` is what a planner reads for that slot
+        (``get_price_at``: with the grid surcharge), ``cheap`` the hour
+        question (``cheap_at``). Asking those two per slot walks the list
+        once per call. ``[]``: no list (a clock tariff), or it cannot be
+        read."""
+        try:
+            points = getattr(self._p.get_tariff_data(), "upcoming_prices", None) or []
+            all_in = getattr(self._p, "import_rate_for", None)
+            out: list[tuple[datetime, Optional[float], bool]] = []
+            for p in points:
+                ts = getattr(p, "timestamp", None)
+                if ts is None:
+                    continue
+                raw = getattr(p, "price", None)
+                price = (None if raw is None else
+                         float(all_in(raw)) if callable(all_in) else float(raw))
+                out.append((ts, price, is_cheap_name(getattr(p, "level", None))))
+            return sorted(out, key=lambda x: x[0])
+        except Exception:  # noqa: BLE001 — a list that cannot be read is no list
+            return []
 
     # ── comparing hours ───────────────────────────────────────────────
 

@@ -1,27 +1,27 @@
 # Security Policy
 
-## Supported Versions
+## Supported versions
 
-| Version | Supported |
-|---------|-----------|
-| 1.2.x   | Yes       |
-| < 1.2   | No        |
+| Version | Gets security fixes |
+|---|---|
+| The latest stable release | Yes |
+| The latest beta | Yes |
+| Older releases | No. Update first. |
 
-## Reporting a Vulnerability
+## Report a vulnerability
 
-If you discover a security vulnerability in SEM, please report it responsibly:
+1. **Do not open a public issue.**
+2. Use [GitHub Security Advisories](https://github.com/traktore-org/sem-community/security/advisories/new).
+3. Say what you found, how to repeat it, and what it could do.
 
-1. **Do NOT open a public issue**
-2. Email the maintainer or use [GitHub Security Advisories](https://github.com/traktore-org/sem-community/security/advisories/new)
-3. Include: description, steps to reproduce, potential impact
+You get an answer within 48 hours. The fix comes before any public text.
 
-We will respond within 48 hours and work on a fix before any public disclosure.
+## How SEM works with your system
 
-## Security Considerations
-
-SEM runs locally inside Home Assistant — no cloud, no external API calls. However:
-
-- **Observer mode**: When enabled, SEM never sends commands to hardware. Use this on test instances.
-- **Service calls**: SEM controls EV chargers and battery inverters via HA services. Ensure your HA instance is properly secured.
-- **Legionella prevention**: The forced heating cycle cannot be disabled — this is a safety feature, not a bug.
-- **No credentials stored**: SEM uses HA's built-in integrations for hardware access. It does not store API keys or passwords.
+- **Local.** SEM runs inside Home Assistant. It makes no internet requests of its own and stores no passwords or keys. Devices are reached through their own integrations.
+- **It controls hardware.** SEM commands chargers, inverters, batteries and loads through Home Assistant actions. Whoever can use your Home Assistant can use SEM. Protect it.
+- **Watch only.** A new install starts in observer mode ("Watch only"): SEM decides, but sends nothing to a device until you let it.
+- **Never a load.** SEM refuses to send a command to a camera, an alarm, a siren or a lock.
+- **AI assistants and voice.** Tools that change something work only while the *Voice commands* switch is on. Setup tools need an admin as well. [docs/AI_ASSISTANTS.md](docs/AI_ASSISTANTS.md) says who can do what.
+- **Bug reports.** The diagnostics download and the drafted bug report remove addresses, host names, tokens and emails. Read the file before you post it.
+- **Hot water.** The Legionella run cannot be turned off. This is on purpose.

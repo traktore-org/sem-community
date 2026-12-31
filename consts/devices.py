@@ -1,6 +1,6 @@
 """Device discovery patterns and load management constants for SEM."""
 import re as _re
-from typing import Final
+from typing import Final, Any
 
 # (#1419) LOAD_MANAGEMENT_DEVICE_PATTERNS lived here: the entity-id globs of
 # the old pattern discovery, which took any ``switch.*`` it could pair with a
@@ -50,7 +50,7 @@ CONFIDENCE_POOR: Final = 30         # Missing important components
 # ``homeassistant.turn_on``/``turn_off`` exactly as SG-Ready always has been.
 # A domain PRESENT is a VALUE domain: the user gives the ON and the OFF value
 # for that contact and SEM writes it verbatim.
-CONTACT_VALUE_SERVICES: Final[dict] = {
+CONTACT_VALUE_SERVICES: Final[dict[str, Any]] = {
     # domain: (service domain, service, payload key)
     "text":         ("text", "set_value", "value"),
     "input_text":   ("input_text", "set_value", "value"),
@@ -63,7 +63,7 @@ CONTACT_VALUE_SERVICES: Final[dict] = {
 # Every domain a SG-Ready contact may point at, in picker order: the two
 # toggle domains first (what every existing install uses), then the value
 # domains. Used by the config flow's EntitySelector for both contacts.
-SG_READY_CONTACT_DOMAINS: Final[list] = [
+SG_READY_CONTACT_DOMAINS: Final[list[Any]] = [
     "switch", "input_boolean",
 ] + list(CONTACT_VALUE_SERVICES)
 
@@ -122,7 +122,7 @@ CHARGE_PAUSE_WORDS: Final = frozenset({
     "session", "charge", "charger", "charging", "ev", "evse", "car"})
 
 
-def _name_words(name: object) -> set:
+def _name_words(name: object) -> set[str]:
     return set(_re.split(r"[^a-z0-9]+", str(name or "").lower())) - {""}
 
 

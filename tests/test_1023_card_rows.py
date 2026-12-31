@@ -425,21 +425,30 @@ async def test_more_than_two_hours_of_top_up_is_refused(
             {"charger_id": "ev_charger", "late_charge_min": 180}, blocking=True)
 
 
-def test_the_service_is_described_and_unloaded():
-    import ast
-
+def test_the_service_is_described_and_stays_over_an_unload():
     import yaml
     described = yaml.safe_load((ROOT / "services.yaml").read_text(encoding="utf-8"))
     assert "set_charger_departure" in described
     fields = set(described["set_charger_departure"]["fields"])
     assert fields == {"charger_id", "by_weekday", "one_block", "late_charge_min"}
+    # (#1523) registered once, in async_setup; the unload removes no action
+    import ast
     tree = ast.parse((ROOT / "__init__.py").read_text(encoding="utf-8"))
-    unloaded = [n for n in ast.walk(tree) if isinstance(n, ast.Tuple)
-                and any(isinstance(e, ast.Constant)
-                        and e.value == "start_battery_boost" for e in n.elts)]
-    assert unloaded and all(
-        any(isinstance(e, ast.Constant) and e.value == "set_charger_departure"
-            for e in n.elts) for n in unloaded)
+    funcs = {n.name: n for n in tree.body if isinstance(n, ast.AsyncFunctionDef)}
+
+    def _service_calls(func, attr):
+        return [n for n in ast.walk(func)
+                if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute)
+                and n.func.attr == attr
+                and isinstance(n.func.value, ast.Attribute)
+                and n.func.value.attr == "services"]
+
+    registered = [c.args[1].value
+                  for c in _service_calls(funcs["_async_register_services"],
+                                          "async_register")
+                  if len(c.args) > 1 and isinstance(c.args[1], ast.Constant)]
+    assert "set_charger_departure" in registered
+    assert not _service_calls(funcs["async_unload_entry"], "async_remove")
 
 
 def test_the_refusals_are_translated():

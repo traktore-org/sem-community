@@ -4,7 +4,7 @@ Read-only, any user may ask: the rows are the same ones the logbook shows.
 """
 from __future__ import annotations
 
-from typing import Any, Optional
+from typing import Any, Optional, TYPE_CHECKING
 
 import voluptuous as vol
 from homeassistant.components import websocket_api
@@ -12,6 +12,9 @@ from homeassistant.core import HomeAssistant, callback
 
 from .const import DOMAIN
 from .coordinator.decision_log import DECISION_LOG_SIZE, DecisionLog
+
+if TYPE_CHECKING:
+    from homeassistant.components.websocket_api import ActiveConnection
 
 WS_DECISION_LOG = f"{DOMAIN}/decision_log"
 
@@ -35,7 +38,7 @@ def _log_for(hass: HomeAssistant, entry_id: Optional[str]) -> Optional[DecisionL
     vol.Optional("entry_id"): str,
 })
 @callback
-def ws_decision_log(hass: HomeAssistant, connection, msg: dict[str, Any]) -> None:
+def ws_decision_log(hass: HomeAssistant, connection: ActiveConnection, msg: dict[str, Any]) -> None:
     """Every kept record, newest first."""
     log = _log_for(hass, msg.get("entry_id"))
     if log is None:

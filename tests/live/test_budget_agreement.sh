@@ -14,8 +14,9 @@
 # What we assert:
 #
 #   1. published `sensor.sem_calculated_current` matches
-#      `floor(sensor.sem_available_power / 690)` within ±1 A
-#      tolerance. This is the canonical
+#      `floor(sensor.sem_available_power / (230 × phases))` within ±1 A,
+#      on one or three phases (#1476), or sits below it at the charger's
+#      own maximum (#1477: no fixed 16 A). This is the canonical
 #      ``EVBudget.current_a == floor(net_w / V·phases)`` relationship —
 #      built into ``_watts_to_amps``. If it drifts, the publish path
 #      diverged from the canonical method again.
@@ -57,41 +58,47 @@ done
 # Assertion 1: amps/watts relationship matches `_watts_to_amps`.
 # ──────────────────────────────────────────────────────────────────────
 
-# Expected: floor(net_w / (230 * 3)) = floor(net_w / 690), clamped to [0,16].
-expected_a=$(python3 -c "
+# Expected: floor(net_w / (230 * phases)) on three phases (690) or one
+# (230, #1476). The amps stop at the charger's own maximum (#1477), which
+# this script cannot read: amps of at least 6 A below the one-phase
+# reading may be that maximum, not a drift.
+verdict=$(python3 -c "
 import math
 try:
     w = float('$avail_w')
-    a = max(0, min(16, math.floor(w / 690)))
-    print(a)
+    a = round(float('$calc_a'))
 except Exception:
     print('err')
+else:
+    three = max(0, math.floor(w / 690))
+    one = max(0, math.floor(w / 230))
+    ok = (abs(a - three) <= 1 or abs(a - one) <= 1
+          or (6 <= a < one))
+    print(('ok ' if ok else 'bad ') + str(three))
 ")
+expected_a=${verdict#* }
 actual_a=$(printf '%.0f' "$calc_a" 2>/dev/null || echo err)
 
-if [[ "$expected_a" == "err" || "$actual_a" == "err" ]]; then
+if [[ "$verdict" == "err" || "$actual_a" == "err" ]]; then
     _log "SKIP: couldn't parse budget values as numbers"
     exit 0
 fi
 
-# Allow ±1 A tolerance for the boundary case where the publish path
-# rounds slightly differently from the canonical floor (shouldn't
-# happen post-Phase B, but the live system has measurement noise).
-diff=$(( actual_a - expected_a ))
-abs_diff=$(( diff < 0 ? -diff : diff ))
-
-if (( abs_diff > 1 )); then
+# ±1 A tolerance for the boundary case where the publish path rounds
+# slightly differently from the canonical floor (shouldn't happen
+# post-Phase B, but the live system has measurement noise).
+if [[ "$verdict" == bad* ]]; then
     echo "✗ FAIL: published calc_current diverges from published available_power" >&2
     echo "        sensor.sem_calculated_current = ${calc_a} A" >&2
     echo "        sensor.sem_available_power    = ${avail_w} W" >&2
-    echo "        floor(${avail_w}/690) expected ${expected_a} A, got ${actual_a} A" >&2
+    echo "        floor(${avail_w}/690) = ${expected_a} A (or /230), got ${actual_a} A" >&2
     echo "" >&2
     echo "        The publish path is computing the amps from somewhere" >&2
     echo "        other than the canonical EVBudget.current_a. Phase B" >&2
     echo "        unification has come undone." >&2
     exit 1
 fi
-_log "✓ amps/watts agree: floor(${avail_w}/690)=${expected_a} matches ${actual_a}"
+_log "✓ amps/watts agree: ${actual_a} A for ${avail_w} W (floor /690 = ${expected_a})"
 
 # ──────────────────────────────────────────────────────────────────────
 # Assertion 2: surplus strategies don't leak grid (conditional).

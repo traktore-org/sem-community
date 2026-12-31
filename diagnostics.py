@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import logging
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
+from collections.abc import Callable
 
 from homeassistant.components.diagnostics import async_redact_data
 from homeassistant.config_entries import ConfigEntry
@@ -15,6 +16,7 @@ from .utils.redact import collect_values, own_id_maps, scrub_payload, scrub_text
 from .coordinator import SEMCoordinator
 from .coordinator.install_modules import presence_of, presence_summary
 from .features.device_axes import has_control_handle, may_actuate, user_hands_off
+from .coordinator.units import power_state_to_watts
 from .ha_energy_reader import battery_units, unit_soc_sensor, unsourced_counters
 
 _LOGGER = logging.getLogger(__name__)
@@ -70,13 +72,36 @@ _LOG_MAX_LINES = 80           # return up to 80 matching lines
 _LOG_NEEDLE = "solar_energy_management"
 
 
-def _dict_or_none(value):
+def _home_meter(hass: HomeAssistant, coordinator: Any,
+                data: dict[str, Any]) -> dict[str, Any] | None:
+    """(#1518) The whole-home meter of the Energy settings beside SEM's own
+    sum, to read only. SEM decides nothing on it: the meter counts the car
+    and, by its wiring, the battery; SEM's house value leaves the car out."""
+    meter = getattr(getattr(coordinator, "_ed_raw_config", None),
+                    "home_meter_power", None)
+    if not isinstance(meter, str) or not meter:
+        return None
+    home, ev = data.get("home_consumption_power"), data.get("ev_power")
+    known = all(isinstance(v, (int, float)) and not isinstance(v, bool)
+                for v in (home, ev))
+    return {
+        "meter_sensor": meter,
+        "meter_w": power_state_to_watts(hass.states.get(meter)),
+        "sem_home_w": home,
+        "sem_ev_w": ev,
+        "sem_home_plus_ev_w": home + ev if known else None,   # type: ignore[operator]  # known says both are numbers
+        "note": ("The meter counts the car and, depending on the wiring, the "
+                 "battery's charge power. SEM's house value leaves the car out."),
+    }
+
+
+def _dict_or_none(value: Any) -> dict[str, Any] | None:
     """(#967) A plain dict, or None — a MagicMock, a stale object, anything
     else reads as "not there" rather than as a serialisation error."""
     return dict(value) if isinstance(value, dict) else None
 
 
-def _call_dict_or_none(fn):
+def _call_dict_or_none(fn: Any) -> dict[str, Any] | None:
     """(#967) ``fn()`` when it is callable and answers a dict; else None."""
     if not callable(fn):
         return None
@@ -140,7 +165,7 @@ def _foreign_logs(hass: HomeAssistant) -> list[str]:
     return []
 
 
-def _decision_log_records(coordinator, stand_ins: dict | None = None) -> list:
+def _decision_log_records(coordinator: Any, stand_ins: dict[str, Any] | None = None) -> list[Any]:
     """(#1084) The decision log's ring buffer; empty when there is none.
 
     Each record's ``name`` is the SAME box-name privacy class #1092
@@ -162,14 +187,14 @@ def _decision_log_records(coordinator, stand_ins: dict | None = None) -> list:
         return []
     from .hardware_detection import redact_box_names
 
-    def _to_device_name(r):
+    def _to_device_name(r: dict[str, Any]) -> dict[str, Any]:
         if isinstance(r, dict) and "name" in r:
             out = {k: v for k, v in r.items() if k != "name"}
             out["device_name"] = r["name"]
             return out
         return r
 
-    def _back_to_name(r):
+    def _back_to_name(r: Any) -> Any:
         if isinstance(r, dict) and "device_name" in r:
             out = {k: v for k, v in r.items() if k != "device_name"}
             out["name"] = r["device_name"]
@@ -178,15 +203,6 @@ def _decision_log_records(coordinator, stand_ins: dict | None = None) -> list:
 
     redacted = redact_box_names([_to_device_name(r) for r in records], stand_ins=stand_ins)
     return [_back_to_name(r) for r in redacted]
-
-
-async def _pacing_actuation(hass: HomeAssistant, coordinator) -> dict:
-    """(#820) The charge-pacing register truth; never raises."""
-    try:
-        from .coordinator.battery_diag import pacing_actuation_diag
-        return await pacing_actuation_diag(hass, coordinator)
-    except Exception as exc:  # noqa: BLE001
-        return {"error": str(exc)}
 
 
 async def _get_recent_sem_logs(hass: HomeAssistant) -> list[str]:
@@ -346,6 +362,7 @@ REDACT_BATTERY_SIGN_KEYS = {
     "battery_power_sensor", "sensor", "counters",
     "charge_counters", "discharge_counters",
     "user_flip_sensors",               # (#1375) the batteries the user flipped
+    "user_flip_sensor",                # (#1520) the sensor the flip was set on
 }
 
 # (#1294) …and in the grid-sign block. ``grid_source_kind`` keeps the shape.
@@ -356,13 +373,58 @@ REDACT_GRID_SIGN_KEYS = {
 }
 
 
-def _safe(fn):
+def _safe(fn: Callable[[], dict[str, dict[str, int]]] | Callable[[], list[dict[str, Any]]]) -> Any:
     """Evaluate a diagnostics accessor; a broken internal must never take
     the whole download down (the download IS the debugging tool)."""
     try:
         return fn()
     except Exception as e:  # noqa: BLE001
         return f"unavailable ({e})"
+
+
+def _forecast_ledger_view(coordinator: Any) -> dict[str, Any]:
+    """(#1569) Why the forecast's "N of 7 days" stands where it does.
+
+    The last 7 days of the active forecast ledger, by date: the forecast
+    kept for each horizon, the day's solar kWh, and whether the day was
+    left out because the solar reading was missing in daylight. Beside
+    them, the reader's dark minutes and the date they belong to. Dates
+    and numbers only, no entity ids. Never raises: the download is the
+    debugging tool.
+    """
+    try:
+        return _ledger_view(coordinator)
+    except Exception as e:  # noqa: BLE001
+        return {"error": f"unavailable ({e})"}
+
+
+def _ledger_view(coordinator: Any) -> dict[str, Any]:
+    from homeassistant.util import dt as dt_util
+
+    led = getattr(coordinator, "_forecast_ledger", None)
+    days: list[dict[str, Any]] = []
+    if led is not None:
+        # the ledger also holds tomorrow and the day after (forecast only)
+        today = dt_util.now().date().isoformat()
+        for day in [d for d in led.days() if d <= today][-7:]:
+            days.append({
+                "date": day,
+                "today_kwh": led.forecast_for(day, 0),
+                "tomorrow_kwh": led.forecast_for(day, 1),
+                "d2_kwh": led.forecast_for(day, 2),
+                "actual_kwh": led.actual_for(day),
+                "dark": led.is_dark(day),
+            })
+    reader = getattr(coordinator, "_sensor_reader", None)
+    dark_s = getattr(reader, "_solar_dark_s_today", None)
+    return {
+        "days": days,
+        "days_d1": None if led is None else led.settled_samples(1),
+        "days_d2": None if led is None else led.settled_samples(2),
+        "solar_dark_min_today": (None if dark_s is None
+                                 else round(float(dark_s) / 60.0, 1)),
+        "solar_dark_day": getattr(reader, "_solar_dark_day", None),
+    }
 
 
 async def async_get_config_entry_diagnostics(
@@ -426,7 +488,7 @@ async def async_get_config_entry_diagnostics(
         # reports diagnosable at a glance.
         derived = getattr(ed_config, "derived_power", {}) or {}
 
-        def _power_source(kind: str, entity_id) -> str | None:
+        def _power_source(kind: str, entity_id: str) -> str | None:
             if kind in derived:
                 return "derived"
             return "stat_rate" if entity_id else None
@@ -443,7 +505,7 @@ async def async_get_config_entry_diagnostics(
         #   (b) one of the entities is unavailable / returns non-numeric.
         # Capturing the lists + each entity's current state makes the
         # triage one-shot from the diagnostics dump alone.
-        def _read_state(eid):
+        def _read_state(eid: str) -> dict[str, Any] | None:
             if not eid:
                 return None
             s = hass.states.get(eid)
@@ -457,6 +519,7 @@ async def async_get_config_entry_diagnostics(
             if isinstance(p, (list, tuple))]
         unit_counters = getattr(ed_config, "battery_unit_counters", None)
         derived_units = getattr(ed_config, "derived_units", None)
+        per_source_lists: dict[str, Any]
         per_source_lists = {
             "solar_power_list": list(getattr(ed_config, "solar_power_list", []) or []),
             "battery_power_list": list(getattr(ed_config, "battery_power_list", []) or []),
@@ -498,7 +561,7 @@ async def async_get_config_entry_diagnostics(
             eid = picked or _found_soc.get(unit)
             per_source_readings["battery_soc"][unit] = {
                 "entity": eid, "picked_in_ha": bool(picked),
-                **(_read_state(eid) or {})}
+                **(_read_state(eid) or {})}  # type: ignore[arg-type]  # no entity reads as no entity
 
         ed_info = {
             "has_solar": ed_config.has_solar,
@@ -586,26 +649,9 @@ async def async_get_config_entry_diagnostics(
             },
         }
 
-    # PV string discovery result (#379 triage support).
-    # The discover_pv_strings_from_registry result lives on
-    # ``coordinator._sensor_reader._pv_strings`` (direct-power form)
-    # AND ``coordinator._sensor_reader._pv_vi_pairs`` (V+I synthesis
-    # form). When a user reports "PV2 is empty in the dashboard", the
-    # gap is almost always either:
-    #   * Discovery returned empty → ``_pv_strings = {}``
-    #   * Discovery returned 1 entry → fallback to multi-inverter
-    #     didn't fire (would have produced N entries)
-    #   * Both populated correctly → bug is in the dashboard card
-    #     rendering (not in this layer)
-    pv_strings_info = {}
-    if reader:
-        pv_strings_info = {
-            "discovered_direct": dict(getattr(reader, "_pv_strings", {}) or {}),
-            "discovered_vi_pairs": {
-                k: list(v) for k, v in
-                (getattr(reader, "_pv_vi_pairs", None) or {}).items()
-            },
-        }
+    # PV string discovery result (#379 triage support): see
+    # ``pv_strings_diagnostics``.
+    pv_strings_info = pv_strings_diagnostics(reader) if reader else {}
 
     # Per-charger adapter state (#357 triage support).
     # Surface the brand the adapter resolved to + the brand-specific
@@ -690,7 +736,7 @@ async def async_get_config_entry_diagnostics(
     # (``LIMIT_DISCHARGE — ev_charging → 1200W``).
     battery_info: dict[str, Any] = {}
     try:
-        full_cfg = {**(entry.data or {}), **(entry.options or {})}
+        full_cfg = {**(entry.data or cast("dict[str, Any]", {})), **(entry.options or cast("dict[str, Any]", {}))}
         sched = getattr(coordinator, "_battery_charge_scheduler", None)
         _adapters = getattr(coordinator, "_battery_adapters", None)
         _adapters = _adapters if isinstance(_adapters, dict) else {}
@@ -718,7 +764,7 @@ async def async_get_config_entry_diagnostics(
                 "battery_slot_units": full_cfg.get("battery_slot_units"),
                 # (#1071) which of the two stores above drives the batteries
                 "battery_control_slugs": (
-                    list(coordinator.battery_control_slugs)
+                    list(coordinator.battery_control_slugs)  # type: ignore[arg-type]  # isinstance on the next line
                     if isinstance(getattr(coordinator, "battery_control_slugs", None), tuple)
                     else None),
                 "battery_discharge_protection_enabled": full_cfg.get(
@@ -765,6 +811,10 @@ async def async_get_config_entry_diagnostics(
         _held = getattr(coordinator, "_battery_hold_record_obj", None)
         if isinstance(_held, ForcedChargeRecord):
             battery_info["battery_hold_running"] = _held.snapshot()
+            # (#1362) a put-back the select shows and the battery has not
+            # confirmed, and the last writes with what followed
+            battery_info["battery_put_back_watch"] = _held.watch_snapshot()
+            battery_info["battery_hold_events"] = _held.events.snapshot()
         # #709 — Deye forced-grid-charge observability. Read-only. Keep the
         # generic payload unchanged when no Deye adapter exists.
         deye_info = _build_deye_diagnostics(_adapters)
@@ -819,7 +869,7 @@ async def async_get_config_entry_diagnostics(
     from .hardware_detection import redact_box_names
     # (#1092 sibling fix) the same stand-in table as decision_log below,
     # so one box reads as the same box_N in both sections.
-    _box_stand_ins: dict = {}
+    _box_stand_ins: dict[str, Any] = {}
     detection = redact_box_names(detection, in_ids=True, stand_ins=_box_stand_ins)
 
     payload = {
@@ -927,18 +977,12 @@ async def async_get_config_entry_diagnostics(
         },
         "battery_control": battery_info,
         "surplus": surplus_info,
-        # (#653) Appliance schedules — the run state machine and the #426
-        # transition telemetry. ``None`` on the vast majority of installs,
-        # which never call ``schedule_appliance``. This is the READER for
-        # ``diag_appliance_schedules``: publishing the summary into
-        # ``coordinator.data`` with nothing consuming it would repeat the
-        # exact defect this issue fixes.
-        "appliance_schedules": data.get("diag_appliance_schedules"),
         "load_management": load_info,
         "ev_stability": ev_stability,
         "external_control": _safe(
             lambda: coordinator._external_control.rows()) or [],
         "energy_dashboard": ed_info,
+        "home_meter": _home_meter(hass, coordinator, data),   # (#1518)
         "grid_sign": async_redact_data(grid_sign_info, REDACT_GRID_SIGN_KEYS),
         "battery_sign": async_redact_data(
             battery_sign_info, REDACT_BATTERY_SIGN_KEYS),
@@ -1003,6 +1047,8 @@ async def async_get_config_entry_diagnostics(
             "corrected_floor": data.get("forecast_corrected_floor"),
             "intraday_forecast": bool((getattr(coordinator, "config", None) or {})
                                       .get("intraday_forecast", False)),
+            # (#1569) the ledger behind "N of 7 days", day by day
+            "ledger": _forecast_ledger_view(coordinator),
         },
         # (#1088) grid CO2 intensity for the CO2 books: where it comes from
         # (configured / detected / none — never the id), the value, whether
@@ -1059,9 +1105,8 @@ async def async_get_config_entry_diagnostics(
         },
         "recent_logs": recent_logs,
         # (#820) other integrations' warnings that name an entity SEM writes
-        # to — a refused charge limit is logged there, never by SEM
+        # to — a refused write is logged there, never by SEM
         "foreign_logs": _foreign_logs(hass),
-        "pacing_actuation": await _pacing_actuation(hass, coordinator),
     }
     # (#1442) One scrubber over the whole file — config, options and the log
     # lines alike. The ids the config section hides are hidden in the logs
@@ -1076,4 +1121,22 @@ async def async_get_config_entry_diagnostics(
     for key in ("recent_logs", "foreign_logs"):
         payload[key] = [scrub_text(line, _maps=log_maps)
                         for line in payload[key]]
-    return scrub_payload(payload)
+    return cast("dict[str, Any]", scrub_payload(payload))
+
+def pv_strings_diagnostics(reader: Any) -> dict[str, Any]:
+    """(#379) The discovered PV string sources, split by kind.
+
+    ``SensorReader._pv_strings`` holds both kinds in one dict: a direct power
+    sensor as a string, a voltage + current pair as a tuple. The diagnostics
+    read a ``_pv_vi_pairs`` field that never existed (only a test fake had
+    it), so the pairs always showed empty (a ruflo review, 03.12.2026).
+    When a user reports "PV2 is empty in the dashboard", this tells whether
+    discovery found nothing, found one entry, or found both."""
+    direct: dict[str, Any] = {}
+    pairs: dict[str, Any] = {}
+    for slot, source in (getattr(reader, "_pv_strings", None) or {}).items():
+        if isinstance(source, (tuple, list)):
+            pairs[slot] = list(source)
+        else:
+            direct[slot] = source
+    return {"discovered_direct": direct, "discovered_vi_pairs": pairs}

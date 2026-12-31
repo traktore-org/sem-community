@@ -10,9 +10,10 @@ by the raiser.
 """
 from __future__ import annotations
 
+from typing import TYPE_CHECKING, Any
+
 import voluptuous as vol
 
-from homeassistant import data_entry_flow
 from homeassistant.components.repairs import RepairsFlow
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import selector
@@ -20,6 +21,9 @@ from homeassistant.helpers import selector
 from .const import DOMAIN
 from .coordinator.battery_controls import rename_battery_unit
 from .coordinator.battery_sensor_check import apply_replacements, candidates
+
+if TYPE_CHECKING:
+    from homeassistant.components.repairs import RepairsFlowResult
 
 # The three report-side keys (#831's split). Everything else keeps the plain
 # ignore flow HA gives non-fixable issues.
@@ -33,13 +37,13 @@ _COPYABLE = (
 class SEMContextCopyFlow(RepairsFlow):
     """One step: show the context, confirm to dismiss."""
 
-    def __init__(self, data: dict | None) -> None:
+    def __init__(self, data: dict[str, Any] | None) -> None:
         self._data = dict(data or {})
 
-    async def async_step_init(self, user_input=None) -> data_entry_flow.FlowResult:
+    async def async_step_init(self, user_input: dict[str, Any] | None = None) -> RepairsFlowResult:
         return await self.async_step_confirm()
 
-    async def async_step_confirm(self, user_input=None) -> data_entry_flow.FlowResult:
+    async def async_step_confirm(self, user_input: dict[str, Any] | None = None) -> RepairsFlowResult:
         if user_input is not None:
             return self.async_create_entry(data={})
         return self.async_show_form(
@@ -67,17 +71,17 @@ class SEMBatteryFixFlow(RepairsFlow):
     follow its power sensor to the new one.
     """
 
-    def __init__(self, data: dict | None) -> None:
+    def __init__(self, data: dict[str, Any] | None) -> None:
         data = dict(data or {})
         self._rows = [r for r in data.get("rows") or [] if r.get("editable")]
         self._missing = str((data.get("placeholders") or {}).get("missing", ""))
         self._chosen: dict[str, str] = {}
         self._at = 0
 
-    async def async_step_init(self, user_input=None) -> data_entry_flow.FlowResult:
+    async def async_step_init(self, user_input: dict[str, Any] | None = None) -> RepairsFlowResult:
         return await self.async_step_pick()
 
-    async def async_step_pick(self, user_input=None) -> data_entry_flow.FlowResult:
+    async def async_step_pick(self, user_input: dict[str, Any] | None = None) -> RepairsFlowResult:
         if user_input is not None:
             new = str(user_input.get("replacement") or "").strip()
             if new:
@@ -102,7 +106,7 @@ class SEMBatteryFixFlow(RepairsFlow):
             },
         )
 
-    def _finish(self) -> data_entry_flow.FlowResult:
+    def _finish(self) -> RepairsFlowResult:
         entries = self.hass.config_entries.async_entries(DOMAIN)
         if not self._chosen or not entries:
             return self.async_abort(reason="nothing_chosen")
@@ -121,13 +125,13 @@ class SEMBatteryFixFlow(RepairsFlow):
 class SEMClassicDashboardFlow(RepairsFlow):
     """(#1321) Offer to delete the classic dashboard the user had edited."""
 
-    def __init__(self, data: dict | None) -> None:
+    def __init__(self, data: dict[str, Any] | None) -> None:
         self._path = str((data or {}).get("path") or "sem-dashboard")
 
-    async def async_step_init(self, user_input=None) -> data_entry_flow.FlowResult:
+    async def async_step_init(self, user_input: dict[str, Any] | None = None) -> RepairsFlowResult:
         return await self.async_step_confirm()
 
-    async def async_step_confirm(self, user_input=None) -> data_entry_flow.FlowResult:
+    async def async_step_confirm(self, user_input: dict[str, Any] | None = None) -> RepairsFlowResult:
         if user_input is not None:
             from .cleanup import async_remove_dashboard
             await async_remove_dashboard(self.hass, self._path)
@@ -137,7 +141,7 @@ class SEMClassicDashboardFlow(RepairsFlow):
 
 
 async def async_create_fix_flow(
-    hass: HomeAssistant, issue_id: str, data: dict | None,
+    hass: HomeAssistant, issue_id: str, data: dict[str, Any] | None,
 ) -> RepairsFlow:
     """HA's entry point — every SEM fixable issue routes here."""
     if issue_id == "classic_dashboard_kept":

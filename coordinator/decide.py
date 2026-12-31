@@ -32,16 +32,19 @@ model. Until then this is exercised only by its own tests.
 """
 from __future__ import annotations
 
+from . import charger_owner as _SRC  # (#1462) precedence names live in the owner
 import logging
 from abc import ABC, abstractmethod
 from dataclasses import replace
-from typing import Dict, Optional
+from typing import Dict, Optional, Any, cast
+from collections.abc import Mapping
 
 from ..consts.core import DEFAULT_MAX_CHARGING_CURRENT, DEFAULT_PEAK_HYSTERESIS
 from ..consts.states import ChargingState as _CS
 from . import reason_codes as RC
 from .watts_per_amp import amps_that_fit, predict_watts
 from .charger_types import (
+    assist_gate_open,
     ChargerDecision,
     ChargerIntent,
     ChargerView,
@@ -51,7 +54,7 @@ from .charger_types import (
 from .energy_reclaim import ev_reclaims_battery_charge
 from .thin_sun import (
     PACK_FEEDS_CAR_BELOW_BUFFER_W, PACK_FEEDS_CAR_W, PACK_GATE_RUN_EXTRA_W,
-    blended_price, thin_sun_verdict,
+    blended_price, no_cheaper_hour_verdict, thin_sun_verdict,
 )
 from .price_view import (  # (#1372) one place judges a price level
     NOT_CHEAP_LEVELS as _NOT_CHEAP_LEVELS,  # noqa: F401 (#994 test)
@@ -62,7 +65,7 @@ from .price_view import (  # (#1372) one place judges a price level
 _LOGGER = logging.getLogger(__name__)
 
 
-def _cw(watts) -> int:
+def _cw(watts: float) -> int:
     """(#829) A live watt figure for a REASON string, in 100 W steps.
 
     Reasons explain a decision; they ride the attributes of
@@ -121,7 +124,7 @@ SOLAR_STATE_BY_INTENT: Dict[ChargerIntent, str] = {
 }
 
 
-def solar_state_from_decision(intent, *, soc_ceiling_reached: bool) -> str:
+def solar_state_from_decision(intent: Any, *, soc_ceiling_reached: bool) -> str:
     """The charger's day state, said from what the decision does.
 
     (#1403) The state names only what the intent carries. ``CHARGE_MAX``
@@ -138,7 +141,7 @@ def solar_state_from_decision(intent, *, soc_ceiling_reached: bool) -> str:
     return SOLAR_STATE_BY_INTENT.get(intent, _CS.SOLAR_IDLE)
 
 
-def solar_charge_display_override(intent, drawing: bool,
+def solar_charge_display_override(intent: Any, drawing: bool,
                                   no_draw_elapsed_s: float,
                                   grace_s: float = 90.0) -> Optional[str]:
     """Cosmetic per-charger display state for solar charging.
@@ -250,10 +253,8 @@ def self_consumption_surplus_w(view: ChargerView, *,
     just want the surplus leave it alone.
     """
     f = view.fleet
-    # #743 — granted curtailment watts count exactly like measured
-    # solar: an export-limited inverter clamps production to
-    # consumption, and the probe's grant is the bootstrap that lets
-    # the array show what it can actually deliver.
+    # (#1080) granted watts count exactly like measured solar: the
+    # closed-meter grant fills the gap up to the car's start power.
     available = (
         f.solar_w + f.curtailment_grant_w - f.home_w - f.solar_committed_w
     )
@@ -376,7 +377,7 @@ def _battery_assist_split(view: ChargerView) -> tuple[float, float]:
     # keeps one job — selling forecast surplus to the grid, where no device
     # mode carries the consent. The budget (spendable > 0, tonight's floor)
     # stays the SAFETY either way.
-    if surplus < f.battery_assist_min_surplus_w:
+    if not assist_gate_open(surplus, f.battery_assist_min_surplus_w):
         # (#892) a morning window the user opened is consent AND budget: the
         # pack is spent into the car on purpose, bounded by the drain floor
         # decide_battery enforces — so the solar gate does not apply.
@@ -461,10 +462,10 @@ def _relabel(decision: ChargerDecision, mode: str, prefix: str) -> ChargerDecisi
     the configured mode and why it delegated.
     """
     # (#1174) a new label, not a new decision: the inner why stands
-    return rewrite(
+    return cast("ChargerDecision", rewrite(
         decision, mode=mode, reason=f"{prefix} — {decision.reason}",
         reason_code=decision.reason_code,
-    )
+    ))
 
 
 #: The ladder walk's ceiling before the actuator's own clamp — no charger
@@ -472,7 +473,7 @@ def _relabel(decision: ChargerDecision, mode: str, prefix: str) -> ChargerDecisi
 _LADDER_TOP = 80
 
 
-def amps_from_watts(watts: float, phases: int, voltage: int, table=None) -> int:
+def amps_from_watts(watts: float, phases: int, voltage: int, table: Mapping[int, float] | None = None) -> int:
     """Watts → whole amps (round down). The actuator (Step 4)
     clamps to ``[min_current_a, max_current_a]``.
 
@@ -486,7 +487,7 @@ def amps_from_watts(watts: float, phases: int, voltage: int, table=None) -> int:
     return amps_that_fit(table, watts, float(denom), max_amps=_LADDER_TOP)
 
 
-def effective_min_amps(cfg: dict, fallback: int = 6) -> int:
+def effective_min_amps(cfg: Any, fallback: int = 6) -> int:
     """Effective per-charger minimum current.
 
     Combines two SEM-side floors via three-way max (ADR 0010 pattern 3,
@@ -627,7 +628,7 @@ def _idle_bridgeable(view: ChargerView) -> tuple[bool, str]:
     return True, ""
 
 
-def _assist_blocked_why(f) -> str:
+def _assist_blocked_why(f: FleetContext) -> str:
     """(#983) Why the home battery may not assist the EV this cycle — the
     disjunct that actually fired, or ``""`` when it may.
 
@@ -711,7 +712,8 @@ class AlwaysMaxMode(ModeStrategy):
                 charger_id=view.power.charger_id,
                 mode="always_max",
                 intent=ChargerIntent.IDLE,
-                reason="always_max mode but EV disconnected",
+                # CAUSE: car_absent above — the plug answers "no car" (#1471)
+                reason="always_max: no car plugged in",
                 reason_code=RC.CHARGER_NO_CAR,
             )
         cfg = view.config if isinstance(view.config, dict) else {}
@@ -758,7 +760,8 @@ class SolarOnlyMode(ModeStrategy):
             return ChargerDecision(
                 charger_id=cid, mode="solar_only",
                 intent=ChargerIntent.IDLE,
-                reason="solar_only mode but EV disconnected",
+                # CAUSE: car_absent above — the plug answers "no car" (#1471)
+                reason="solar_only: no car plugged in",
                 reason_code=RC.CHARGER_NO_CAR,
             )
 
@@ -1024,7 +1027,8 @@ class MinPlusSolarMode(ModeStrategy):
             return ChargerDecision(
                 charger_id=cid, mode="min_plus_solar",
                 intent=ChargerIntent.IDLE,
-                reason="min_plus_solar but EV disconnected",
+                # CAUSE: car_absent above — the plug answers "no car" (#1471)
+                reason="min_plus_solar: no car plugged in",
                 reason_code=RC.CHARGER_NO_CAR,
             )
 
@@ -1058,7 +1062,8 @@ class MinPlusSolarMode(ModeStrategy):
             return ChargerDecision(
                 charger_id=cid, mode=mode_name,
                 intent=ChargerIntent.IDLE,
-                reason=f"{mode_name} day: EV disconnected",
+                # CAUSE: car_absent above — the plug answers "no car" (#1471)
+                reason=f"{mode_name}: no car plugged in",
                 reason_code=RC.CHARGER_NO_CAR,
             )
         zone = fleet_soc_zone(f)
@@ -1233,7 +1238,8 @@ class SolarPlusBatteryMode(ModeStrategy):
             return ChargerDecision(
                 charger_id=cid, mode="solar_plus_battery",
                 intent=ChargerIntent.IDLE,
-                reason="solar_plus_battery but EV disconnected",
+                # CAUSE: car_absent above — the plug answers "no car" (#1471)
+                reason="solar_plus_battery: no car plugged in",
                 reason_code=RC.CHARGER_NO_CAR,
             )
 
@@ -1312,7 +1318,10 @@ def _sun_tariff_day(view: "ChargerView", mode_name: str,
     2. a peak (dear) hour starts no grid charge: the sun answer stands;
     3. a cheap hour tops the "At least" up from the grid (#856), the sun
        winning whenever it offers more;
-    4. a thin sun hour may take the rest from the grid (#1411).
+    4. a thin sun hour may take the rest from the grid (#1411);
+    5. (#1469) no hour before the deadline is cheaper and the plan booked
+       a grid block now → charge at the minimum now, the pack held at the
+       house load (help on or off).
     """
     f = view.fleet
     floor = _deadline_floor(view, mode_name, base)
@@ -1352,7 +1361,22 @@ def _sun_tariff_day(view: "ChargerView", mode_name: str,
                 and solar.intent is ChargerIntent.CHARGE_AT_AMPS):
             return solar
         return grid
-    return _thin_sun_top_up(view, base) or base
+    # (#1469) one owner per session: a charge the "no cheaper hour" step
+    # started is not relabelled by the thin-sun top-up (and vice versa,
+    # ``no_cheaper_hour_verdict``)
+    _t = getattr(view, "thin_sun", None)
+    owned = getattr(_t, "session_kind", None) == "no_cheaper"
+    thin = None if owned else _thin_sun_top_up(view, base)
+    if thin is not None and thin.intent is not ChargerIntent.IDLE:
+        return thin
+    # (#1469) help on or off. With help on, help's own case (spare sun past
+    # its threshold) charges the car first, so the base is not IDLE and this
+    # step does not run; below it the step runs and the coordinator brakes
+    # the pack to the house load while it drives the car (``_ev_help_allowed``).
+    now_charge = _no_cheaper_hour_top_up(view, thin or base)
+    if now_charge is not None:
+        return now_charge
+    return thin or base
 
 
 #: (#1440) The thin-sun rule's "no" → the sentence the charger shows. Asked
@@ -1385,7 +1409,7 @@ THIN_SUN_NOT_ASKED = frozenset({
 })
 
 
-def _thin_sun_held(solar: "ChargerDecision", t, why: str,
+def _thin_sun_held(solar: "ChargerDecision", t: Any, why: str,
                    in_session: bool) -> "Optional[ChargerDecision]":
     """(#1440) The sun-only IDLE, saying why the thin-sun rule held back —
     or None, and the sun-only reason stands. The decision is unchanged:
@@ -1434,6 +1458,7 @@ def _thin_sun_top_up(view: "ChargerView",
     if _allowed is not None:
         room_w = max(0.0, float(_allowed) - float(f.grid_import_w or 0.0)
                      - float(getattr(f, "peak_committed_w", 0.0) or 0.0))
+    t: Any
     t = getattr(view, "thin_sun", None)
     # Drawing now, in a session THIS rule started (the coordinator times
     # it): the "keep running" thresholds and the minimum block apply.
@@ -1501,6 +1526,81 @@ def _thin_sun_top_up(view: "ChargerView",
     )
 
 
+def _no_cheaper_priced(t: Any, why: str) -> str:
+    """(#1469) The reason's tail: the two prices compared, or that the
+    charge is held for its minimum block."""
+    if why == "held":
+        # CAUSE: no_cheaper_hour_verdict returned "held" — session_s is
+        # below min_block_s for a charge this step started
+        return "no cheaper hour: minimum block, holding"
+    # CAUSE: the verdict fired "ok" — waiting_gains_nothing compared
+    # t.import_now with t.cheapest_later, both known (checked before)
+    return (f"no cheaper hour before the deadline: {float(t.import_now):.3f}"
+            f"/kWh now, cheapest later {float(t.cheapest_later):.3f}/kWh")
+
+
+def _no_cheaper_hour_top_up(view: "ChargerView",
+                            solar: "ChargerDecision") -> "Optional[ChargerDecision]":
+    """(#1469) Sun + tariff by day, battery help on or off: the plan booked the
+    car's grid share in a block open NOW because no hour before its
+    deadline is cheaper (``thin_sun.waiting_gains_nothing``). Waiting buys
+    nothing, so charge at the minimum now — the part the forecast sun covers
+    the packer already left to the sun. None, and the caller's answer
+    stands, everywhere else.
+
+    Only lifts an IDLE (sun that charges by itself is never traded for the
+    grid). The top-up is the shared seam (``night_top_up_decision``): plan
+    hold, the floor met and the deadline sizing apply as at night. The hard
+    limits are the thin-sun rule's: the peak limit shedding, the pack
+    feeding the car, the pack free to feed it.
+    """
+    if solar.intent is not ChargerIntent.IDLE:
+        return None
+    t = getattr(view, "thin_sun", None)
+    if t is None:
+        return None
+    f = view.fleet
+    cfg = view.config if isinstance(view.config, dict) else {}
+    min_amps = effective_min_amps(cfg, SolarOnlyMode.MIN_AMPS_FALLBACK)
+    drawing = bool(view.power.charging and view.power.power_w > 100.0)
+    hard = None
+    if (getattr(f, "peak_state", "normal") or "normal") in ("shedding", "emergency"):
+        hard = "peak_limit"
+    elif drawing:
+        _fed_w = float(f.battery_discharge_w or 0.0) - float(f.home_w or 0.0)
+        _below = (getattr(f, "battery_soc_known", True)
+                  and float(f.battery_soc) < float(f.buffer_soc))
+        if _fed_w > (PACK_FEEDS_CAR_BELOW_BUFFER_W if _below else PACK_FEEDS_CAR_W):
+            hard = "battery_pays"
+    sun_w = max(0.0, float(self_consumption_surplus_w(view)))
+    _gate_w = float(getattr(f, "battery_assist_min_surplus_w", 0.0) or 0.0)
+    fires, why = no_cheaper_hour_verdict(
+        t, need_kwh=view.target_kwh, running=drawing,
+        pack_could_pay=(not _assist_blocked_why(f) and sun_w >= _gate_w),
+        hard=hard)
+    if not fires:
+        return None
+    grid = night_top_up_decision(view, solar.mode or "solar_plus_cheap",
+                                 phase="day (no cheaper hour)")
+    if grid.intent is not ChargerIntent.CHARGE_AT_AMPS:
+        if grid.intent is ChargerIntent.IDLE and grid.reason_code:
+            return replace(solar, reason=grid.reason,
+                           reason_code=grid.reason_code,
+                           reason_params=dict(grid.reason_params or {}))
+        return None
+    return replace(
+        grid,
+        # at the minimum, like a thin-sun session; a real deadline by day
+        # (*Finish by departure*) keeps the floor it computed
+        commanded_amps=(grid.commanded_amps
+                        if getattr(view, "departure_floor", False)
+                        else min_amps),
+        reason=(f"{grid.reason} — {_no_cheaper_priced(t, why)}"),
+        reason_code=RC.CHARGER_NO_CHEAPER_HOUR,
+        reason_params={},
+    )
+
+
 class SolarPlusCheapMode(ModeStrategy):
     """During day: solar_only behaviour, but pauses during
     expensive tariff windows. At night: charge during the
@@ -1515,7 +1615,8 @@ class SolarPlusCheapMode(ModeStrategy):
             return ChargerDecision(
                 charger_id=cid, mode="solar_plus_cheap",
                 intent=ChargerIntent.IDLE,
-                reason="solar_plus_cheap but EV disconnected",
+                # CAUSE: car_absent above — the plug answers "no car" (#1471)
+                reason="solar_plus_cheap: no car plugged in",
                 reason_code=RC.CHARGER_NO_CAR,
             )
 
@@ -1559,7 +1660,7 @@ MODE_STRATEGIES: Dict[str, ModeStrategy] = {
 
 
 
-def clamp_to_peak_slot(result, view):
+def clamp_to_peak_slot(result: ChargerDecision, view: ChargerView) -> Any:
     """(#864) Tighten a charging offer so the 15-minute slot lands on target.
 
     FLEET-WIDE. The allowance is one budget for the whole house, so a second
@@ -1680,6 +1781,61 @@ def _departure_floor(result: ChargerDecision, view: ChargerView) -> ChargerDecis
     return night_top_up_decision(view, view.mode, phase="day (to departure)")
 
 
+def peak_limits(result: ChargerDecision, view: ChargerView) -> ChargerDecision:
+    """The peak limits, last in ``decide`` and senior to every mode. Its own
+    function since (#1538): a decision that keeps a running car going after a
+    restart passes the same two limits."""
+    # (#864) The PREVENTIVE peak bound — the slot budget, applied to the
+    # OFFER before the wire. The reactive machine below (#747) triggers
+    # when the rolling average crosses the target, but by then the billed
+    # slot average IS the peak: the trigger condition equals the damage
+    # condition (live on PROD 29.08: 9.9 kW under a 6.0 kW target, state
+    # 'normal' throughout). This bound follows the bill's own arithmetic —
+    # what may the rest of the CURRENT 15-min slot import so the slot
+    # lands on target — and only ever tightens a charging offer. Floors at
+    # the effective minimum, never a proactive idle: stopping cars on a
+    # transient is the flap this project spent months killing, and the
+    # hard stop stays with #747's EMERGENCY, which runs after and wins.
+    result = clamp_to_peak_slot(result, view)
+
+    # (#747) PEAK SHED is a guarantee, senior to every mode — always_max
+    # included: its "grid backfill expected" promise ends where the house's
+    # peak defense begins. The load manager's actuation exclusion stays
+    # (#649: one writer per device); THIS clamp is the compensating control
+    # that exclusion always assumed, firing on the FIRST cycle of a shed
+    # level — before the LM's delayed progressive shed reaches anyone's
+    # freezer. Only real charging offers clamp; idle/disable have nothing
+    # to shed.
+    peak = getattr(view.fleet, "peak_state", "normal") or "normal"
+    if peak in ("shedding", "emergency") and result.intent in (
+            ChargerIntent.CHARGE_AT_AMPS, ChargerIntent.CHARGE_MAX):
+        if peak == "emergency":
+            return cast("ChargerDecision", rewrite(
+                result, intent=ChargerIntent.IDLE, commanded_amps=0,
+                budget_w=0.0, bridgeable=False,
+                # (#940) senior to the contactor's minimum ON: the peak
+                # defence is a guarantee, and it opens the relay this cycle.
+                safety_stop=True,
+                source=_SRC.SRC_PEAK_EMERGENCY, klass=_SRC.CommandClass.SAFETY,   # (#1381) CommandClass.SAFETY
+                reason=f"{result.reason} [peak EMERGENCY — EV sheds first]",
+                reason_code=RC.CHARGER_PEAK_STOP, reason_params={},
+            ))
+        min_a = effective_min_amps(dict(view.config), 6)
+        if (result.intent is ChargerIntent.CHARGE_MAX
+                or result.commanded_amps > min_a):
+            wpa = (float(view.config.get("ev_phases") or 3)
+                   * float(view.config.get("ev_voltage") or 230))
+            return cast("ChargerDecision", rewrite(
+                result, intent=ChargerIntent.CHARGE_AT_AMPS,
+                commanded_amps=min_a,
+                budget_w=predict_watts(view.wpa_table, min_a, wpa),
+                capped_by_limit=True,   # (#905) a shed order is not a preference
+                reason=f"{result.reason} [peak SHEDDING — clamped to {min_a}A]",
+                reason_code=RC.CHARGER_PEAK_SLOW, reason_params={},
+            ))
+    return cast("ChargerDecision", result)
+
+
 def decide(view: ChargerView) -> ChargerDecision:
     """Compute the per-charger per-cycle decision.
 
@@ -1735,59 +1891,16 @@ def decide(view: ChargerView) -> ChargerDecision:
             result = rewrite(result, bridgeable=True,
                              reason_code=result.reason_code)
         else:
-            # (#1174) a label on the idle, not a new why
+            # (#1174) a label on the idle, not a new why. (#1471) Only for a
+            # car that is plugged in and waits: with no car the label was
+            # glued onto "no car plugged in" ("… [structural: below the solar
+            # minimum]", PROD 05.12) — the flag stays, the words do not.
+            label = (f"{result.reason} [structural: {why}]"
+                     if not view.power.car_absent else result.reason)
             result = rewrite(
                 result, bridgeable=False,
-                reason=f"{result.reason} [structural: {why}]",
+                reason=label,
                 reason_code=result.reason_code,
             )
 
-    # (#864) The PREVENTIVE peak bound — the slot budget, applied to the
-    # OFFER before the wire. The reactive machine below (#747) triggers
-    # when the rolling average crosses the target, but by then the billed
-    # slot average IS the peak: the trigger condition equals the damage
-    # condition (live on PROD 29.08: 9.9 kW under a 6.0 kW target, state
-    # 'normal' throughout). This bound follows the bill's own arithmetic —
-    # what may the rest of the CURRENT 15-min slot import so the slot
-    # lands on target — and only ever tightens a charging offer. Floors at
-    # the effective minimum, never a proactive idle: stopping cars on a
-    # transient is the flap this project spent months killing, and the
-    # hard stop stays with #747's EMERGENCY, which runs after and wins.
-    result = clamp_to_peak_slot(result, view)
-
-    # (#747) PEAK SHED is a guarantee, senior to every mode — always_max
-    # included: its "grid backfill expected" promise ends where the house's
-    # peak defense begins. The load manager's actuation exclusion stays
-    # (#649: one writer per device); THIS clamp is the compensating control
-    # that exclusion always assumed, firing on the FIRST cycle of a shed
-    # level — before the LM's delayed progressive shed reaches anyone's
-    # freezer. Only real charging offers clamp; idle/disable have nothing
-    # to shed.
-    peak = getattr(view.fleet, "peak_state", "normal") or "normal"
-    if peak in ("shedding", "emergency") and result.intent in (
-            ChargerIntent.CHARGE_AT_AMPS, ChargerIntent.CHARGE_MAX):
-        if peak == "emergency":
-            return rewrite(
-                result, intent=ChargerIntent.IDLE, commanded_amps=0,
-                budget_w=0.0, bridgeable=False,
-                # (#940) senior to the contactor's minimum ON: the peak
-                # defence is a guarantee, and it opens the relay this cycle.
-                safety_stop=True,
-                source="peak_emergency", klass=1,   # (#1381) CommandClass.SAFETY
-                reason=f"{result.reason} [peak EMERGENCY — EV sheds first]",
-                reason_code=RC.CHARGER_PEAK_STOP, reason_params={},
-            )
-        min_a = effective_min_amps(dict(view.config), 6)
-        if (result.intent is ChargerIntent.CHARGE_MAX
-                or result.commanded_amps > min_a):
-            wpa = (float(view.config.get("ev_phases") or 3)
-                   * float(view.config.get("ev_voltage") or 230))
-            return rewrite(
-                result, intent=ChargerIntent.CHARGE_AT_AMPS,
-                commanded_amps=min_a,
-                budget_w=predict_watts(view.wpa_table, min_a, wpa),
-                capped_by_limit=True,   # (#905) a shed order is not a preference
-                reason=f"{result.reason} [peak SHEDDING — clamped to {min_a}A]",
-                reason_code=RC.CHARGER_PEAK_SLOW, reason_params={},
-            )
-    return result
+    return peak_limits(result, view)

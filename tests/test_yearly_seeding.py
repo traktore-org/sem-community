@@ -131,13 +131,13 @@ class TestYearlySeeding:
 
         year = str(datetime.now().year)
         cc = calculator._yearly_cost_accumulators
-        assert cc.get(f"cost_import_{year}") == round(300 * 0.30, 4)   # 90.0
-        assert cc.get(f"cost_export_{year}") == round(200 * 0.08, 4)   # 16.0
         # solar_direct = max(0, 500 - 200 - 150) = 150
         assert cc.get(f"cost_savings_{year}") == round(150 * 0.30, 4)  # 45.0
         assert cc.get(f"cost_batt_savings_{year}") == round(120 * 0.30, 4)  # 36.0
         # And it must NOT equal the (empty) monthly cost → yearly != monthly.
-        assert cc.get(f"cost_import_{year}") > 0
+        assert cc.get(f"cost_savings_{year}") > 0
+        # (#1527) import cost and export income are Home Assistant's numbers
+        assert f"cost_import_{year}" not in cc
 
     @pytest.mark.asyncio
     async def test_cost_backfill_when_energy_already_seeded(self, calculator, ed_config):
@@ -159,8 +159,6 @@ class TestYearlySeeding:
 
         assert calculator._yearly_cost_seeded is True
         cc = calculator._yearly_cost_accumulators
-        assert cc.get(f"cost_import_{year}") == round(195.0 * 0.30, 4)  # 58.5
-        assert cc.get(f"cost_export_{year}") == round(50.0 * 0.08, 4)   # 4.0
         # solar_direct = max(0, 400 - 50 - 100) = 250
         assert cc.get(f"cost_savings_{year}") == round(250.0 * 0.30, 4)  # 75.0
         assert cc.get(f"cost_batt_savings_{year}") == round(90.0 * 0.30, 4)  # 27.0
@@ -183,14 +181,25 @@ class TestYearlySeeding:
 
     @pytest.mark.asyncio
     async def test_skip_when_existing_data(self, calculator, ed_config):
-        """Should set flag and skip if accumulators already have >10 kWh."""
+        """A year that already holds >10 kWh is only raised, never set lower
+        (#1486: it used to be skipped, so a seed that failed at the install
+        never filled the days before it)."""
         year = str(datetime.now().year)
-        calculator._yearly_accumulators[f"solar_{year}"] = 50.0
-        hass = MagicMock()
-        await calculator.seed_yearly_from_statistics(hass, ed_config)
+        calculator._yearly_accumulators[f"solar_{year}"] = 600.0
+        calculator._yearly_accumulators[f"grid_import_{year}"] = 50.0
+        stats = _make_full_stats(solar=500, grid_import=300, grid_export=200,
+                                 batt_charge=150, batt_discharge=120, ev=80)
+        mock_module = MagicMock()
+        mock_module.statistics_during_period = MagicMock(return_value=stats)
+        with patch.dict("sys.modules", {
+            "homeassistant.components.recorder": MagicMock(),
+            "homeassistant.components.recorder.statistics": mock_module,
+        }):
+            await calculator.seed_yearly_from_statistics(MagicMock(), ed_config)
         assert calculator._yearly_seeded is True
-        # Value unchanged (not overwritten)
-        assert calculator._yearly_accumulators[f"solar_{year}"] == 50.0
+        # higher than the meters: not overwritten; lower: raised
+        assert calculator._yearly_accumulators[f"solar_{year}"] == 600.0
+        assert calculator._yearly_accumulators[f"grid_import_{year}"] == 300.0
 
     @pytest.mark.asyncio
     async def test_handles_missing_recorder(self, calculator, ed_config):

@@ -17,6 +17,11 @@ test_night_lane_gate_floor_aware``) passes because it hand-builds
 ``{"daily_ev_target": 0}`` — a config ``_install_defaults()`` never produces.
 That is the #256 shape: the zero-config path is the one nobody tests. So the
 tests here drive the *installed* config, not a constructed one.
+
+(#1539) An unset kWh floor counts as the default the screen shows. The rule
+above read it as 0 in this gate only: the cycle with no night lane bought the
+10 kWh anyway, and the screen said 10. "Never from the grid" is now said by a
+floor of 0. A % target is as #679 left it.
 """
 from __future__ import annotations
 
@@ -57,9 +62,11 @@ class TestTheDefaultIsReachable:
             "this — the fix below assumes the global cannot express intent."
         )
 
-    def test_fresh_solar_only_charger_does_not_join_the_night_lane(self):
-        """THE regression. A default install must keep the #346 contract."""
+    def test_fresh_solar_only_charger_gets_the_amount_it_shows(self):
+        """(#1539) The card of a new install says "At least 10 kWh"."""
         cfg = _installed_config()
+        assert mode_allows_night_charging(cfg, cfg["ev_chargers"][0]) is True
+        cfg["daily_ev_target"] = 0      # a house whose default is 0
         assert mode_allows_night_charging(cfg, cfg["ev_chargers"][0]) is False
 
     def test_a_deliberate_per_charger_floor_still_opts_in(self):
@@ -91,7 +98,8 @@ class TestTargetBasis:
         assert mode_allows_night_charging(cfg, cfg["ev_chargers"][0]) is False
 
     def test_kwh_targeted_charger_ignores_a_soc_floor(self):
-        cfg = _installed_config(ev_target_type="kwh", ev_target_soc=90)
+        cfg = _installed_config(ev_target_type="kwh", ev_target_soc=90,
+                                daily_ev_target=0)
         assert mode_allows_night_charging(cfg, cfg["ev_chargers"][0]) is False
 
 
@@ -114,16 +122,17 @@ class TestTheTwinsCannotDrift:
     """Both gates were hand-copies carrying a "keep in sync" note (#679)."""
 
     def _state_machine(self, cfg):
-        from custom_components.solar_energy_management.coordinator.charging_control import (
-            ChargingStateMachine,
+        # (#1530) the fleet's night vote left the state machine with the
+        # night gate; a first ask of a new vote is the raw answer
+        from types import SimpleNamespace
+
+        from custom_components.solar_energy_management.coordinator.ev_night_targets import (
+            NightModeVote,
+            any_mode_charges_at_night,
         )
-        sm = ChargingStateMachine.__new__(ChargingStateMachine)
-        sm.hass = MagicMock()
-        sm.config = cfg
-        sm._night_enabled_cached = None
-        sm._night_enabled_pending = None
-        sm._night_enabled_pending_cycles = 0
-        return sm
+        hass = MagicMock()
+        return SimpleNamespace(_any_night_charging_enabled=lambda: NightModeVote().read(
+            any_mode_charges_at_night(cfg, hass)))
 
     def _coordinator(self, cfg):
         from custom_components.solar_energy_management.coordinator.coordinator import (
@@ -158,14 +167,20 @@ class TestFloorHelperIsTotal:
     """``solar_only_night_floor`` is consulted before any charging decision."""
 
     @pytest.mark.parametrize(
-        "cfg", [None, {}, [], "nonsense", {"daily_ev_target": None},
-                {"daily_ev_target": "not-a-number"},
+        "cfg", [{"daily_ev_target": "not-a-number"}, {"ev_target_type": "soc"},
                 {"ev_target_type": "soc", "ev_target_soc": "?"}],
     )
     def test_unusable_config_reads_as_no_floor(self, cfg):
         """Never-grids is the safe answer, so garbage must fall that way."""
-        assert solar_only_night_floor(cfg) == 0.0
+        assert solar_only_night_floor({"daily_ev_target": 10}, cfg) == 0.0
+
+    @pytest.mark.parametrize(
+        "cfg", [None, {}, [], "nonsense", {"daily_ev_target": None}])
+    def test_nothing_set_reads_as_the_default(self, cfg):
+        """(#1539) The house's default, else 10 — as the screen shows."""
+        assert solar_only_night_floor({"daily_ev_target": 7}, cfg) == 7.0
+        assert solar_only_night_floor({}, cfg) == 10.0
 
     def test_a_string_number_is_honoured(self):
         """Options round-tripped through storage can arrive as strings."""
-        assert solar_only_night_floor({"daily_ev_target": "2.5"}) == 2.5
+        assert solar_only_night_floor({}, {"daily_ev_target": "2.5"}) == 2.5

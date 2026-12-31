@@ -137,7 +137,7 @@ def _stub(hass, adapters, *, observer=False):
     stub._observer_mode = observer
     stub._battery_charge_scheduler.enabled = False
     stub.config = {}
-    stub._vpp_apply_battery_override = lambda pbc: {}
+    stub._per_battery_config = lambda *a, **k: {}
     stub._battery_adapters = dict(adapters)
     stub._last_battery_decisions = {}
     stub._apply_export_decision = AsyncMock()
@@ -621,7 +621,8 @@ def test_the_door_check_bites():
 def test_both_sale_splits_count_sale_surfaces():
     """The arbitrage sale and the forecast spend are shared out the same
     way; the pipeline test drives the first, this pins the second."""
-    src = (ROOT / "coordinator" / "coordinator.py").read_text()
+    from ._coordinator_source import coordinator_source
+    src = coordinator_source()
     fn = next(n for n in ast.walk(ast.parse(src))
               if isinstance(n, ast.AsyncFunctionDef)
               and n.name == "_run_battery_pipeline")

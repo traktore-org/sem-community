@@ -829,6 +829,45 @@ class TestSessyBatteryOnly:
         assert power.home_consumption_power == 2000  # 500 + 1500
 
 
+class TestMarstekVenusBatteryOnly:
+    """(#1549) A Marstek Venus on its Modbus integration: a battery with no
+    solar of its own, the grid on a P1 meter. Its power sensor reads
+    positive while it charges."""
+
+    def _power(self, battery_w, import_w, export_w=0):
+        ed = _make_energy_dashboard_config(
+            solar_power=None,
+            grid_import_power=None,
+            grid_import_energy="sensor.electricity_meter_energy_consumption",
+            grid_export_energy="sensor.electricity_meter_energy_production",
+            battery_power="sensor.marstek_venus_e_battery_power",
+        )
+        states = {
+            "sensor.marstek_venus_e_battery_power": _state(battery_w),
+            "sensor.electricity_meter_power_consumption": _state(import_w, device_class="power"),
+            "sensor.electricity_meter_power_production": _state(export_w, device_class="power"),
+        }
+        power = _make_reader_with_states(MagicMock(), states, ed).read_power()
+        power.calculate_derived()
+        return power
+
+    def test_charging_from_the_grid(self):
+        power = self._power(2500, 3200)
+        assert power.grid_import_power == 3200
+        assert power.battery_charge_power == 2500
+        assert power.home_consumption_power == 700
+
+    def test_feeding_the_house(self):
+        power = self._power(-780, 120)
+        assert power.battery_discharge_power == 780
+        assert power.home_consumption_power == 900
+
+    def test_idle(self):
+        power = self._power(0, 640)
+        assert power.battery_charge_power == 0 and power.battery_discharge_power == 0
+        assert power.home_consumption_power == 640
+
+
 # ════════════════════════════════════════════
 # FENECON Home: read through the HA Energy Dashboard (#802)
 # ════════════════════════════════════════════

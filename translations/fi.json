@@ -206,15 +206,11 @@
         "data": {
           "update_interval": "Päivitysväli (sekuntia)",
           "battery_priority_soc": "Akun etusijan SOC (%)",
-          "min_solar_power": "Vähimmäisaurinkoteho — raaka PV-tuotanto (W)",
           "daily_ev_target": "Takaa vähintään (kWh)",
           "battery_assist_max_power": "Akkutuen enimmäisteho (W)",
           "battery_capacity_kwh": "Akun kapasiteetti (kWh)",
           "battery_discharge_protection_enabled": "Ota akun purkaussuojaus käyttöön",
           "battery_max_discharge_power": "Suurin purkuteho (W)",
-          "electricity_import_rate": "Sähkön ostohinta (per kWh)",
-          "electricity_off_peak_rate": "Electricity NT Rate (per kWh)",
-          "electricity_export_rate": "Sähkön vientihinta (per kWh)",
           "demand_charge_rate": "Tehomaksun hinta (CHF/kW/kk)",
           "observer_mode": "Tarkkailutila (vain luku)",
           "vehicle_soc_entity": "Ajoneuvon akun SOC",
@@ -237,15 +233,11 @@
           "battery_priority_soc": "Vyöhykkeen 1 → vyöhykkeen 2 raja. Tämän varaustason alapuolella kaikki aurinkoenergia menee akkuun ja sähköauton lataus on estetty. Oletus 30 %. Neljän vyöhykkeen strategia (Architecture-dokumentaatio) vaatii tämän MATALAKSI (5–60 %) — älä sekoita vanhaan 3-vyöhykkeiseen merkitykseen, jossa tämä oli korkea tavoite.",
           "battery_buffer_soc": "Vyöhykkeen 2 → vyöhykkeen 3 raja. Tämän varaustason yläpuolella akku saa purkautua paikatakseen aurinkovajetta sähköauton latauksen aikana. Oletus 70 %.",
           "battery_auto_start_soc": "Vyöhykkeen 3 → vyöhykkeen 4 raja. Tästä varaustasosta akku saa auttaa autoa täysin, silti vain, kun aurinkoylijäämää on tarpeeksi. Oletus 90 %.",
-          "min_solar_power": "Raa'an PV-tuotannon alaraja — paneeliteho, jonka alapuolella ”aurinko on aktiivinen” on epätosi: solar_only ei käynnisty ja syvän vajeen suojaus käsittelee sen pimeytenä (lataus pysähtyy siis nopeasti sen sijaan, että se siltautuisi verkosta). Tämä on RAAKA tuotanto, EI ylijäämä — toisin kuin ”Akkutuki – vähimmäisaurinkoylijäämä” (aurinko − koti), joka päättää, milloin kotiakku saa auttaa. Oletus 1000 W; pidä se EV-laturin laitteistominimin alapuolella (~4140 W 3-vaiheisena, ~1380 W 1-vaiheisena).",
           "daily_ev_target": "SEM täydentää verkosta yöllä, jotta autossa on aamulla vähintään tämä. Tämä on alaraja, ei rajoitus — aurinko voi lisätä enemmän. 0 = älä koskaan käytä verkkoa.",
           "battery_assist_max_power": "Suurin teho, jolla kotiakku saa purkautua avustaakseen sähköautoa vyöhykkeellä 3/4. Oletus 4500 W.",
-          "battery_capacity_kwh": "Kotiakun käytettävissä oleva kokonaiskapasiteetti (EI sähköauton akku — sille on oma kenttänsä EV-vaiheessa). Ennusteohjattu latausstrategia käyttää tätä.",
+          "battery_capacity_kwh": "Kotiakun käytettävissä oleva kokonaiskapasiteetti (EI sähköauton akku — sille on oma kenttänsä EV-vaiheessa). Ennusteohjattu latausstrategia käyttää tätä. Jos arvo on 15 kWh, SEM käyttää Home Assistantin energia-asetusten kapasiteettia, kun se on siellä annettu. Jos akku on todella 15 kWh, aseta sinnekin 15.",
           "battery_discharge_protection_enabled": "Kun tämä on PÄÄLLÄ, SEM rajoittaa invertterin purkutehoa sähköauton yölatauksen aikana, jotta kotiakku syöttää vain taloa (ei autoa).",
           "battery_max_discharge_power": "Ehdoton yläraja akun purkuteholle, jota suojaustoiminto valvoo.",
-          "electricity_import_rate": "Päivä- tai kiinteä tariffi (CHF/kWh, sis. alv). Käytetään kustannusseurantaan.",
-          "electricity_off_peak_rate": "Edullisemman ajan hinta (per kWh). Aseta samaksi kuin tuontihinta, jos sinulla ei ole kaksiaikatariffia.",
-          "electricity_export_rate": "Verkkoyhtiön maksama syöttötariffi (CHF/kWh).",
           "demand_charge_rate": "Kuukausittainen tehomaksu huipputehon kilowattia kohti (CHF/kW/kk). Aseta arvoon 0, jos sopimuksessasi ei ole tehomaksua.",
           "observer_mode": "Kun tämä on PÄÄLLÄ, SEM seuraa ja laskee kaiken, mutta ei koskaan lähetä palvelukutsua laitteistolle. Käytä testi- tai staging-HA:ssa, joka jäljittelee tuotantoasennusta.",
           "battery_discharge_control_entity": "Number-entiteetti, joka ohjaa invertterin purkutehon rajaa (esim. number.batteries_maximale_entladeleistung Huaweilla). Tunnistetaan automaattisesti asennuksessa; ohita tässä tarvittaessa.",
@@ -277,15 +269,13 @@
           "daily_ev_target": "Takaa vähintään (kWh)",
           "observer_mode": "Tarkkailutila (vain luku, ei laitteiston ohjausta)",
           "minimum_solar_power": "Vähimmäisaurinkoteho sähköauton latauksen käynnistämiseen (W)",
-          "curtailment_probe_enabled": "Rajoitusanturi (hyödynnä rajoitettu aurinkoenergia)",
           "export_limit_entity": "Vientirajaentiteetti (valinnainen)"
         },
         "data_description": {
           "daily_ev_target": "SEM täydentää verkosta yöllä, jotta autossa on aamulla vähintään tämä. Tämä on alaraja, ei rajoitus — aurinko voi lisätä enemmän. 0 = älä koskaan käytä verkkoa.",
           "observer_mode": "Kun tämä on PÄÄLLÄ, SEM seuraa kaikkea, mutta ei koskaan lähetä komentoja laitteistolle.",
           "minimum_solar_power": "Vähimmäisaurinkoylijäämä (W), joka vaaditaan ennen kuin SEM aloittaa sähköauton aurinkolatauksen.",
-          "curtailment_probe_enabled": "Kun invertteri rajoittaa verkkovientiä (esim. negatiivisilla hinnoilla), tuotanto lukittuu kulutukseen ja todellinen aurinkoenergia jää näkymättömäksi. Valinnainen: SEM käynnistää auton hetkeksi miniminvirralla ja jatkaa vain, jos tuotanto seuraa.",
-          "export_limit_entity": "Invertterin vientirajaentiteetti (tunnistetaan automaattisesti Huawei, GoodWe, SolaX, Victron ym., jos tyhjä). Tarkentaa tunnistusta ja estää turhat anturit."
+          "export_limit_entity": "Invertterin vientirajaentiteetti. Vientivahti kirjoittaa siihen, joten valitse number-entiteetti. SEM ei valitse sitä puolestasi."
         }
       },
       "settings_tariff": {
@@ -293,16 +283,16 @@
         "description": "Sähkön hinnat ja edistyneet säätöparametrit.",
         "data": {
           "electricity_import_rate": "Ostohinta",
-          "grid_import_surcharge": "Muuttuva verkonhaltijan maksu (valuutta/kWh)",
-          "electricity_off_peak_rate": "Night tariff rate (if different)",
-          "electricity_export_rate": "Vientihinta",
+          "grid_import_surcharge": "Siirtomaksu ostettua kWh:ta kohden",
+          "electricity_off_peak_rate": "Ostohinta alhaisella tariffilla (jos eri)",
+          "electricity_export_rate": "Myyntihinta",
           "demand_charge_rate": "Tehomaksun hinta",
           "update_interval": "Päivitysväli (s)",
           "tariff_mode": "Tariffitila",
           "tariff_schedule_entity": "Huippuajan aikataulu (Kalenteri-tila)",
-          "dynamic_tariff_entity": "Dynaamisen hinnan entiteetti (tunnistetaan automaattisesti jos tyhjä)",
-          "dynamic_forecast_entity": "Hintaennusteen entiteetti (valinnainen, tunnistetaan automaattisesti)",
-          "dynamic_feedin_entity": "Syöttöhinnan entiteetti (valinnainen, dynaamiselle vientihinnalle)",
+          "dynamic_tariff_entity": "Ostohinnan anturi (tunnistetaan automaattisesti jos tyhjä)",
+          "dynamic_forecast_entity": "Ostohinnan ennusteanturi (valinnainen, tunnistetaan automaattisesti)",
+          "dynamic_feedin_entity": "Myyntihinnan anturi (valinnainen)",
           "grid_import_power_entity": "Verkon tuontitehon anturi (valinnainen, tunnistetaan automaattisesti)",
           "grid_export_power_entity": "Verkon vientitehon anturi (valinnainen, tunnistetaan automaattisesti)",
           "tariff_classification_mode": "Hinnan luokittelutila",
@@ -310,27 +300,27 @@
           "grid_co2_entity": "Sähköverkon CO₂-intensiteetin anturi (valinnainen)",
           "outdoor_temperature_entity": "Ulkolämpötila (valinnainen)",
           "tariff_value_preset": "Verojen ja maksujen pohja",
-          "import_price_basis": "Mitä ostohintasi sisältää",
-          "import_markup": "Myyjän marginaali",
-          "import_energy_tax": "Sähkövero",
-          "import_vat_percent": "ALV",
-          "feed_in_fee_model": "Verkkoon syötön maksu",
-          "feed_in_fee": "Maksun suuruus",
-          "feed_in_fee_tiers": "Maksun portaat",
-          "export_value_threshold": "Lopeta vienti alle"
+          "import_price_basis": "Mitä ostohinta sisältää",
+          "import_markup": "Lisä ostettua kWh:ta kohden",
+          "import_energy_tax": "Energiavero ostettua kWh:ta kohden",
+          "import_vat_percent": "ALV ostohinnasta",
+          "feed_in_fee_model": "Maksu, jonka maksat myynnistä",
+          "feed_in_fee": "Maksu myytyä kWh:ta kohden",
+          "feed_in_fee_tiers": "Maksuportaat myydyille kWh:ille",
+          "export_value_threshold": "Lopeta myynti alle"
         },
         "data_description": {
-          "electricity_import_rate": "Päivä- tai kiinteä ostohinta (valuutta/kWh sis. alv). Käytetään varalla, kun dynaaminen hinnoittelu ei ole käytettävissä.",
-          "grid_import_surcharge": "Valinnainen kokonaismuuttuva verkonhaltijan maksu lisättynä jokaiseen tuotuun kWh:hen. Voi yhdistää sähkönsiirron ja energiaveron. Ei kiinteää liittymää; ei vaikuta vientiin.",
-          "electricity_off_peak_rate": "Yö- tai halvan ajan ostohinta (valuutta/kWh). Aseta samaksi kuin ostohinta, jos sinulla on kiinteä tariffi.",
-          "electricity_export_rate": "Verkkoyhtiön maksama syöttötariffi (valuutta/kWh).",
+          "electricity_import_rate": "Hinta, jonka maksat jokaisesta ostetusta kWh:sta (valuutta/kWh, sis. ALV). Ostohinnan anturin kanssa SEM käyttää sitä vain, kun anturilla ei ole arvoa.",
+          "grid_import_surcharge": "Valinnainen. Maksu, joka lisätään jokaiseen ostettuun kWh:hon, esimerkiksi siirtomaksu ja energiavero. Käytä vain, jos ostohinnan anturi ei sisällä näitä maksuja. Ei kiinteille kuukausimaksuille. Ei muuta myyntihintaa.",
+          "electricity_off_peak_rate": "Ostohinta alhaisen tariffin tunteina (valuutta/kWh). Aseta sama kuin ostohinta, jos hintasi on sama koko päivän.",
+          "electricity_export_rate": "Hinta, jonka saat jokaisesta myydystä kWh:sta (valuutta/kWh).",
           "demand_charge_rate": "Kuukausittainen huipputehomaksu (valuutta/kW/kk). Aseta arvoon 0, jos sopimuksessasi ei ole sellaista.",
           "update_interval": "Kuinka usein SEM lukee anturit ja säätää laitteistoa (sekunteina). Alue 10–60 s.",
           "tariff_mode": "Valitse 'Staattinen' kiinteille hinnoille, 'Dynaaminen' reaaliaikaiselle hinnoittelulle tai 'Kalenteri' aikaperusteisille tariffiaikatauluille.",
-          "tariff_schedule_entity": "Home Assistantin Aikataulu-apuri (schedule). Sen aikalohkot ovat huippuajan tunnit (HT); muut tunnit käyttävät yöhintaa.",
-          "dynamic_tariff_entity": "Anturi, joka antaa sähkön nykyisen ostohinnan. Tunnistetaan automaattisesti mm. Tibberistä ja Nord Poolista.",
-          "dynamic_forecast_entity": "Valinnainen anturi, jossa on tuntikohtaiset hintaennusteet älykästä ajoitusta varten.",
-          "dynamic_feedin_entity": "Valinnainen anturi, joka antaa nykyisen syöttö- tai vientihinnan dynaamista vientihintaa varten.",
+          "tariff_schedule_entity": "Home Assistantin Aikataulu-apuri (schedule). Sen aikalohkot ovat huippuajan tunnit (HT) hinnalla ”Ostohinta”; muut tunnit käyttävät hintaa ”Ostohinta alhaisella tariffilla”.",
+          "dynamic_tariff_entity": "Anturi, jossa on hinta, jonka maksat jokaisesta ostetusta kWh:sta. SEM löytää Tibberin, Nordpoolin ja muut itse.",
+          "dynamic_forecast_entity": "Valinnainen. Anturi, jossa on tulevien tuntien ostohinnat suunnittelua varten. Ei aurinkoennuste.",
+          "dynamic_feedin_entity": "Valinnainen. Anturi, jossa on hinta, jonka saat jokaisesta myydystä kWh:sta.",
           "grid_import_power_entity": "Valinnainen anturi (W) verkosta ostetulle teholle. Tunnistetaan automaattisesti Energia-paneelista; ohita tässä tarvittaessa.",
           "grid_export_power_entity": "Valinnainen anturi (W) verkkoon myydylle teholle. Tunnistetaan automaattisesti Energia-paneelista; ohita tässä tarvittaessa.",
           "tariff_classification_mode": "Persentiili luokittelee hinnat suhteessa päivän vaihteluväliin (suositus). Staattinen käyttää kiinteitä halpa/kallis-rajoja.",
@@ -342,8 +332,8 @@
           "import_markup": "Mitä myyjä lisää ostettua kWh:ta kohden, ilman ALV:tä.",
           "import_energy_tax": "Sähkövero ostettua kWh:ta kohden, ilman ALV:tä.",
           "import_vat_percent": "ALV ostetulle kWh:lle, prosentteina.",
-          "feed_in_fee_model": "Mitä myyjä veloittaa verkkoon syötetystä sähköstä: kWh:lta, portaittain tämän vuoden kWh:n mukaan, tai kiinteä summa kuukaudessa.",
-          "feed_in_fee": "kWh:lta: maksu kWh:lta. Kiinteä kuukaudessa: summa kuukaudessa.",
+          "feed_in_fee_model": "Mitä myyjä veloittaa verkkoon syötetystä sähköstä: kWh:lta, tai portaittain tämän vuoden kWh:n mukaan.",
+          "feed_in_fee": "kWh:lta: maksu kWh:lta.",
           "feed_in_fee_tiers": "Vain portaille. Tänä vuonna syötetyt kWh : maksu kWh:lta, esimerkiksi 0:0, 1000:0.02, 3000:0.05",
           "export_value_threshold": "Jos myyty kWh on arvoltaan pienempi, SEM lopettaa viennin: akku ja kuormat ottavat auringon ensin. 0 = vain alle nollan. Vaatii kytkimen Vientivahti."
         }
@@ -413,15 +403,14 @@
           "battery_charge_platform": "Akun latausalusta",
           "battery_replan_interval_min": "Uudelleensuunnitteluväli (min)",
           "battery_prefer_consecutive_window": "Suosi yhtenäistä latausikkunaa",
-          "battery_charge_power_limit_entity": "Akun latauksen tehorajaentiteetti (tahdistukseen)",
           "inverter_ac_limit_w": "Invertterin AC-lähtörajaus"
         },
         "data_description": {
           "battery_charge_platform": "Mitä invertteriä SEM ohjaa ajastettuun verkkolataukseen. Valitse Deye näyttääksesi Deye-kytkentävaiheen.",
           "battery_replan_interval_min": "Kuinka usein latausaikataulu lasketaan uudelleen uusimman ennusteen ja hintojen perusteella.",
           "battery_prefer_consecutive_window": "Päällä: halvat tunnit yhtenä lohkona (vähemmän käynnistys/pysäytys-syklejä); pois: yksittäiset halvimmat tunnit, vaikka hajallaan.",
-          "battery_charge_power_limit_entity": "Invertterisi maksimilatausteho-numeroarvo, johon latauksen tahdistus kirjoittaa (esim. Huawein 'Maximum charging power'). Jätä tyhjäksi pitääksesi tahdistuksen vain neuvoa-antavana.",
-          "inverter_ac_limit_w": "Invertterisi maksimi AC-lähtöteho watteina. Latauksen tahdistus avaa rajansa aina, kun aurinko ylittäisi tämän, jotta muuten leikkautuva aurinkoteho otetaan talteen. 0 = ei asetettu."
+          "inverter_ac_limit_w": "Invertterisi maksimi AC-lähtöteho watteina. 0 = ei asetettu.",
+          "battery_cycle_cost": "Akun kuluminen jokaista sisään tai ulos kulkevaa kWh:ta kohti. Varastoitu kWh kulkee molempiin suuntiin, joten SEM laskee tämän arvon kahdesti. Laskenta: akun hinta ÷ (koko kWh × 2 × syklit)."
         }
       },
       "ev_charger_edit": {
@@ -451,7 +440,6 @@
           "departure_calendar_entity": "Lähtökalenteri",
           "ev_target_soc": "Katso täydeksi kohdassa (%)",
           "ev_battery_capacity_kwh": "Sähköauton akun kapasiteetti (kWh)",
-          "initial_current": "Aloitusvirta (A)",
           "ev_min_current": "Vähimmäislatausvirta (A)",
           "vehicle_min_current": "Ajoneuvon vähimmäisvirta (A)",
           "ev_phase_switch_entity": "Vaiheenvaihtoentiteetti (valinnainen)",
@@ -483,7 +471,6 @@
           "ev_kwh_per_100km": "Käytetään toimintamatkan arviointiin, kun matka-anturia ei ole määritetty.",
           "ev_target_soc": "Tästä lähtien SEM pitää autoa ladattuna. Tämä on \"täyden\" määritelmä, ei latausraja.",
           "ev_battery_capacity_kwh": "Sähköauton akun käytettävissä oleva kokonaiskapasiteetti kilowattitunteina. Käytetään SOC:n ja latausajan arviointiin.",
-          "initial_current": "Latausvirta, jolla SEM aloittaa ennen kuin se säätää saatavilla olevaan ylijäämään.",
           "ev_min_current": "Tämän alle SEM keskeyttää latauksen sen sijaan, että laskisi virtaa edelleen.",
           "vehicle_min_current": "Ajoneuvokohtainen virran alaraja. Tehollinen vähimmäisarvo on suurempi tästä ja laturin vähimmäisvirrasta.",
           "ev_phase_switch_entity": "Select/number/switch, joka vaihtaa laturin 1- ja 3-vaiheisen latauksen välillä (go-e 'psm', KEBA X-sarja, openWB). SEM vain havainnoi ja validoi toistaiseksi — automaattinen vaihto tulee myöhemmässä versiossa.",
@@ -520,7 +507,6 @@
           "departure_calendar_entity": "Lähtökalenteri",
           "ev_target_soc": "Katso täydeksi kohdassa (%)",
           "ev_battery_capacity_kwh": "Sähköauton akun kapasiteetti (kWh)",
-          "initial_current": "Aloitusvirta (A)",
           "ev_min_current": "Vähimmäislatausvirta (A)",
           "ev_phase_switch_entity": "Vaiheenvaihtoentiteetti (valinnainen)",
           "ev_phase_switch_value_1p": "Vaiheenvaihto: 1-vaiheen arvo (valinnainen)",
@@ -551,7 +537,6 @@
           "ev_kwh_per_100km": "Käytetään toimintamatkan arviointiin, kun matka-anturia ei ole määritetty.",
           "ev_target_soc": "Tästä lähtien SEM pitää autoa ladattuna. Tämä on \"täyden\" määritelmä, ei latausraja.",
           "ev_battery_capacity_kwh": "Sähköauton akun käytettävissä oleva kokonaiskapasiteetti kilowattitunteina. Käytetään SOC:n ja latausajan arviointiin.",
-          "initial_current": "Latausvirta, jolla SEM aloittaa ennen kuin se säätää saatavilla olevaan ylijäämään.",
           "ev_min_current": "Tämän alle SEM keskeyttää latauksen sen sijaan, että laskisi virtaa edelleen.",
           "ev_phase_switch_entity": "Select/number/switch, joka vaihtaa laturin 1- ja 3-vaiheisen latauksen välillä (go-e 'psm', KEBA X-sarja, openWB). SEM vain havainnoi ja validoi toistaiseksi — automaattinen vaihto tulee myöhemmässä versiossa.",
           "ev_phase_switch_value_1p": "Mitä vaihtoentiteettiin kirjoitetaan 1-vaiheista latausta varten — selectin vaihtoehdon nimi, numberin arvo tai on/off. Pakollinen select-entiteeteille; numberin oletus 1, switchin off.",
@@ -816,29 +801,26 @@
       "battery_capacity_drift_pct": {
         "name": "Kapasiteetin poikkeama"
       },
-      "battery_charge_pacing": {
-        "name": "Akun latauksen tahdistus"
-      },
       "battery_charge_power": {
-        "name": "Akun latausteho"
+        "name": "Latausteho"
       },
       "battery_cycles_estimated": {
-        "name": "Akun syklit (arvio)"
+        "name": "Syklit (arvio)"
       },
       "battery_discharge_power": {
-        "name": "Akun purkuteho"
+        "name": "Purkuteho"
       },
       "battery_dynamic_floor_pct": {
         "name": "Dynaaminen raja"
       },
       "battery_health_score": {
-        "name": "Akun kuntopisteet"
+        "name": "Kuntopisteet"
       },
       "battery_measured_capacity_kwh": {
-        "name": "Mitattu akun kapasiteetti"
+        "name": "Mitattu kapasiteetti"
       },
       "battery_power": {
-        "name": "Akkuteho"
+        "name": "Teho"
       },
       "battery_priority_status": {
         "name": "Akun etusija"
@@ -856,40 +838,19 @@
         "name": "Akun ajastimen tavoite-SOC"
       },
       "battery_session_avg_power": {
-        "name": "Akkujakson keskiteho"
-      },
-      "battery_session_cost": {
-        "name": "Akkujakson kustannus"
-      },
-      "battery_session_duration": {
-        "name": "Akkujakson kesto"
-      },
-      "battery_session_energy": {
-        "name": "Akkujakson energia"
-      },
-      "battery_session_savings": {
-        "name": "Akkujakson säästö"
-      },
-      "battery_session_solar_share": {
-        "name": "Akkujakson aurinko-osuus"
-      },
-      "battery_session_type": {
-        "name": "Akkujakson tyyppi"
+        "name": "Jakson keskiteho"
       },
       "battery_soc": {
-        "name": "Akun SOC"
+        "name": "SOC"
       },
       "battery_spendable_kwh": {
         "name": "Käytettävissä yöllä"
       },
       "battery_status": {
-        "name": "Akun tila"
-      },
-      "battery_stored_grid_share": {
-        "name": "Varastoitu energia verkosta"
+        "name": "Tila"
       },
       "battery_temperature": {
-        "name": "Akun lämpötila"
+        "name": "Lämpötila"
       },
       "best_surplus_window": {
         "name": "Paras ylijäämäjakso"
@@ -927,32 +888,17 @@
       "daily_battery_discharge_energy": {
         "name": "Tänään purku"
       },
-      "daily_battery_grid_cost": {
-        "name": "Tänään verkkolatauksen kustannus"
-      },
       "daily_battery_savings": {
         "name": "Akkusäästö päivässä"
       },
       "daily_co2_avoided": {
         "name": "Vältetty CO2 tänään"
       },
-      "daily_costs": {
-        "name": "Kustannukset päivässä"
-      },
       "daily_ev_energy": {
         "name": "Tänään sähköauto"
       },
-      "daily_export_revenue": {
-        "name": "Myyntitulot päivässä"
-      },
       "daily_grid_export_energy": {
         "name": "Tänään myynti"
-      },
-      "daily_grid_export_negative_kwh": {
-        "name": "Viety negatiivisella hinnalla"
-      },
-      "daily_grid_export_negative_cost": {
-        "name": "Viennin kustannus negatiivisella hinnalla"
       },
       "export_guard_state": {
         "name": "Vientivahti"
@@ -962,9 +908,6 @@
       },
       "daily_home_energy": {
         "name": "Tänään koti"
-      },
-      "daily_net_cost": {
-        "name": "Nettokustannus päivässä"
       },
       "daily_savings": {
         "name": "Tänään säästö"
@@ -1101,14 +1044,8 @@
       "flow_battery_to_grid_power": {
         "name": "Akusta verkkoon"
       },
-      "flow_battery_to_home_energy": {
-        "name": "Akusta kotiin (energia)"
-      },
       "flow_battery_to_home_power": {
         "name": "Akusta kotiin"
-      },
-      "flow_grid_to_battery_energy": {
-        "name": "Verkosta akkuun (energia)"
       },
       "flow_grid_to_battery_power": {
         "name": "Verkosta akkuun"
@@ -1119,14 +1056,8 @@
       "flow_grid_to_ev_power": {
         "name": "Verkosta sähköautoon"
       },
-      "flow_grid_to_home_energy": {
-        "name": "Verkosta kotiin (energia)"
-      },
       "flow_grid_to_home_power": {
         "name": "Verkosta kotiin"
-      },
-      "flow_solar_to_battery_energy": {
-        "name": "Auringosta akkuun (energia)"
       },
       "flow_solar_to_battery_power": {
         "name": "Auringosta akkuun"
@@ -1137,14 +1068,8 @@
       "flow_solar_to_ev_power": {
         "name": "Auringosta sähköautoon"
       },
-      "flow_solar_to_grid_energy": {
-        "name": "Auringosta verkkoon (energia)"
-      },
       "flow_solar_to_grid_power": {
         "name": "Auringosta verkkoon"
-      },
-      "flow_solar_to_home_energy": {
-        "name": "Auringosta kotiin (energia)"
       },
       "flow_solar_to_home_power": {
         "name": "Auringosta kotiin"
@@ -1207,40 +1132,37 @@
         "name": "Verkon tila"
       },
       "heat_pump_energy_month": {
-        "name": "Lämpöpumppu tässä kuussa"
+        "name": "Energia tässä kuussa"
       },
       "heat_pump_energy_shifted_today": {
-        "name": "Lämpöpumppu siirretty tänään"
+        "name": "Siirretty energia tänään"
       },
       "heat_pump_energy_today": {
-        "name": "Lämpöpumppu tänään"
+        "name": "Energia tänään"
       },
       "heat_pump_energy_total": {
-        "name": "Lämpöpumppu yhteensä"
+        "name": "Energia yhteensä"
       },
       "heat_pump_energy_year": {
-        "name": "Lämpöpumppu tänä vuonna"
+        "name": "Energia tänä vuonna"
       },
       "heat_pump_mode": {
-        "name": "Lämpöpumpun tila"
+        "name": "Toimintatila"
       },
       "heat_pump_cost_of_heat": {
-        "name": "Lämpöpumpun lämmön hinta"
+        "name": "Lämmön hinta"
       },
       "heat_pump_registration_status": {
-        "name": "Lämpöpumpun rekisteröinnin tila"
+        "name": "Rekisteröinnin tila"
       },
       "heat_pump_sg_ready_state": {
-        "name": "Lämpöpumpun SG-Ready-tila"
+        "name": "SG-Ready-tila"
       },
       "home_consumption_power": {
         "name": "Kodin teho"
       },
       "inverter_temperature": {
-        "name": "Invertterin lämpötila"
-      },
-      "lifetime_co2_avoided": {
-        "name": "Vältetty CO2 yhteensä"
+        "name": "Lämpötila"
       },
       "lifetime_ev_battery_share": {
         "name": "Sähköauton akkuosuus yhteensä"
@@ -1263,17 +1185,11 @@
       "lifetime_ev_solar_share": {
         "name": "Sähköauton aurinko-osuus yhteensä"
       },
-      "lifetime_grid_cost": {
-        "name": "Verkkosähkön kustannus yhteensä"
-      },
       "lifetime_solar_yield_energy": {
         "name": "Aurinkotuotanto yhteensä"
       },
       "lifetime_total_savings": {
         "name": "Kokonaissäästö yhteensä"
-      },
-      "lifetime_trees_equivalent": {
-        "name": "Puuvastaavuus yhteensä"
       },
       "load_management_recommendation": {
         "name": "Kuormasuositus"
@@ -1284,44 +1200,17 @@
       "loads_currently_shed": {
         "name": "Pudotetut kuormat"
       },
-      "monthly_battery_charge_energy": {
-        "name": "Kuukausi lataus"
-      },
-      "monthly_battery_discharge_energy": {
-        "name": "Kuukausi purku"
-      },
       "monthly_battery_savings": {
         "name": "Akkusäästö kuukaudessa"
       },
       "monthly_consecutive_peak": {
         "name": "Kuukauden huippu"
       },
-      "monthly_costs": {
-        "name": "Kustannukset kuukaudessa"
-      },
-      "monthly_ev_consumption_energy": {
-        "name": "Kuukausi sähköauto"
-      },
-      "monthly_export_revenue": {
-        "name": "Myyntitulot kuukaudessa"
-      },
       "monthly_grid_export_energy": {
         "name": "Kuukausi myynti"
       },
-      "monthly_grid_import_energy": {
-        "name": "Kuukausi osto"
-      },
-      "monthly_home_consumption_energy": {
-        "name": "Kuukausi koti"
-      },
-      "monthly_net_cost": {
-        "name": "Nettokustannus kuukaudessa"
-      },
       "monthly_savings": {
         "name": "Säästö kuukaudessa"
-      },
-      "monthly_solar_yield_energy": {
-        "name": "Kuukausi aurinko"
       },
       "night_charging_status": {
         "name": "Yölataus"
@@ -1361,9 +1250,6 @@
       },
       "pv_performance_vs_forecast": {
         "name": "PV vs. ennuste"
-      },
-      "roi_annual_savings": {
-        "name": "ROI-vuosisäästö"
       },
       "roi_payback_years": {
         "name": "ROI-takaisinmaksuaika (vuotta)"
@@ -1434,50 +1320,14 @@
       "vehicle_soc": {
         "name": "Ajoneuvon SOC"
       },
-      "vpp_event": {
-        "name": "VPP-tapahtuma"
-      },
-      "yearly_battery_charge_energy": {
-        "name": "Vuosi akun lataus"
-      },
-      "yearly_battery_discharge_energy": {
-        "name": "Vuosi akun purku"
-      },
       "yearly_battery_savings": {
         "name": "Akkusäästö vuodessa"
-      },
-      "yearly_co2_avoided": {
-        "name": "Vältetty CO2 tänä vuonna"
-      },
-      "yearly_costs": {
-        "name": "Kustannukset vuodessa"
-      },
-      "yearly_ev_energy": {
-        "name": "Vuosi sähköauton energia"
-      },
-      "yearly_export_revenue": {
-        "name": "Myyntitulot vuodessa"
       },
       "yearly_grid_export_energy": {
         "name": "Vuosi verkkoon myynti"
       },
-      "yearly_grid_import_energy": {
-        "name": "Vuosi verkosta osto"
-      },
-      "yearly_home_consumption_energy": {
-        "name": "Vuosi kodin kulutus"
-      },
-      "yearly_net_cost": {
-        "name": "Nettokustannus vuodessa"
-      },
       "yearly_savings": {
         "name": "Säästö vuodessa"
-      },
-      "yearly_solar_yield_energy": {
-        "name": "Vuosi aurinko"
-      },
-      "yearly_trees_equivalent": {
-        "name": "Puuvastaavuus tänä vuonna"
       },
       "house_meter_power": {
         "name": "Talomittari"
@@ -1495,76 +1345,73 @@
         }
       },
       "per_charger_commanded_current": {
-        "name": "{charger} Pyydetty virta"
+        "name": "Pyydetty virta"
       },
       "per_charger_daily_energy": {
-        "name": "{charger} Päivän energia"
+        "name": "Päivän energia"
       },
       "per_charger_estimated_soc": {
-        "name": "{charger} Arvioitu SOC"
+        "name": "Arvioitu SOC"
       },
       "per_charger_flow_battery_to_ev_energy": {
-        "name": "{charger} Akku → EV energia"
+        "name": "Akku → EV energia"
       },
       "per_charger_flow_battery_to_ev_power": {
-        "name": "{charger} Akku → EV teho"
+        "name": "Akku → EV teho"
       },
       "per_charger_flow_grid_to_ev_energy": {
-        "name": "{charger} Verkko → EV energia"
+        "name": "Verkko → EV energia"
       },
       "per_charger_flow_grid_to_ev_power": {
-        "name": "{charger} Verkko → EV teho"
+        "name": "Verkko → EV teho"
       },
       "per_charger_flow_solar_to_ev_energy": {
-        "name": "{charger} Aurinko → EV energia"
+        "name": "Aurinko → EV energia"
       },
       "per_charger_flow_solar_to_ev_power": {
-        "name": "{charger} Aurinko → EV teho"
+        "name": "Aurinko → EV teho"
       },
       "per_charger_power": {
-        "name": "{charger} Teho"
+        "name": "Teho"
       },
       "per_charger_session_energy": {
-        "name": "{charger} Istunnon energia"
+        "name": "Istunnon energia"
       },
       "per_charger_session_energy_external": {
-        "name": "{charger} Istunnon energia (laturi)"
+        "name": "Istunnon energia (laturi)"
       },
       "per_charger_session_solar_share": {
-        "name": "{charger} Aurinko-osuus"
+        "name": "Aurinko-osuus"
       },
       "per_charger_taper_minutes_to_full": {
-        "name": "{charger} Minuuttia täyteen"
+        "name": "Minuuttia täyteen"
       },
       "per_charger_taper_ratio": {
-        "name": "{charger} Hiipumissuhde"
+        "name": "Hiipumissuhde"
       },
       "per_charger_taper_trend": {
-        "name": "{charger} Hiipumistrendi"
+        "name": "Hiipumistrendi"
       },
       "per_charger_vehicle_soc": {
-        "name": "{charger} Auton SOC"
-      },
-      "daily_self_consumption_value": {
-        "name": "Oman käytön arvo tänään"
-      },
-      "yearly_self_consumption_value": {
-        "name": "Oman käytön arvo tänä vuonna"
-      },
-      "daily_export_value": {
-        "name": "Syötön arvo tänään"
-      },
-      "yearly_export_value": {
-        "name": "Syötön arvo tänä vuonna"
-      },
-      "daily_feed_in_fees": {
-        "name": "Syöttömaksut tänään"
-      },
-      "yearly_feed_in_fees": {
-        "name": "Syöttömaksut tänä vuonna"
+        "name": "Auton SOC"
       },
       "per_device_tariff_cost": {
         "name": "{device} tariffikustannus tänään"
+      },
+      "heat_pump_tariff_cost": {
+        "name": "Tariffikustannus tänään"
+      },
+      "per_battery_power": {
+        "name": "Teho"
+      },
+      "per_battery_soc": {
+        "name": "SOC"
+      },
+      "per_battery_status": {
+        "name": "Tila"
+      },
+      "per_battery_capacity": {
+        "name": "Kapasiteetti"
       }
     },
     "binary_sensor": {
@@ -1575,10 +1422,10 @@
         "name": "Sähköauto latautuu"
       },
       "battery_charging": {
-        "name": "Akku latautuu"
+        "name": "Latautuu"
       },
       "battery_discharging": {
-        "name": "Akku purkautuu"
+        "name": "Purkautuu"
       },
       "grid_export_active": {
         "name": "Verkkoon syöttö aktiivinen"
@@ -1596,10 +1443,10 @@
         "name": "Dynaaminen tariffi"
       },
       "heat_pump_solar_boost": {
-        "name": "Lämpöpumpun aurinkoboosti"
+        "name": "Aurinkoboosti"
       },
       "heat_pump_registered": {
-        "name": "Lämpöpumppu rekisteröity"
+        "name": "Rekisteröity"
       },
       "layer_mismatch": {
         "name": "Kerrosten ristiriita"
@@ -1621,9 +1468,6 @@
       "forecast_spending_enabled": {
         "name": "Ennusteohjattu käyttö"
       },
-      "battery_charge_pacing_enabled": {
-        "name": "Akun latauksen tahdistus"
-      },
       "export_guard_enabled": {
         "name": "Vientivahti"
       },
@@ -1638,6 +1482,12 @@
       },
       "battery_peak_hold_enabled": {
         "name": "Säästä akku tehorajaa varten"
+      },
+      "battery_keep_full_to_cheap_end": {
+        "name": "Pidä akku täynnä halpojen tuntien loppuun"
+      },
+      "battery_day_cheap_charge": {
+        "name": "Lataa akku päivän halvoilla tunneilla"
       },
       "ev_morning_window_enabled": {
         "name": "Aamuikkuna sähköautolle"
@@ -1693,10 +1543,10 @@
         "name": "Kalliin hinnan kynnys"
       },
       "heat_pump_boost_offset": {
-        "name": "Lämpöpumpun boost-poikkeama"
+        "name": "Boost-poikkeama"
       },
       "heat_pump_cop": {
-        "name": "Lämpöpumpun COP"
+        "name": "COP"
       },
       "system_size_kwp": {
         "name": "PV-järjestelmän koko"
@@ -1714,7 +1564,7 @@
         "name": "Akun automaattikäynnistyksen SOC"
       },
       "battery_max_discharge_power": {
-        "name": "Akun purkutehon maksimi"
+        "name": "Purkutehon maksimi"
       },
       "system_investment_cost": {
         "name": "Järjestelmän investointikustannus"
@@ -1732,7 +1582,7 @@
         "name": "Yöjakson myöhäisin loppu"
       },
       "battery_capacity": {
-        "name": "Akun kapasiteetti"
+        "name": "Kapasiteetti"
       },
       "hot_water_solar_target": {
         "name": "Käyttöveden aurinkotavoite"
@@ -1747,49 +1597,52 @@
         "name": "Ylijäämätapahtuman kynnys"
       },
       "daily_ev_target": {
-        "name": "{charger} Takaa vähintään (kWh)"
+        "name": "Takaa vähintään (kWh)"
       },
       "ev_min_current": {
-        "name": "{charger} Vähimmäisvirta"
+        "name": "Vähimmäisvirta"
       },
       "ev_max_current": {
-        "name": "{charger} Enimmäisvirta"
+        "name": "Enimmäisvirta"
       },
       "vehicle_min_current": {
-        "name": "{charger} Ajoneuvon vähimmäisvirta"
+        "name": "Ajoneuvon vähimmäisvirta"
       },
       "ev_target_soc": {
-        "name": "{charger} Katso täydeksi kohdassa (%)"
+        "name": "Katso täydeksi kohdassa (%)"
       },
       "daily_ev_target_max": {
-        "name": "{charger} Älä koskaan lataa yli (kWh)"
+        "name": "Älä koskaan lataa yli (kWh)"
       },
       "ev_target_soc_max": {
-        "name": "{charger} Älä koskaan lataa yli (%)"
+        "name": "Älä koskaan lataa yli (%)"
       },
       "ev_battery_capacity_kwh": {
-        "name": "{charger} Akun kapasiteetti"
+        "name": "Akun kapasiteetti"
       },
       "ev_kwh_per_100km": {
-        "name": "{charger} Kulutus"
+        "name": "Kulutus"
       },
       "ev_phases": {
-        "name": "{charger} Vaiheet"
+        "name": "Vaiheet"
       },
       "battery_unit_capacity": {
-        "name": "Akun kapasiteetti"
+        "name": "Kapasiteetti"
+      },
+      "battery_reserve_soc": {
+        "name": "Reservi-SOC"
       }
     },
     "select": {
       "ev_target_type": {
-        "name": "{charger} Sähköauton tavoitetyyppi",
+        "name": "Sähköauton tavoitetyyppi",
         "state": {
           "kwh": "kWh-tavoite",
           "soc": "SoC-%-tavoite"
         }
       },
       "charge_mode": {
-        "name": "{charger} Lataustila",
+        "name": "Lataustila",
         "state": {
           "solar_only": "Vain aurinko",
           "solar_plus_battery": "Aurinko + akku",
@@ -1803,7 +1656,7 @@
         }
       },
       "phase_mode": {
-        "name": "{charger} Vaihetila",
+        "name": "Vaihetila",
         "state": {
           "auto": "Auto",
           "1": "1-vaiheinen",
@@ -1821,13 +1674,8 @@
           "12_hours": "12 tuntia"
         }
       },
-      "hints": {
-        "name": "Vihjeet",
-        "state": {
-          "off": "Pois",
-          "weekly": "Viikkoviesti",
-          "all": "Kaikki vihjeet"
-        }
+      "battery_mode": {
+        "name": "Toimintatila"
       }
     },
     "button": {
@@ -1835,12 +1683,12 @@
         "name": "Rakenna akun yöhistoria uudelleen"
       },
       "pause_charging": {
-        "name": "{charger} Keskeytä lataus"
+        "name": "Keskeytä lataus"
       }
     },
     "time": {
       "per_charger_target_time": {
-        "name": "{charger} Lataa mennessä"
+        "name": "Lataa mennessä"
       }
     }
   },
@@ -1866,9 +1714,6 @@
     "device_named_elsewhere": {
       "message": "Laitetta ”{device_id}” ei voi nimetä tässä. Laturi nimetään sen omissa asetuksissa; akulla ei ole nimeä."
     },
-    "invalid_deadline_format": {
-      "message": "Virheellinen määräajan muoto: ”{deadline}”. Käytä ISO 8601 -muotoa, esimerkiksi 2026-05-27T07:00:00."
-    },
     "set_option_invalid_payload": {
       "message": "set_option vaatii 'options'-sanakirjan, joka liittää määritysavaimet uusiin arvoihin."
     },
@@ -1877,9 +1722,6 @@
     },
     "set_option_no_entry": {
       "message": "SEM ConfigEntry -merkintää ei löytynyt — asenna SEM ensin kohdasta Asetukset → Laitteet ja palvelut."
-    },
-    "unknown_appliance_schedule": {
-      "message": "Laitteelle {device_id} ei löytynyt laiteaikataulua. Tarkista laitetunnus, jota käytit palvelun schedule_appliance kanssa."
     },
     "load_management_disabled": {
       "message": "Kuormanhallinta on pois päältä, joten päivitettävää irtikytkentälistaa ei ole. Kytke se päälle SEM-kojelaudan kohdasta Järjestelmä → Kuormanhallinta ja yritä uudelleen."
@@ -1910,6 +1752,63 @@
     },
     "security_device_not_a_load": {
       "message": "{entity} kuuluu turvalaitteeseen (kamera, hälytin, lukko tai sireeni). SEM ei koskaan ohjaa turvalaitteita."
+    },
+    "energy_setup_nothing_named": {
+      "message": "Nimeä vähintään yksi lisättävä kohde. Tarkistus näyttää kohteet."
+    },
+    "energy_setup_not_open": {
+      "message": "Nämä kohteet eivät ole enää avoinna: {ids}. Suorita tarkistus uudelleen."
+    },
+    "energy_setup_not_possible": {
+      "message": "Näitä kohteita ei voi lisätä: {ids}. Niiden anturi mittaa molemmat suunnat yhtenä lukuna. Home Assistant tarvitsee yhden kWh-laskurin kumpaankin suuntaan."
+    },
+    "energy_setup_unknown_entry": {
+      "message": "Millään SEM-merkinnällä ei ole tunnusta {entry_id}."
+    },
+    "energy_setup_settings_invalid": {
+      "message": "Home Assistantin energia-asetukset eivät läpäise sen omaa tarkistusta: {error}. Mitään ei muutettu. Avaa energia-asetukset, korjaa se merkintä ja tallenna."
+    },
+    "energy_setup_changed": {
+      "message": "Energia-asetukset ovat muuttuneet tarkistuksen jälkeen. Mitään ei kirjoitettu. Suorita tarkistus uudelleen. Luodut laskurit: {helpers}"
+    },
+    "energy_setup_counter_failed": {
+      "message": "kWh-laskuria anturille {sensor} ei voitu luoda: {error}. Mitään ei kirjoitettu. Luodut laskurit: {helpers}"
+    },
+    "energy_setup_write_failed": {
+      "message": "Home Assistant ei hyväksynyt uusia merkintöjä: {error}. Mitään ei kirjoitettu. Luodut laskurit: {helpers}"
+    },
+    "entry_not_loaded": {
+      "message": "SEM ei ole käynnissä. Tarkista se kohdasta Asetukset → Laitteet ja palvelut ja yritä uudelleen."
+    },
+    "backfill_no_battery": {
+      "message": "Tässä kodissa ei ole akkua, joten luettavia akkuöitä ei ole."
+    },
+    "backfill_not_ready": {
+      "message": "SEM ei ole vielä saanut ensimmäistä kierrostaan valmiiksi. Yritä uudelleen minuutin kuluttua."
+    },
+    "backfill_failed": {
+      "message": "Akkuöitä ei voitu lukea historiastasi: {error}"
+    },
+    "backfill_blocked": {
+      "message": "Akkuöitä ei voitu lukea: {missing} puuttuu. Korjaus kertoo, mitä pitää lisätä."
+    },
+    "battery_flip_name_one": {
+      "message": "Tässä kodissa on useita akkuja. Nimeä kentässä ”battery” käännettävä akku: {batteries}"
+    },
+    "battery_flip_not_possible": {
+      "message": "Akkua ”{battery}” ei voi kääntää. Nämä akut voi: {batteries}"
+    },
+    "plan_override_refused": {
+      "message": "Tätä kertatoimintoa ei käynnistetty: {reason}"
+    },
+    "setup_failed": {
+      "message": "SEM ei voinut käynnistyä: {error}"
+    },
+    "setup_no_first_data": {
+      "message": "SEM ei voinut lukea ensimmäisiä tietojaan. Tarkista, että sen lukemat anturit ovat olemassa: {error}"
+    },
+    "update_failed": {
+      "message": "SEM ei voinut päivittyä: {error}"
     }
   },
   "issues": {
@@ -1945,7 +1844,7 @@
     },
     "no_forecast_integration": {
       "title": "Aurinkoennusteen integraatiota ei havaittu",
-      "description": "SEM etsi aurinkoennusteen integraatiota (Forecast.Solar, Solcast PV Solar tai mukautettu ennusteanturi) tunnin ajan käynnistyksen jälkeen eikä löytänyt sellaista. Ennusteeseen perustuvat ominaisuudet (parhaan ylijäämäjakson vinkit, älykäs yölataus, ennusteen vaimennus) ovat pois käytöstä, kunnes asennat sellaisen. Ongelma poistuu automaattisesti, kun SEM havaitsee ennusteintegraation."
+      "description": "SEM etsi aurinkoennusteen integraatiota (Forecast.Solar, Solcast PV Solar tai mukautettu ennusteanturi) tunnin ajan käynnistyksen jälkeen eikä löytänyt sellaista. Ennusteeseen perustuvat ominaisuudet (parhaan ylijäämäjakson vinkit, auton ja akun suunnitelma, ennusteen vaimennus) ovat pois käytöstä, kunnes asennat sellaisen. Ongelma poistuu automaattisesti, kun SEM havaitsee ennusteintegraation."
     },
     "no_recorder": {
       "title": "Recorder-integraatio ei ole saatavilla",
@@ -2050,6 +1949,18 @@
       "title": "Akun ohjauskirjoitus ei jää voimaan: {entity_id}",
       "description": "SEM asetti kohteen **`{entity_id}`** arvoon **{wanted}**; seuraavilla jaksoilla se luki yhä **{seen}**, {strikes} kertaa peräkkäin. Kutsu ei epäonnistunut — rekisteri ei vain pitänyt arvoa. **Korjaus:** aseta entiteetti käsin kohdassa Kehittäjätyökalut → Tilat. Jos arvo ei pysy, se on väärä entiteetti tähän rooliin: valitse toinen kohdasta **Järjestelmä → Akun säännöt**. Jos se pysyy käsin mutta ei SEM:lle, kerro meille merkki ja entiteetti. Katoaa heti, kun kirjoitus näkyy."
     },
+    "battery_option_not_listed": {
+      "title": "Akun valinnassa ei ole tätä vaihtoehtoa: {entity_id}",
+      "description": "SEM tarvitsee kohteessa **`{entity_id}`** vaihtoehdon **{wanted}**. Valinnassa ei ole sitä, joten SEM ei lähetä mitään. Siinä on: **{options}**. **Korjaus:** aseta kohdassa **Järjestelmä → Akun säännöt** vaihtoehto tästä luettelosta tai valitse toinen valinta. Katoaa, kun se sopii."
+    },
+    "battery_hold_option_wrong": {
+      "title": "SEM ei voi pidättää akkua: ”{option}” purkaa tai lataa sen",
+      "description": "Kohteen **`{entity_id}`** vaihtoehto ”{option}” saa akun purkautumaan tai latautumaan. Se ei pidätä akkua, joten SEM ei käytä sitä. **Korjaus:** valitse kohdassa **Järjestelmä → Akun säännöt** vaihtoehto, joka pysäyttää purkamisen, tai tyhjennä kenttä."
+    },
+    "battery_limit_not_followed": {
+      "title": "Akku ei noudata purkurajaa: {entity_id}",
+      "description": "SEM asetti kohteen **`{entity_id}`** arvoon **{limit}**. Arvo näkyy siinä, mutta akku antoi **{power}** minuuttien ajan. Se on luultavasti pakotetun purkamisen teho, ei raja. **Korjaus:** valitse kohdassa **Järjestelmä → Akun säännöt** **suurimman purkutehon** entiteetti (usein ”max discharge power”). Jos sitä ei ole, tyhjennä kenttä. Jos akkuja on useita, se rajoittaa ehkä vain yhtä."
+    },
     "soc_zones_out_of_order": {
       "title": "Akun SOC-vyöhykkeet ovat väärässä järjestyksessä",
       "description": "Akkusi vyöhykkeet lukevat **Prioriteetti {priority}% · Puskuri {buffer}% · Autokäynnistys {auto_start}%**, mutta SEM odottaa niiden nousevan tässä järjestyksessä: Prioriteetti on reservi, jota et koskaan kuluta, Puskuri on raja, jossa akkutuki päättyy, ja Autokäynnistys on raja, jossa akku on tarpeeksi täynnä antaakseen vapaasti.\n\nSEM käyttää arvoja **{used}** rajoina — samat kolme lukua, järjestettynä — jotta mikään vyöhyke ei jää väliin eikä mikään käyttäydy arvaamattomasti. Se kertoo tästä, koska kirjoittamasi järjestys ei lähes varmasti ole se, mitä tarkoitit.\n\nKorjaa se kohdassa **Järjestelmä → Akun säännöt**. Mikä tahansa arvo käy, kunhan ne nousevat; leveät vyöhykkeet ovat ihan hyviä — 20 / 30 / 50 on täysin toimiva järjestys suurelle akulle."
@@ -2099,6 +2010,26 @@
       "title": "SEM ei näe kaikkea aurinko- tai akkutehoasi",
       "description": "Energia-paneeli laskee **{energy_entity}** kWh:na, ja sen laskuri nousee edelleen. Mutta teho, jonka SEM lukee (**{power_entity}**), ei sisällä sitä, joten SEM näyttää liian vähän aurinko- tai akkutehoa. SEM ei ota toista tehoanturia laitteelta, jota se jo lukee, koska se voisi laskea saman tehon kahdesti. Korjaa se lisäämällä tehoanturi tälle kohdalle Energia-paneelissa."
     },
+    "sign_declared_disagrees": {
+      "title": "Anturin {sensor} suunta ei vastaa sen kWh-laskureita",
+      "description": "Home Assistantin Energia-asetukset kertovat, mihin suuntaan **{sensor}** laskee, ja SEM noudattaa niitä. Mutta sen kWh-laskurit ovat näyttäneet päinvastaista tuntien ajan.\n\nSEM ei muuta mitään itse. Jos SEM näyttää tämän tehon väärin päin, vaihda suunta **Home Assistantin Energia-asetuksissa** (muokkaa kohdetta ja valitse Vakio tai Käänteinen). Jos SEM näyttää sen oikein, kaksi kWh-laskuria on siellä vaihtanut paikkaa.\n\nTämä viesti poistuu, kun anturi ja laskurit ovat samaa mieltä."
+    },
+    "sign_counters_win": {
+      "title": "Energia-asetuksissa on väärä suunta anturille {sensor}",
+      "description": "Anturin **{sensor}** suunta Home Assistantin Energia-asetuksissa ei vastaa sen kWh-laskureita. SEM lukee anturia laskurien mukaan kuten ennenkin, joten SEMin arvot ovat oikein.\n\nKorjaa se muokkaamalla kohdetta **Home Assistantin Energia-asetuksissa**: valitse Vakio Käänteisen sijaan.\n\nTämä viesti poistuu, kun suunta on korjattu."
+    },
+    "sign_sensors_swapped": {
+      "title": "Akun kaksi tehoanturia ovat vaihtaneet paikkaa",
+      "description": "Tämän akun suunnat on asetettu erikseen Home Assistantin Energia-asetuksissa. Home Assistant tekee niistä antureista anturin **{sensor}**, ja se on tuntien ajan sanonut päinvastaista kuin akun kWh-laskurit.\n\nKaksi anturia on vaihtanut paikkaa: laita **Home Assistantin Energia-asetuksissa** latausanturi purkuanturin paikalle ja päinvastoin. SEM ei muuta mitään itse.\n\nTämä viesti poistuu, kun anturi ja laskurit ovat samaa mieltä."
+    },
+    "sign_declared_turned": {
+      "title": "Anturin {sensor} suunta on asetettu kahdessa paikassa",
+      "description": "Home Assistantin Energia-asetukset kertovat, mihin suuntaan **{sensor}** laskee. Käänsit sen myös SEMissä valinnalla **käännä etumerkki**. SEM noudattaa valintaasi ja lukee siis päinvastoin kuin Energia-asetukset.\n\nJotta asetuksia on vain yksi: korjaa kohde **Home Assistantin Energia-asetuksissa** ja napauta sitten uudelleen **käännä etumerkki** kohdassa Järjestelmä › Mitä SEM lukee, niin se menee pois päältä."
+    },
+    "sign_learned_unsure": {
+      "title": "kWh-laskurit ovat eri mieltä kuin {sensor}",
+      "description": "kWh-laskurit ovat tuntien ajan näyttäneet päinvastaista kuin **{sensor}**. SEM ei muuta mitään itse.\n\nTarkista **Home Assistantin Energia-asetuksista**, etteivät kaksi kWh-laskuria ole vaihtaneet paikkaa. Jos SEM näyttää tämän tehon väärin päin, napauta **käännä etumerkki** kohdassa Järjestelmä › Mitä SEM lukee.\n\nTämä viesti poistuu, kun anturi ja laskurit ovat samaa mieltä."
+    },
     "charger_device_gone": {
       "title": "Laturi {name}: laite puuttuu",
       "description": "Home Assistantissa ei enää ole laturin {name} laitetta. SEM ei voi ohjata sitä. Poista laturi SEMistä tai lisää laite uudelleen."
@@ -2118,6 +2049,10 @@
     "heater_no_rise": {
       "title": "Lämminvesivaraaja ei lämpene",
       "description": "{name} käytti sähköä {minutes} minuuttia ja jäi {temp} °C:een. Tarkista vastus ja varaajan termostaatti tai ylikuumenemissuoja. Ilmoitus poistuu, kun varaaja lämpenee taas."
+    },
+    "set_power_exceeded": {
+      "title": "{name} käyttää enemmän kuin asetettu teho",
+      "description": "{name} on asetettu arvoon {set_w} W, mutta tehoanturi pysyi arvossa {held_w} W. SEM käynnistää sen, kun aurinkosähköä on yli {set_w} W, ja ostaa loput verkosta. Nosta tehoa asetuksissa, jos et halua sitä. Ohita tämä, jos anturi mittaa myös jotain muuta."
     },
     "legionella_below_stop": {
       "title": "Legionellakierto ei saavuta tavoitettaan",
@@ -2166,9 +2101,57 @@
       "title": "Yksi mittari kahdella hinnalla: {meter}",
       "description": "Laitteet {devices} jakavat mittarin {meter}, mutta niillä on eri hinnat. Mittarilla on yksi hinta, joten SEM käyttää laitteen {used} hintaa kaikille. Anna kaikille sama hinta kohdassa Laitteen tariffi."
     },
+    "import_price_not_read": {
+      "title": "SEM ei voi lukea sähkön hintaasi",
+      "description": "SEM ei voi lukea hinta-anturia {entity}. Siihen asti SEM laskee viimeisten tunnettujen hintojen keskiarvolla tai kiinteällä hinnallasi. SEMin oma hinta-anturi ei näytä arvoa sinä aikana. Tarkista, että anturilla {entity} on arvo, tai valitse toinen anturi kohdasta Järjestelmä → Miten maksan."
+    },
+    "export_price_not_read": {
+      "title": "SEM ei voi lukea myyntihintaasi",
+      "description": "SEM ei voi lukea myyntihinnan anturia {entity}. Siihen asti SEM laskee kiinteällä myyntihinnallasi, eikä SEMin myyntihinnan anturi näytä arvoa. Tarkista, että anturilla {entity} on arvo, tai valitse toinen anturi kohdasta Järjestelmä → Miten maksan."
+    },
+    "import_price_no_sensor": {
+      "title": "SEMillä ei ole hinta-anturia",
+      "description": "Tariffisi seuraa hinta-anturia, mutta SEM ei löytänyt sellaista. Siihen asti SEM laskee kiinteällä hinnallasi, eikä SEMin oma hinta-anturi näytä arvoa. Valitse hinta-anturi kohdasta Järjestelmä → Miten maksan."
+    },
+    "energy_dashboard_import_price_differs": {
+      "title": "Energianäkymä käyttää eri hintaa",
+      "description": "Home Assistantin energianäkymä laskee verkkosähkön hinnalla {dashboard} {currency}/kWh. SEM käyttää hintaa {sem} {currency}/kWh. Siksi ne näyttävät eri kustannukset. Kirjoita sama hinta molempiin: SEMissä kohtaan Järjestelmä → Miten maksan, Home Assistantissa energianäkymän asetuksiin."
+    },
+    "energy_dashboard_export_price_differs": {
+      "title": "Energianäkymä käyttää eri myyntihintaa",
+      "description": "Home Assistantin energianäkymä maksaa myydystä sähköstä {dashboard} {currency}/kWh. SEM käyttää hintaa {sem} {currency}/kWh. Siksi ne näyttävät eri tuotot. Kirjoita sama hinta molempiin: SEMissä kohtaan Järjestelmä → Miten maksan, Home Assistantissa energianäkymän asetuksiin."
+    },
     "battery_hold_would_charge": {
       "title": "SEM ei pidätä akkua: se latautuisi verkosta",
       "description": "SEM pidättää akun valinnalla {hold_entity}. Siinä tilassa invertteri lataa akkua myös verkosta, jos latauslähde {entity_id} sallii sen; se näyttää ”{state}”. SEM ei löytänyt sieltä vaihtoehtoa, joka varmasti ei käytä verkkoa, joten se ei pidätä. Aseta {entity_id} vaihtoehtoon, joka ei koskaan lataa verkosta, tai kytke pois Talo akun kohteena."
+    },
+    "battery_put_back_not_done": {
+      "title": "Akkua pidätetään yhä: {entity_id}",
+      "description": "SEM pidätti akkua valinnalla **`{entity_id}`** ja palautti sen useita kertoja arvoon **{back}**. Se näyttää **{shown}**, eikä akku vieläkään anna talolle mitään. Invertteri ei seurannut. Näin käy, kun sen pilvi ottaa muutoksen vastaan eikä välitä sitä eteenpäin. **Korjaus:** aseta `{entity_id}` käsin arvoon **{back}**, tarvittaessa invertterin sovelluksessa. SEM yrittää kerran tunnissa yhden vuorokauden ajan. Poistuu, kun akku antaa taas virtaa tai valinta muuttuu."
+    },
+    "sensors_going_away": {
+      "title": "Käyttämiäsi antureita poistetaan",
+      "description": "Nämä anturit poistetaan SEM-versiossa {version}. Käytät niitä vielä automaatiossa, skriptissä, näkymässä, apurissa tai Energianäkymässä:\n\n{uses}\n\nVaihda niihin toinen anturi. Jos tarvitset tätä anturia yhä, kerro siitä meille GitHubin issuessa ennen sitä."
+    },
+    "sensors_going_away_more": {
+      "title": "Käyttämiäsi antureita poistetaan",
+      "description": "Nämä anturit poistetaan SEM-versiossa {version}. Käytät niitä vielä automaatiossa, skriptissä, näkymässä, apurissa tai Energianäkymässä:\n\n{uses}\n\nJa {more} muuta. Vaihda niihin toinen anturi. Jos tarvitset tätä anturia yhä, kerro siitä meille GitHubin issuessa ennen sitä."
+    },
+    "features_going_away": {
+      "title": "Käyttämiäsi ominaisuuksia poistetaan",
+      "description": "Nämä SEM-ominaisuudet ovat täällä päällä, ja ne poistetaan SEM-versiossa {version}:\n\n{uses}\n\nOletuksena ne ovat pois päältä. Jos tarvitset jotakin niistä yhä, kerro siitä meille GitHubin issuessa ennen sitä."
+    },
+    "actions_going_away": {
+      "title": "Käyttämiäsi toimintoja poistetaan",
+      "description": "Nämä SEM-toiminnot poistetaan SEM-versiossa {version}. Kutsut niitä vielä automaatiossa, skriptissä tai näkymässä:\n\n{uses}\n\nJos tarvitset jotakin niistä yhä, kerro siitä meille GitHubin issuessa ennen sitä."
+    },
+    "battery_charge_limit_not_put_back": {
+      "title": "Akun latausrajaa ei palautettu",
+      "description": "SEM ei enää hidasta akun latausta. Toiminto oli laskenut latausrajaa **{entity}**, eikä SEM voinut palauttaa sitä: entiteettiä ei voi lukea tai se ei hyväksynyt arvoa. Viimeisin tunnettu arvo on {current} W. Aseta se käsin arvoon {target} W tai haluamaasi arvoon. SEM yrittää edelleen. Poistuu, kun raja on palautettu."
+    },
+    "battery_charge_limit_not_put_back_unread": {
+      "title": "Akun latausrajaa ei palautettu",
+      "description": "SEM ei enää hidasta akun latausta. Toiminto oli laskenut latausrajaa **{entity}**, eikä SEM voinut palauttaa sitä: entiteettiä ei voi lukea tai se ei hyväksynyt arvoa. Aseta se käsin arvoon {target} W tai haluamaasi arvoon. SEM yrittää edelleen. Poistuu, kun raja on palautettu."
     }
   },
   "selector": {
@@ -2234,8 +2217,7 @@
       "options": {
         "none": "Ei mitään",
         "per_kwh": "kWh:lta",
-        "tiered": "Portaat kWh/vuosi mukaan",
-        "fixed_monthly": "Kiinteä kuukaudessa"
+        "tiered": "Portaat kWh/vuosi mukaan"
       }
     },
     "setup_grid_answer": {

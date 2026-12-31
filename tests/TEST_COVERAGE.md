@@ -384,7 +384,7 @@ jobs:
 pytest>=7.4.0
 pytest-asyncio>=0.21.0
 pytest-cov>=4.1.0
-pytest-homeassistant-custom-component>=0.13.0
+pytest-homeassistant  # Home Assistant's own test plugin, one release per HA version
 freezegun>=1.2.0
 ```
 

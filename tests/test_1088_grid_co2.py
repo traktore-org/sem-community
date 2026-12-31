@@ -204,16 +204,16 @@ class TestLiveIntensityCounts:
         assert calc._co2_correction("lifetime", None) == pytest.approx(1.5 * (0.096 - 0.128))
 
     def test_switching_on_adds_nothing_at_that_moment(self):
-        """Two hours at the fixed value, then the flag goes on: the lifetime
+        """Two hours at the fixed value, then the flag goes on: the year's
         total right after the switch equals the total right before — the
         correction starts at 0 and only grows with the next kWh."""
         calc = _calc()
         calc.set_grid_co2_intensity(0.096, live=False)
         _hour(calc)
-        before = _hour(calc).lifetime_co2_avoided_kg
+        before = _hour(calc).yearly_co2_avoided_kg
         calc.set_grid_co2_intensity(0.096, live=True)
         after = calc.calculate_costs(calc._build_current_totals(
-            *_keys())).lifetime_co2_avoided_kg
+            *_keys())).yearly_co2_avoided_kg
         assert after == pytest.approx(before)
 
     def test_a_cycle_without_a_reading_counts_the_fixed_number(self):
@@ -249,7 +249,7 @@ class TestLiveIntensityCounts:
         calc.set_grid_co2_intensity(0.0, live=True)
         costs = _hour(calc)
         assert costs.daily_co2_avoided_kg == pytest.approx(0.0)
-        assert costs.lifetime_co2_avoided_kg >= 0.0
+        assert costs.yearly_co2_avoided_kg >= 0.0
 
 
 def _keys():

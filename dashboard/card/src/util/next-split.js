@@ -41,3 +41,19 @@ export function splitParts(parts, total, decimals = 1, tol = 0.1) {
     if (Math.abs(sum - t) > tol * t) return { parts: raw.map((v) => Math.round(v * f) / f), mismatch: Math.abs(sum - t), empty: false };
     return { parts: fitParts(raw, t, decimals), mismatch: null, empty: false };
 }
+
+/**
+ * (#1487) fitPairs(pairs, total) → pairs
+ * A row's [source, kWh] pairs fitted to the total the screen shows for that
+ * row elsewhere, so one tab says one number. Left as they are when there is
+ * no total, nothing to split, or the two are too far apart (splitParts names
+ * that gap where the total is shown).
+ */
+export function fitPairs(pairs, total, decimals = 1) {
+    const list = pairs || [];
+    const t = Number(total);
+    if (!list.length || !Number.isFinite(t) || !(t > 0)) return list;
+    const fit = splitParts(list.map(([, v]) => v), t, decimals);
+    if (fit.empty || fit.mismatch !== null) return list;
+    return list.map(([src], i) => [src, fit.parts[i]]);
+}

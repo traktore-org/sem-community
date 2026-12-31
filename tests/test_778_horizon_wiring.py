@@ -12,6 +12,7 @@ import ast
 from pathlib import Path
 
 import pytest
+from custom_components.solar_energy_management.tests._coordinator_source import coordinator_source  # (#1463)
 
 REPO = Path(__file__).resolve().parent.parent
 
@@ -20,7 +21,7 @@ REPO = Path(__file__).resolve().parent.parent
 class TestTheLedgerIsWiredNotJustWritten:
 
     def test_the_coordinator_calls_the_recorder(self):
-        src = (REPO / "coordinator" / "coordinator.py").read_text()
+        src = coordinator_source()
         assert "_record_forecast_horizons(" in src
         tree = ast.parse(src)
         names = {n.name for n in ast.walk(tree) if isinstance(n, ast.FunctionDef)}
@@ -36,7 +37,7 @@ class TestTheLedgerIsWiredNotJustWritten:
     def test_it_runs_on_the_per_cycle_path(self):
         """Not on a rarely-run branch: #819's picker passed a 'the call exists'
         test while sitting on a path that ran on reload only."""
-        src = (REPO / "coordinator" / "coordinator.py").read_text()
+        src = coordinator_source()
         i = src.index("self._forecast_tracker.get_data()")
         window = src[i:i + 1200]
         assert "_record_forecast_horizons(" in window, (
@@ -47,7 +48,7 @@ class TestTheLedgerIsWiredNotJustWritten:
         store = (REPO / "coordinator" / "storage.py").read_text()
         assert "get_forecast_ledger_state" in store
         assert "set_forecast_ledger_state" in store
-        src = (REPO / "coordinator" / "coordinator.py").read_text()
+        src = coordinator_source()
         assert "set_forecast_ledger_state" in src, "recorded but never saved"
         assert "get_forecast_ledger_state" in src, "saved but never restored"
 
@@ -55,7 +56,7 @@ class TestTheLedgerIsWiredNotJustWritten:
         """Sources that stop at tomorrow publish 0.0 for d2. Recording that as
         a forecast would teach the ledger that the sun does not rise."""
         import ast
-        src = (REPO / "coordinator" / "coordinator.py").read_text()
+        src = coordinator_source()
         fn = next(n for n in ast.walk(ast.parse(src))
                   if isinstance(n, ast.FunctionDef)
                   and n.name == "_record_forecast_horizons")
@@ -81,7 +82,7 @@ class TestTheCallSiteActuallyResolves:
 
     def test_every_argument_at_the_call_site_is_in_scope(self):
         import ast
-        src = (REPO / "coordinator" / "coordinator.py").read_text()
+        src = coordinator_source()
         tree = ast.parse(src)
 
         call = None
@@ -126,7 +127,7 @@ class TestTheCallSiteActuallyResolves:
                     )
 
     def test_the_handler_does_not_swallow_programming_errors(self):
-        src = (REPO / "coordinator" / "coordinator.py").read_text()
+        src = coordinator_source()
         i = src.index("self._record_forecast_horizons(")
         window = src[i:i + 700]
         import re
@@ -153,7 +154,7 @@ class TestTheNightRecordsAreActuallyRead:
 
     def test_sealed_is_invoked_not_merely_referenced(self):
         import ast
-        src = (REPO / "coordinator" / "coordinator.py").read_text()
+        src = coordinator_source()
         tree = ast.parse(src)
         fn = next(n for n in ast.walk(tree)
                   if isinstance(n, ast.FunctionDef)
@@ -233,7 +234,7 @@ class TestOncePerDayMeansOnceSuccessfully:
 
     def test_the_day_marker_is_set_only_after_a_successful_record(self):
         import ast
-        src = (REPO / "coordinator" / "coordinator.py").read_text()
+        src = coordinator_source()
         fn = next(n for n in ast.walk(ast.parse(src))
                   if isinstance(n, ast.FunctionDef)
                   and n.name == "_record_forecast_horizons")

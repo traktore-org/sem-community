@@ -206,15 +206,11 @@
         "data": {
           "update_interval": "Interval aktualizace (sekundy)",
           "battery_priority_soc": "Prioritní SOC baterie (%)",
-          "min_solar_power": "Minimální solární výkon — surová výroba FV (W)",
           "daily_ev_target": "Zaručit alespoň (kWh)",
           "battery_assist_max_power": "Podpora baterie – max. výkon (W)",
           "battery_capacity_kwh": "Kapacita baterie (kWh)",
           "battery_discharge_protection_enabled": "Povolit ochranu proti vybíjení baterie",
           "battery_max_discharge_power": "Maximální vybíjecí výkon (W)",
-          "electricity_import_rate": "Sazba za odběr ze sítě (za kWh)",
-          "electricity_off_peak_rate": "Electricity NT Rate (per kWh)",
-          "electricity_export_rate": "Sazba za dodávku do sítě (za kWh)",
           "demand_charge_rate": "Sazba za rezervovaný příkon (CHF/kW/měsíc)",
           "observer_mode": "Režim pozorovatele (pouze čtení)",
           "vehicle_soc_entity": "SOC baterie vozidla",
@@ -237,15 +233,11 @@
           "battery_priority_soc": "Hranice zóny 1 → zóny 2. Pod tímto SOC jde veškerá solární energie do baterie a EV je blokováno. Výchozí 30 %. Čtyřzónová strategie (dokumentace Architecture) vyžaduje NÍZKOU hodnotu (5–60 %) — NEZAMĚŇUJTE s původním třízónovým významem, kde šlo o vysoký cíl.",
           "battery_buffer_soc": "Hranice zóny 2 → zóny 3. Nad tímto SOC se baterie smí vybíjet a překlenovat solární deficity při nabíjení EV. Výchozí 70 %.",
           "battery_auto_start_soc": "Hranice zóny 3 → zóny 4. Od tohoto SOC smí baterie pomáhat autu naplno, stále jen s dostatkem solárního přebytku. Výchozí 90 %.",
-          "min_solar_power": "Spodní mez surové výroby FV — výkon panelů, pod kterým je „slunce je aktivní“ nepravdivé: solar_only se nespustí a ochrana proti hlubokému deficitu to považuje za tmu (nabíjení se tedy rychle zastaví místo přemostění ze sítě). Toto je SUROVÁ výroba, NIKOLI přebytek — na rozdíl od „Podpora baterie – min. solární přebytek“ (slunce − dům), který rozhoduje, kdy může domácí baterie pomoci. Výchozí 1000 W; udržujte pod hardwarovým minimem nabíječky EV (~4140 W u 3 fází, ~1380 W u 1 fáze).",
           "daily_ev_target": "SEM v noci dobíjí ze sítě, aby auto mělo ráno alespoň tolik. Je to spodní mez, ne limit — slunce může přidat víc. 0 = nikdy nepoužívat síť.",
           "battery_assist_max_power": "Maximální výkon, kterým smí domácí baterie vybíjet na podporu EV v zóně 3/4. Výchozí 4500 W.",
-          "battery_capacity_kwh": "Celková využitelná kapacita domácí baterie (NIKOLI baterie EV — ta má vlastní pole v kroku EV). Používá ji strategie nabíjení řízená předpovědí.",
+          "battery_capacity_kwh": "Celková využitelná kapacita domácí baterie (NIKOLI baterie EV — ta má vlastní pole v kroku EV). Používá ji strategie nabíjení řízená předpovědí. Zůstane-li 15 kWh, použije SEM kapacitu z nastavení Energie v Home Assistant, pokud tam je zadaná. Má-li baterie opravdu 15 kWh, zadejte 15 i tam.",
           "battery_discharge_protection_enabled": "Je-li ZAPNUTO, SEM během nočního nabíjení EV omezí limit vybíjení měniče tak, aby domácí baterie napájela pouze dům (nikoli EV).",
           "battery_max_discharge_power": "Pevná horní mez vybíjení baterie vynucovaná funkcí ochrany.",
-          "electricity_import_rate": "Denní / jednotný tarif (CHF/kWh, včetně DPH). Používá se pro sledování nákladů.",
-          "electricity_off_peak_rate": "Sazba mimo špičku (za kWh). Pokud nemáte dvoutarif, nastavte stejnou hodnotu jako sazbu za odběr.",
-          "electricity_export_rate": "Výkupní sazba placená distributorem (CHF/kWh).",
           "demand_charge_rate": "Měsíční poplatek za rezervovaný příkon na kW špičky (CHF/kW/měsíc). Nastavte 0, pokud vaše smlouva takový poplatek nemá.",
           "observer_mode": "Je-li ZAPNUTO, SEM vše sleduje a počítá, ale nikdy neodešle volání služby do hardwaru. Použijte na testovacím/přípravném HA, který zrcadlí produkční instalaci.",
           "battery_discharge_control_entity": "Entita Number, která řídí limit vybíjecího výkonu měniče (např. number.batteries_maximale_entladeleistung u Huawei). Při instalaci se zjistí automaticky; zde ji můžete v případě potřeby přepsat.",
@@ -277,32 +269,30 @@
           "daily_ev_target": "Zaručit alespoň (kWh)",
           "observer_mode": "Režim pozorovatele (pouze čtení)",
           "minimum_solar_power": "Minimální solární výkon pro nabíjení (W)",
-          "curtailment_probe_enabled": "Sonda omezení (využít omezenou solární energii)",
           "export_limit_entity": "Entita limitu exportu (volitelné)"
         },
         "data_description": {
           "daily_ev_target": "SEM v noci dobíjí ze sítě, aby auto mělo ráno alespoň tolik. Je to spodní mez, ne limit — slunce může přidat víc. 0 = nikdy nepoužívat síť.",
           "observer_mode": "Je-li ZAPNUTO, SEM vše sleduje, ale nikdy neposílá příkazy do hardwaru.",
           "minimum_solar_power": "Minimální přebytečný solární výkon (W) potřebný k tomu, aby SEM zahájil solární nabíjení EV.",
-          "curtailment_probe_enabled": "Když střídač omezí export do sítě (např. při záporných cenách), výroba se zasekne na spotřebě a skutečná solární energie zůstane neviditelná. Volitelné: SEM krátce spustí nabíjení EV minimálním proudem a pokračuje, jen pokud výroba stoupá.",
-          "export_limit_entity": "Entita limitu exportu střídače (automaticky detekována pro Huawei, GoodWe, SolaX, Victron a další, pokud je prázdná). Zpřesňuje detekci a brání zbytečným sondám."
+          "export_limit_entity": "Entita limitu exportu střídače. Hlídač exportu do ní zapisuje, vyberte proto entitu typu number. SEM ji sám nevybere."
         }
       },
       "settings_tariff": {
         "title": "Tarif a pokročilé",
         "description": "Sazby elektřiny a pokročilé parametry ladění.",
         "data": {
-          "electricity_import_rate": "Sazba za odběr",
-          "grid_import_surcharge": "Variabilní poplatek provozovatele sítě (měna/kWh)",
-          "electricity_off_peak_rate": "Noční sazba",
-          "electricity_export_rate": "Sazba exportu",
+          "electricity_import_rate": "Nákupní cena",
+          "grid_import_surcharge": "Poplatek za síť za nakoupenou kWh",
+          "electricity_off_peak_rate": "Nákupní cena mimo špičku (pokud se liší)",
+          "electricity_export_rate": "Prodejní cena",
           "demand_charge_rate": "Sazba poptávky",
           "update_interval": "Interval aktualizace (s)",
           "tariff_mode": "Režim tarifu",
           "tariff_schedule_entity": "Rozvrh špičky (režim Kalendář)",
-          "dynamic_tariff_entity": "Entita dynamické ceny (zjistí se automaticky, pokud je prázdné)",
-          "dynamic_forecast_entity": "Entita předpovědi cen (volitelné, zjistí se automaticky)",
-          "dynamic_feedin_entity": "Entita výkupní ceny (volitelné, pro dynamickou sazbu dodávky)",
+          "dynamic_tariff_entity": "Senzor nákupní ceny (zjistí se automaticky, pokud je prázdný)",
+          "dynamic_forecast_entity": "Senzor předpovědi nákupní ceny (volitelný, zjistí se automaticky)",
+          "dynamic_feedin_entity": "Senzor prodejní ceny (volitelný)",
           "grid_import_power_entity": "Senzor výkonu importu ze sítě (volitelné, zjištěno automaticky)",
           "grid_export_power_entity": "Senzor výkonu exportu do sítě (volitelné, zjištěno automaticky)",
           "tariff_classification_mode": "Režim klasifikace cen",
@@ -310,27 +300,27 @@
           "grid_co2_entity": "Senzor intenzity CO₂ sítě (volitelné)",
           "outdoor_temperature_entity": "Venkovní teplota (volitelné)",
           "tariff_value_preset": "Šablona daní a poplatků",
-          "import_price_basis": "Co obsahuje vaše nákupní cena",
-          "import_markup": "Přirážka dodavatele",
-          "import_energy_tax": "Daň z elektřiny",
-          "import_vat_percent": "DPH",
-          "feed_in_fee_model": "Poplatek za dodávku do sítě",
-          "feed_in_fee": "Výše poplatku",
-          "feed_in_fee_tiers": "Pásma poplatku",
-          "export_value_threshold": "Zastavit export pod"
+          "import_price_basis": "Co zahrnuje nákupní cena",
+          "import_markup": "Přirážka za nakoupenou kWh",
+          "import_energy_tax": "Daň z energie za nakoupenou kWh",
+          "import_vat_percent": "DPH z nákupní ceny",
+          "feed_in_fee_model": "Poplatek, který platíte za prodej",
+          "feed_in_fee": "Poplatek za prodanou kWh",
+          "feed_in_fee_tiers": "Stupně poplatku za prodanou kWh",
+          "export_value_threshold": "Neprodávat pod"
         },
         "data_description": {
-          "electricity_import_rate": "Denní/jednotná sazba za odběr (měna/kWh včetně DPH). Používá se jako záloha, když není dynamické ceny.",
-          "grid_import_surcharge": "Volitelný celkový variabilní poplatek provozovatele sítě přičtený ke každé importované kWh. Může kombinovat přenos elektřiny a energetickou daň. Žádný stálý poplatek; žádný vliv na export.",
-          "electricity_off_peak_rate": "Noční sazba za odběr / nízký tarif (měna/kWh). Máte-li jednotný tarif, nastavte ji stejně jako sazbu za odběr.",
-          "electricity_export_rate": "Výkupní sazba placená distributorem (měna/kWh).",
+          "electricity_import_rate": "Cena, kterou platíte za každou nakoupenou kWh (měna/kWh, vč. DPH). Se senzorem nákupní ceny ji SEM použije jen tehdy, když senzor nemá hodnotu.",
+          "grid_import_surcharge": "Volitelné. Poplatek přičtený ke každé nakoupené kWh, např. poplatek za síť a daň z energie. Použijte jen tehdy, když senzor nákupní ceny tyto poplatky nezahrnuje. Ne pro pevné měsíční poplatky. Nemění prodejní cenu.",
+          "electricity_off_peak_rate": "Nákupní cena v hodinách mimo špičku (měna/kWh). Nastavte ji stejně jako nákupní cenu, pokud je vaše cena celý den stejná.",
+          "electricity_export_rate": "Cena, kterou dostanete za každou prodanou kWh (měna/kWh).",
           "demand_charge_rate": "Měsíční poplatek za špičkový příkon (měna/kW/měsíc). Nastavte 0, pokud jej vaše smlouva nemá.",
           "update_interval": "Jak často SEM čte senzory a upravuje hardware (v sekundách). Rozsah 10–60 s.",
           "tariff_mode": "Zvolte „Static“ pro pevné sazby, „Dynamic“ pro ceny v reálném čase, nebo „Calendar“ pro časově rozvržené tarify.",
-          "tariff_schedule_entity": "Pomocník Plán (schedule) v Home Assistant. Jeho bloky jsou hodiny vysokého tarifu (VT); ostatní hodiny používají noční sazbu.",
-          "dynamic_tariff_entity": "Senzor poskytující aktuální nákupní cenu elektřiny. Automaticky zjištěno z Tibber, Nordpool apod.",
-          "dynamic_forecast_entity": "Volitelný senzor s hodinovou předpovědí cen používanou pro chytré plánování.",
-          "dynamic_feedin_entity": "Volitelný senzor poskytující aktuální výkupní cenu pro dynamickou sazbu dodávky do sítě.",
+          "tariff_schedule_entity": "Pomocník Plán (schedule) v Home Assistant. Jeho bloky jsou hodiny vysokého tarifu (VT) za cenu „Nákupní cena“; ostatní hodiny používají „Nákupní cena mimo špičku“.",
+          "dynamic_tariff_entity": "Senzor s cenou, kterou platíte za každou nakoupenou kWh. SEM sám najde Tibber, Nordpool a další.",
+          "dynamic_forecast_entity": "Volitelné. Senzor s nákupními cenami na další hodiny, pro plánování. Nejde o solární předpověď.",
+          "dynamic_feedin_entity": "Volitelné. Senzor s cenou, kterou dostanete za každou prodanou kWh.",
           "grid_import_power_entity": "Volitelný senzor (W) pro výkon odebíraný ze sítě. Automaticky zjištěno z panelu Energie; zde jej můžete v případě potřeby přepsat.",
           "grid_export_power_entity": "Volitelný senzor (W) pro výkon dodávaný do sítě. Automaticky zjištěno z panelu Energie; zde jej můžete v případě potřeby přepsat.",
           "tariff_classification_mode": "„Percentil“ zařazuje ceny podle dnešního rozpětí (doporučeno). „Statický“ používá pevné prahy levné/drahé.",
@@ -342,8 +332,8 @@
           "import_markup": "Co dodavatel přidá za koupenou kWh, bez DPH.",
           "import_energy_tax": "Daň za koupenou kWh, bez DPH.",
           "import_vat_percent": "DPH z koupené kWh, v procentech.",
-          "feed_in_fee_model": "Co dodavatel účtuje za energii poslanou do sítě: za kWh, v pásmech podle kWh za tento rok, nebo pevnou částku měsíčně.",
-          "feed_in_fee": "Za kWh: poplatek za kWh. Pevně měsíčně: částka za měsíc.",
+          "feed_in_fee_model": "Co dodavatel účtuje za energii poslanou do sítě: za kWh, nebo v pásmech podle kWh za tento rok.",
+          "feed_in_fee": "Za kWh: poplatek za kWh.",
           "feed_in_fee_tiers": "Jen pro pásma. kWh poslané letos : poplatek za kWh, například 0:0, 1000:0.02, 3000:0.05",
           "export_value_threshold": "Když má prodaná kWh menší hodnotu, SEM zastaví export: baterie a spotřebiče berou slunce jako první. 0 = jen pod nulou. Vyžaduje přepínač Hlídač exportu."
         }
@@ -413,15 +403,14 @@
           "battery_charge_platform": "Platforma nabíjení baterie",
           "battery_replan_interval_min": "Interval přeplánování (min)",
           "battery_prefer_consecutive_window": "Preferovat souvislé nabíjecí okno",
-          "battery_charge_power_limit_entity": "Entita limitu nabíjecího výkonu baterie (pro rozložení nabíjení)",
           "inverter_ac_limit_w": "Limit výstupu AC střídače"
         },
         "data_description": {
           "battery_charge_platform": "Který střídač SEM ovládá pro plánované nabíjení ze sítě. Vyberte Deye pro zobrazení kroku zapojení Deye.",
           "battery_replan_interval_min": "Jak často se plán nabíjení přepočítává podle nejnovější předpovědi a cen.",
           "battery_prefer_consecutive_window": "Zapnuto: levné hodiny v jednom bloku (méně cyklů start/stop); vypnuto: jednotlivé nejlevnější hodiny, i když jsou rozptýlené.",
-          "battery_charge_power_limit_entity": "Číslo max. nabíjecího výkonu střídače, do kterého rozložení nabíjení zapisuje (např. Huaweiho „Maximum charging power“). Ponechte prázdné, aby rozložení zůstalo jen orientační.",
-          "inverter_ac_limit_w": "Maximální výstupní výkon vašeho střídače ve wattech. Rozložení nabíjení zde otevře svůj limit všude, kde by solární výroba tuto hodnotu překročila, aby se zachytilo oříznuté slunce. 0 = nenastaveno."
+          "inverter_ac_limit_w": "Maximální výstupní výkon vašeho střídače ve wattech. 0 = nenastaveno.",
+          "battery_cycle_cost": "Opotřebení baterie na každou kWh, která jde dovnitř nebo ven. Uložená kWh projde obojím, proto SEM počítá tuto hodnotu dvakrát. Výpočet: cena baterie ÷ (kapacita v kWh × 2 × počet cyklů)."
         }
       },
       "ev_charger_edit": {
@@ -451,7 +440,6 @@
           "departure_calendar_entity": "Kalendář odjezdu",
           "ev_target_soc": "Považovat za plné při (%)",
           "ev_battery_capacity_kwh": "Kapacita baterie EV (kWh)",
-          "initial_current": "Počáteční proud (A)",
           "ev_min_current": "Minimální nabíjecí proud (A)",
           "vehicle_min_current": "Minimální proud vozidla (A)",
           "ev_phase_switch_entity": "Entita přepínání fází (volitelné)",
@@ -483,7 +471,6 @@
           "ev_kwh_per_100km": "Slouží k odhadu dojezdu, pokud není nakonfigurován senzor dojezdu.",
           "ev_target_soc": "Od této hodnoty SEM považuje auto za nabité. Je to definice \"plného\", ne limit nabíjení.",
           "ev_battery_capacity_kwh": "Celková využitelná kapacita baterie EV v kWh. Slouží k odhadu SOC a doby nabíjení.",
-          "initial_current": "Nabíjecí proud, kterým SEM začíná, než se přizpůsobí dostupnému přebytku.",
           "ev_min_current": "Pod touto hodnotou SEM nabíjení pozastaví, místo aby proud dále snižoval.",
           "vehicle_min_current": "Spodní mez proudu pro vozidlo. Efektivní minimum je vyšší z této a minimálního proudu nabíječky.",
           "ev_phase_switch_entity": "Select/number/switch, který přepíná nabíječku mezi 1- a 3fázovým nabíjením (go-e 'psm', KEBA řady X, openWB). SEM zatím pouze pozoruje a ověřuje — automatické přepínání přijde v pozdější verzi.",
@@ -520,7 +507,6 @@
           "departure_calendar_entity": "Kalendář odjezdu",
           "ev_target_soc": "Považovat za plné při (%)",
           "ev_battery_capacity_kwh": "Kapacita baterie EV (kWh)",
-          "initial_current": "Počáteční proud (A)",
           "ev_min_current": "Minimální nabíjecí proud (A)",
           "ev_phase_switch_entity": "Entita přepínání fází (volitelné)",
           "ev_phase_switch_value_1p": "Přepínání fází: hodnota pro 1 fázi (volitelné)",
@@ -551,7 +537,6 @@
           "ev_kwh_per_100km": "Slouží k odhadu dojezdu, pokud není nakonfigurován senzor dojezdu.",
           "ev_target_soc": "Od této hodnoty SEM považuje auto za nabité. Je to definice \"plného\", ne limit nabíjení.",
           "ev_battery_capacity_kwh": "Celková využitelná kapacita baterie EV v kWh. Slouží k odhadu SOC a doby nabíjení.",
-          "initial_current": "Nabíjecí proud, kterým SEM začíná, než se přizpůsobí dostupnému přebytku.",
           "ev_min_current": "Pod touto hodnotou SEM nabíjení pozastaví, místo aby proud dále snižoval.",
           "ev_phase_switch_entity": "Select/number/switch, který přepíná nabíječku mezi 1- a 3fázovým nabíjením (go-e 'psm', KEBA řady X, openWB). SEM zatím pouze pozoruje a ověřuje — automatické přepínání přijde v pozdější verzi.",
           "ev_phase_switch_value_1p": "Co zapsat do přepínací entity pro 1fázové nabíjení — název volby selectu, hodnota number nebo on/off. Povinné pro entity select; výchozí number 1, switch off.",
@@ -816,29 +801,26 @@
       "battery_capacity_drift_pct": {
         "name": "Odchylka kapacity"
       },
-      "battery_charge_pacing": {
-        "name": "Rozložení nabíjení baterie"
-      },
       "battery_charge_power": {
-        "name": "Nabíjecí výkon baterie"
+        "name": "Nabíjecí výkon"
       },
       "battery_cycles_estimated": {
-        "name": "Cykly baterie (odhad)"
+        "name": "Cykly (odhad)"
       },
       "battery_discharge_power": {
-        "name": "Vybíjecí výkon baterie"
+        "name": "Vybíjecí výkon"
       },
       "battery_dynamic_floor_pct": {
         "name": "Dynamická mez"
       },
       "battery_health_score": {
-        "name": "Skóre kondice baterie"
+        "name": "Skóre kondice"
       },
       "battery_measured_capacity_kwh": {
-        "name": "Naměřená kapacita baterie"
+        "name": "Naměřená kapacita"
       },
       "battery_power": {
-        "name": "Výkon baterie"
+        "name": "Výkon"
       },
       "battery_priority_status": {
         "name": "Priorita baterie"
@@ -856,40 +838,19 @@
         "name": "Cílový SOC plánovače"
       },
       "battery_session_avg_power": {
-        "name": "Prům. výkon relace baterie"
-      },
-      "battery_session_cost": {
-        "name": "Náklady relace baterie"
-      },
-      "battery_session_duration": {
-        "name": "Délka relace baterie"
-      },
-      "battery_session_energy": {
-        "name": "Energie relace baterie"
-      },
-      "battery_session_savings": {
-        "name": "Úspora relace baterie"
-      },
-      "battery_session_solar_share": {
-        "name": "Solární podíl relace baterie"
-      },
-      "battery_session_type": {
-        "name": "Typ relace baterie"
+        "name": "Prům. výkon relace"
       },
       "battery_soc": {
-        "name": "SOC baterie"
+        "name": "SOC"
       },
       "battery_spendable_kwh": {
         "name": "Dnes v noci k dispozici"
       },
       "battery_status": {
-        "name": "Stav baterie"
-      },
-      "battery_stored_grid_share": {
-        "name": "Uložená energie ze sítě"
+        "name": "Stav"
       },
       "battery_temperature": {
-        "name": "Teplota baterie"
+        "name": "Teplota"
       },
       "best_surplus_window": {
         "name": "Nejlepší okno přebytku"
@@ -927,32 +888,17 @@
       "daily_battery_discharge_energy": {
         "name": "Dnes vybito"
       },
-      "daily_battery_grid_cost": {
-        "name": "Dnes náklady nabíjení ze sítě"
-      },
       "daily_battery_savings": {
         "name": "Úspora baterie denně"
       },
       "daily_co2_avoided": {
         "name": "Ušetřené CO2 dnes"
       },
-      "daily_costs": {
-        "name": "Náklady denně"
-      },
       "daily_ev_energy": {
         "name": "Dnes EV"
       },
-      "daily_export_revenue": {
-        "name": "Výnos z dodávky denně"
-      },
       "daily_grid_export_energy": {
         "name": "Dnes dodávka"
-      },
-      "daily_grid_export_negative_kwh": {
-        "name": "Exportováno při záporné ceně"
-      },
-      "daily_grid_export_negative_cost": {
-        "name": "Náklady na export při záporné ceně"
       },
       "export_guard_state": {
         "name": "Hlídač exportu"
@@ -962,9 +908,6 @@
       },
       "daily_home_energy": {
         "name": "Dnes dům"
-      },
-      "daily_net_cost": {
-        "name": "Čisté náklady denně"
       },
       "daily_savings": {
         "name": "Dnes úspora"
@@ -1101,14 +1044,8 @@
       "flow_battery_to_grid_power": {
         "name": "Baterie → síť"
       },
-      "flow_battery_to_home_energy": {
-        "name": "Energie baterie → dům"
-      },
       "flow_battery_to_home_power": {
         "name": "Baterie → dům"
-      },
-      "flow_grid_to_battery_energy": {
-        "name": "Energie síť → baterie"
       },
       "flow_grid_to_battery_power": {
         "name": "Síť → baterie"
@@ -1119,14 +1056,8 @@
       "flow_grid_to_ev_power": {
         "name": "Síť → EV"
       },
-      "flow_grid_to_home_energy": {
-        "name": "Energie síť → dům"
-      },
       "flow_grid_to_home_power": {
         "name": "Síť → dům"
-      },
-      "flow_solar_to_battery_energy": {
-        "name": "Energie slunce → baterie"
       },
       "flow_solar_to_battery_power": {
         "name": "Slunce → baterie"
@@ -1137,14 +1068,8 @@
       "flow_solar_to_ev_power": {
         "name": "Slunce → EV"
       },
-      "flow_solar_to_grid_energy": {
-        "name": "Energie slunce → síť"
-      },
       "flow_solar_to_grid_power": {
         "name": "Slunce → síť"
-      },
-      "flow_solar_to_home_energy": {
-        "name": "Energie slunce → dům"
       },
       "flow_solar_to_home_power": {
         "name": "Slunce → dům"
@@ -1207,40 +1132,37 @@
         "name": "Stav sítě"
       },
       "heat_pump_energy_month": {
-        "name": "Tepelné čerpadlo tento měsíc"
+        "name": "Energie tento měsíc"
       },
       "heat_pump_energy_shifted_today": {
-        "name": "Tepelné čerpadlo přesunuto dnes"
+        "name": "Přesunutá energie dnes"
       },
       "heat_pump_energy_today": {
-        "name": "Tepelné čerpadlo dnes"
+        "name": "Energie dnes"
       },
       "heat_pump_energy_total": {
-        "name": "Tepelné čerpadlo celkem"
+        "name": "Energie celkem"
       },
       "heat_pump_energy_year": {
-        "name": "Tepelné čerpadlo letos"
+        "name": "Energie letos"
       },
       "heat_pump_mode": {
-        "name": "Režim tepelného čerpadla"
+        "name": "Režim"
       },
       "heat_pump_cost_of_heat": {
-        "name": "Náklady na teplo tepelného čerpadla"
+        "name": "Náklady na teplo"
       },
       "heat_pump_registration_status": {
-        "name": "Stav registrace tepelného čerpadla"
+        "name": "Stav registrace"
       },
       "heat_pump_sg_ready_state": {
-        "name": "Stav SG-Ready tepelného čerpadla"
+        "name": "Stav SG-Ready"
       },
       "home_consumption_power": {
         "name": "Výkon domu"
       },
       "inverter_temperature": {
-        "name": "Teplota měniče"
-      },
-      "lifetime_co2_avoided": {
-        "name": "Celkově ušetřené CO2"
+        "name": "Teplota"
       },
       "lifetime_ev_battery_share": {
         "name": "Celkový podíl baterie EV"
@@ -1263,17 +1185,11 @@
       "lifetime_ev_solar_share": {
         "name": "Celkový solární podíl EV"
       },
-      "lifetime_grid_cost": {
-        "name": "Celkové náklady na síť"
-      },
       "lifetime_solar_yield_energy": {
         "name": "Celková výroba solární energie"
       },
       "lifetime_total_savings": {
         "name": "Celková úspora"
-      },
-      "lifetime_trees_equivalent": {
-        "name": "Celkový ekvivalent stromů"
       },
       "load_management_recommendation": {
         "name": "Doporučení zátěže"
@@ -1284,44 +1200,17 @@
       "loads_currently_shed": {
         "name": "Odpojené zátěže"
       },
-      "monthly_battery_charge_energy": {
-        "name": "Měsíčně nabito"
-      },
-      "monthly_battery_discharge_energy": {
-        "name": "Měsíčně vybito"
-      },
       "monthly_battery_savings": {
         "name": "Úspora baterie měsíčně"
       },
       "monthly_consecutive_peak": {
         "name": "Měsíční špička"
       },
-      "monthly_costs": {
-        "name": "Náklady měsíčně"
-      },
-      "monthly_ev_consumption_energy": {
-        "name": "Měsíčně EV"
-      },
-      "monthly_export_revenue": {
-        "name": "Výnos z dodávky měsíčně"
-      },
       "monthly_grid_export_energy": {
         "name": "Měsíčně dodávka"
       },
-      "monthly_grid_import_energy": {
-        "name": "Měsíčně odběr"
-      },
-      "monthly_home_consumption_energy": {
-        "name": "Měsíčně dům"
-      },
-      "monthly_net_cost": {
-        "name": "Čisté náklady měsíčně"
-      },
       "monthly_savings": {
         "name": "Měsíční úspora"
-      },
-      "monthly_solar_yield_energy": {
-        "name": "Měsíčně solární"
       },
       "night_charging_status": {
         "name": "Noční nabíjení"
@@ -1361,9 +1250,6 @@
       },
       "pv_performance_vs_forecast": {
         "name": "FV vs. předpověď"
-      },
-      "roi_annual_savings": {
-        "name": "ROI roční úspora"
       },
       "roi_payback_years": {
         "name": "ROI doba návratnosti"
@@ -1434,50 +1320,14 @@
       "vehicle_soc": {
         "name": "SOC vozidla"
       },
-      "vpp_event": {
-        "name": "Událost VPP"
-      },
-      "yearly_battery_charge_energy": {
-        "name": "Roční nabíjení baterie"
-      },
-      "yearly_battery_discharge_energy": {
-        "name": "Roční vybíjení baterie"
-      },
       "yearly_battery_savings": {
         "name": "Roční úspora baterie"
-      },
-      "yearly_co2_avoided": {
-        "name": "Ušetřené CO2 letos"
-      },
-      "yearly_costs": {
-        "name": "Roční náklady"
-      },
-      "yearly_ev_energy": {
-        "name": "Roční energie EV"
-      },
-      "yearly_export_revenue": {
-        "name": "Roční výnos z dodávky"
       },
       "yearly_grid_export_energy": {
         "name": "Roční dodávka do sítě"
       },
-      "yearly_grid_import_energy": {
-        "name": "Roční odběr ze sítě"
-      },
-      "yearly_home_consumption_energy": {
-        "name": "Roční spotřeba domu"
-      },
-      "yearly_net_cost": {
-        "name": "Roční čisté náklady"
-      },
       "yearly_savings": {
         "name": "Roční úspora"
-      },
-      "yearly_solar_yield_energy": {
-        "name": "Ročně solární"
-      },
-      "yearly_trees_equivalent": {
-        "name": "Ekvivalent stromů letos"
       },
       "house_meter_power": {
         "name": "Domovní měřič"
@@ -1495,76 +1345,73 @@
         }
       },
       "per_charger_commanded_current": {
-        "name": "{charger} Požadovaný proud"
+        "name": "Požadovaný proud"
       },
       "per_charger_daily_energy": {
-        "name": "{charger} Denní energie"
+        "name": "Denní energie"
       },
       "per_charger_estimated_soc": {
-        "name": "{charger} Odhadovaný SOC"
+        "name": "Odhadovaný SOC"
       },
       "per_charger_flow_battery_to_ev_energy": {
-        "name": "{charger} Baterie → EV energie"
+        "name": "Baterie → EV energie"
       },
       "per_charger_flow_battery_to_ev_power": {
-        "name": "{charger} Baterie → EV výkon"
+        "name": "Baterie → EV výkon"
       },
       "per_charger_flow_grid_to_ev_energy": {
-        "name": "{charger} Síť → EV energie"
+        "name": "Síť → EV energie"
       },
       "per_charger_flow_grid_to_ev_power": {
-        "name": "{charger} Síť → EV výkon"
+        "name": "Síť → EV výkon"
       },
       "per_charger_flow_solar_to_ev_energy": {
-        "name": "{charger} Slunce → EV energie"
+        "name": "Slunce → EV energie"
       },
       "per_charger_flow_solar_to_ev_power": {
-        "name": "{charger} Slunce → EV výkon"
+        "name": "Slunce → EV výkon"
       },
       "per_charger_power": {
-        "name": "{charger} Výkon"
+        "name": "Výkon"
       },
       "per_charger_session_energy": {
-        "name": "{charger} Energie relace"
+        "name": "Energie relace"
       },
       "per_charger_session_energy_external": {
-        "name": "{charger} Energie relace (nabíječka)"
+        "name": "Energie relace (nabíječka)"
       },
       "per_charger_session_solar_share": {
-        "name": "{charger} Podíl slunce"
+        "name": "Podíl slunce"
       },
       "per_charger_taper_minutes_to_full": {
-        "name": "{charger} Minuty do plna"
+        "name": "Minuty do plna"
       },
       "per_charger_taper_ratio": {
-        "name": "{charger} Poměr útlumu"
+        "name": "Poměr útlumu"
       },
       "per_charger_taper_trend": {
-        "name": "{charger} Trend útlumu"
+        "name": "Trend útlumu"
       },
       "per_charger_vehicle_soc": {
-        "name": "{charger} SOC vozidla"
-      },
-      "daily_self_consumption_value": {
-        "name": "Hodnota vlastní spotřeby dnes"
-      },
-      "yearly_self_consumption_value": {
-        "name": "Hodnota vlastní spotřeby letos"
-      },
-      "daily_export_value": {
-        "name": "Hodnota dodávky dnes"
-      },
-      "yearly_export_value": {
-        "name": "Hodnota dodávky letos"
-      },
-      "daily_feed_in_fees": {
-        "name": "Poplatky za dodávku dnes"
-      },
-      "yearly_feed_in_fees": {
-        "name": "Poplatky za dodávku letos"
+        "name": "SOC vozidla"
       },
       "per_device_tariff_cost": {
         "name": "{device} náklady tarifu dnes"
+      },
+      "heat_pump_tariff_cost": {
+        "name": "Náklady tarifu dnes"
+      },
+      "per_battery_power": {
+        "name": "Výkon"
+      },
+      "per_battery_soc": {
+        "name": "SOC"
+      },
+      "per_battery_status": {
+        "name": "Stav"
+      },
+      "per_battery_capacity": {
+        "name": "Kapacita"
       }
     },
     "binary_sensor": {
@@ -1575,10 +1422,10 @@
         "name": "EV nabíjení"
       },
       "battery_charging": {
-        "name": "Baterie se nabíjí"
+        "name": "Nabíjí se"
       },
       "battery_discharging": {
-        "name": "Baterie se vybíjí"
+        "name": "Vybíjí se"
       },
       "grid_export_active": {
         "name": "Dodávka do sítě aktivní"
@@ -1596,10 +1443,10 @@
         "name": "Dynamický tarif"
       },
       "heat_pump_solar_boost": {
-        "name": "Solární navýšení tepelného čerpadla"
+        "name": "Solární navýšení"
       },
       "heat_pump_registered": {
-        "name": "Tepelné čerpadlo registrováno"
+        "name": "Registrováno"
       },
       "layer_mismatch": {
         "name": "Nesoulad vrstev"
@@ -1621,9 +1468,6 @@
       "forecast_spending_enabled": {
         "name": "Utrácení podle předpovědi"
       },
-      "battery_charge_pacing_enabled": {
-        "name": "Rozložení nabíjení baterie"
-      },
       "export_guard_enabled": {
         "name": "Hlídač exportu"
       },
@@ -1638,6 +1482,12 @@
       },
       "battery_peak_hold_enabled": {
         "name": "Šetřit baterii pro limit výkonu"
+      },
+      "battery_keep_full_to_cheap_end": {
+        "name": "Držet baterii plnou do konce levných hodin"
+      },
+      "battery_day_cheap_charge": {
+        "name": "Nabíjet baterii v levných denních hodinách"
       },
       "ev_morning_window_enabled": {
         "name": "Ranní okno pro EV"
@@ -1693,10 +1543,10 @@
         "name": "Práh vysoké ceny"
       },
       "heat_pump_boost_offset": {
-        "name": "Navýšení teploty tepelného čerpadla"
+        "name": "Navýšení teploty"
       },
       "heat_pump_cop": {
-        "name": "COP tepelného čerpadla"
+        "name": "COP"
       },
       "system_size_kwp": {
         "name": "Velikost FV systému"
@@ -1714,7 +1564,7 @@
         "name": "SOC pro automatický start z baterie"
       },
       "battery_max_discharge_power": {
-        "name": "Max. vybíjecí výkon baterie"
+        "name": "Max. vybíjecí výkon"
       },
       "system_investment_cost": {
         "name": "Investiční náklady systému"
@@ -1732,7 +1582,7 @@
         "name": "Nejpozdější konec noci"
       },
       "battery_capacity": {
-        "name": "Kapacita baterie"
+        "name": "Kapacita"
       },
       "hot_water_solar_target": {
         "name": "Solární cíl teplé vody"
@@ -1747,49 +1597,52 @@
         "name": "Práh události přebytku"
       },
       "daily_ev_target": {
-        "name": "{charger} Zaručit alespoň (kWh)"
+        "name": "Zaručit alespoň (kWh)"
       },
       "ev_min_current": {
-        "name": "{charger} Min. proud"
+        "name": "Min. proud"
       },
       "ev_max_current": {
-        "name": "{charger} Max. proud"
+        "name": "Max. proud"
       },
       "vehicle_min_current": {
-        "name": "{charger} Min. proud vozidla"
+        "name": "Min. proud vozidla"
       },
       "ev_target_soc": {
-        "name": "{charger} Považovat za plné při (%)"
+        "name": "Považovat za plné při (%)"
       },
       "daily_ev_target_max": {
-        "name": "{charger} Nikdy nenabíjet nad (kWh)"
+        "name": "Nikdy nenabíjet nad (kWh)"
       },
       "ev_target_soc_max": {
-        "name": "{charger} Nikdy nenabíjet nad (%)"
+        "name": "Nikdy nenabíjet nad (%)"
       },
       "ev_battery_capacity_kwh": {
-        "name": "{charger} Kapacita baterie"
+        "name": "Kapacita baterie"
       },
       "ev_kwh_per_100km": {
-        "name": "{charger} Spotřeba"
+        "name": "Spotřeba"
       },
       "ev_phases": {
-        "name": "{charger} Fáze"
+        "name": "Fáze"
       },
       "battery_unit_capacity": {
-        "name": "Kapacita baterie"
+        "name": "Kapacita"
+      },
+      "battery_reserve_soc": {
+        "name": "Rezervní SOC"
       }
     },
     "select": {
       "ev_target_type": {
-        "name": "{charger} Typ cíle EV",
+        "name": "Typ cíle EV",
         "state": {
           "kwh": "Cíl kWh",
           "soc": "Cíl SoC %"
         }
       },
       "charge_mode": {
-        "name": "{charger} Režim nabíjení",
+        "name": "Režim nabíjení",
         "state": {
           "solar_only": "Pouze solární",
           "solar_plus_battery": "Slunce + baterie",
@@ -1803,7 +1656,7 @@
         }
       },
       "phase_mode": {
-        "name": "{charger} Režim fází",
+        "name": "Režim fází",
         "state": {
           "auto": "Auto",
           "1": "1fázový",
@@ -1821,13 +1674,8 @@
           "12_hours": "12 hodin"
         }
       },
-      "hints": {
-        "name": "Tipy",
-        "state": {
-          "off": "Vyp.",
-          "weekly": "Týdenní zpráva",
-          "all": "Všechny tipy"
-        }
+      "battery_mode": {
+        "name": "Režim"
       }
     },
     "button": {
@@ -1835,12 +1683,12 @@
         "name": "Sestavit historii nocí baterie"
       },
       "pause_charging": {
-        "name": "{charger} Pozastavit nabíjení"
+        "name": "Pozastavit nabíjení"
       }
     },
     "time": {
       "per_charger_target_time": {
-        "name": "{charger} Nabít do"
+        "name": "Nabít do"
       }
     }
   },
@@ -1866,9 +1714,6 @@
     "device_named_elsewhere": {
       "message": "„{device_id}“ zde nelze pojmenovat. Nabíječka se pojmenuje ve svém vlastním nastavení; baterie název nemá."
     },
-    "invalid_deadline_format": {
-      "message": "Neplatný formát termínu: „{deadline}“. Použijte formát ISO 8601, například 2026-05-27T07:00:00."
-    },
     "set_option_invalid_payload": {
       "message": "set_option vyžaduje slovník 'options' mapující konfigurační klíče na nové hodnoty."
     },
@@ -1877,9 +1722,6 @@
     },
     "set_option_no_entry": {
       "message": "Nebyl nalezen žádný ConfigEntry SEM — nejprve nainstalujte SEM přes Nastavení → Zařízení a služby."
-    },
-    "unknown_appliance_schedule": {
-      "message": "Pro {device_id} nebyl nalezen žádný plán spotřebiče. Zkontrolujte ID zařízení, které jste použili u služby schedule_appliance."
     },
     "load_management_disabled": {
       "message": "Řízení zátěže je vypnuté, takže není co aktualizovat v seznamu odpojení. Zapněte ho v Systém → Řízení zátěže na panelu SEM a zkuste to znovu."
@@ -1910,6 +1752,63 @@
     },
     "security_device_not_a_load": {
       "message": "{entity} patří k bezpečnostnímu zařízení (kamera, alarm, zámek nebo siréna). SEM bezpečnostní zařízení nikdy nespíná."
+    },
+    "energy_setup_nothing_named": {
+      "message": "Uveďte alespoň jednu položku k přidání. Kontrola položky ukáže."
+    },
+    "energy_setup_not_open": {
+      "message": "Tyto položky už nejsou otevřené: {ids}. Spusťte kontrolu znovu."
+    },
+    "energy_setup_not_possible": {
+      "message": "Tyto položky nelze přidat: {ids}. Jejich senzor měří oba směry jedním číslem. Home Assistant potřebuje jeden čítač kWh pro každý směr."
+    },
+    "energy_setup_unknown_entry": {
+      "message": "Žádná položka SEM nemá id {entry_id}."
+    },
+    "energy_setup_settings_invalid": {
+      "message": "Nastavení energie v Home Assistant neprojde jeho vlastní kontrolou: {error}. Nic se nezměnilo. Otevřete nastavení energie, opravte tu položku a uložte."
+    },
+    "energy_setup_changed": {
+      "message": "Nastavení energie se od kontroly změnilo. Nic nebylo zapsáno. Spusťte kontrolu znovu. Vytvořené čítače: {helpers}"
+    },
+    "energy_setup_counter_failed": {
+      "message": "Čítač kWh pro {sensor} se nepodařilo vytvořit: {error}. Nic nebylo zapsáno. Vytvořené čítače: {helpers}"
+    },
+    "energy_setup_write_failed": {
+      "message": "Home Assistant nové položky nepřijal: {error}. Nic nebylo zapsáno. Vytvořené čítače: {helpers}"
+    },
+    "entry_not_loaded": {
+      "message": "SEM neběží. Zkontrolujte ho v Nastavení → Zařízení a služby a zkuste to znovu."
+    },
+    "backfill_no_battery": {
+      "message": "Tato domácnost nemá baterii, takže nejsou žádné noci baterie ke čtení."
+    },
+    "backfill_not_ready": {
+      "message": "SEM ještě nedokončil svůj první cyklus. Zkuste to znovu za minutu."
+    },
+    "backfill_failed": {
+      "message": "Noci baterie se nepodařilo načíst z historie: {error}"
+    },
+    "backfill_blocked": {
+      "message": "Noci baterie se nepodařilo načíst: chybí {missing}. Oprava říká, co přidat."
+    },
+    "battery_flip_name_one": {
+      "message": "Tato domácnost má několik baterií. V poli „battery“ uveďte, kterou otočit: {batteries}"
+    },
+    "battery_flip_not_possible": {
+      "message": "„{battery}“ nelze otočit. Baterie, které lze: {batteries}"
+    },
+    "plan_override_refused": {
+      "message": "Tato jednorázová akce nebyla spuštěna: {reason}"
+    },
+    "setup_failed": {
+      "message": "SEM se nepodařilo spustit: {error}"
+    },
+    "setup_no_first_data": {
+      "message": "SEM nemohl načíst svá první data. Zkontrolujte, že senzory, které čte, existují: {error}"
+    },
+    "update_failed": {
+      "message": "SEM se nepodařilo aktualizovat: {error}"
     }
   },
   "issues": {
@@ -1945,7 +1844,7 @@
     },
     "no_forecast_integration": {
       "title": "Nebyla zjištěna žádná integrace solární předpovědi",
-      "description": "SEM po dobu jedné hodiny od spuštění hledal integraci solární předpovědi (Forecast.Solar, Solcast PV Solar nebo vlastní senzor předpovědi) a žádnou nenašel. Funkce využívající předpověď (tipy na nejlepší okno přebytku, chytré noční nabíjení, tlumení předpovědi) jsou neaktivní, dokud nějakou nenainstalujete. Problém zmizí automaticky, jakmile SEM integraci předpovědi zjistí."
+      "description": "SEM po dobu jedné hodiny od spuštění hledal integraci solární předpovědi (Forecast.Solar, Solcast PV Solar nebo vlastní senzor předpovědi) a žádnou nenašel. Funkce využívající předpověď (tipy na nejlepší okno přebytku, plán pro auto a baterii, tlumení předpovědi) jsou neaktivní, dokud nějakou nenainstalujete. Problém zmizí automaticky, jakmile SEM integraci předpovědi zjistí."
     },
     "no_recorder": {
       "title": "Integrace Recorder je nedostupná",
@@ -2050,6 +1949,18 @@
       "title": "Zápis řízení baterie se neujal: {entity_id}",
       "description": "SEM nastavil **`{entity_id}`** na **{wanted}**; v následujících cyklech stále četl **{seen}**, {strikes}krát za sebou. Volání neselhalo — registr hodnotu prostě nepodržel. **Řešení:** nastav entitu ručně v Nástroje pro vývojáře → Stavy. Pokud nedrží, je to špatná entita pro tuto roli: vyber jinou v **Systém → Pravidla baterie**. Pokud drží ručně, ale ne pro SEM, napiš nám značku a entitu. Zmizí, jakmile se zápis projeví."
     },
+    "battery_option_not_listed": {
+      "title": "Volba baterie nemá tuto možnost: {entity_id}",
+      "description": "SEM potřebuje u **`{entity_id}`** možnost **{wanted}**. Volba ji nemá, proto SEM nic neposílá. Má: **{options}**. **Řešení:** v **Systém → Pravidla baterie** nastav možnost z tohoto seznamu, nebo vyber jinou volbu. Zmizí, jakmile to sedí."
+    },
+    "battery_hold_option_wrong": {
+      "title": "SEM nemůže baterii zadržet: „{option}“ ji vybíjí nebo nabíjí",
+      "description": "Možnost „{option}“ u **`{entity_id}`** baterii vybíjí nebo nabíjí. Tím ji nezadrží, proto ji SEM nepoužívá. **Řešení:** v **Systém → Pravidla baterie** vyber možnost, která zastaví vybíjení, nebo pole vymaž."
+    },
+    "battery_limit_not_followed": {
+      "title": "Baterie nedodržuje limit vybíjení: {entity_id}",
+      "description": "SEM nastavil **`{entity_id}`** na **{limit}**. Hodnota tam je, ale baterie dávala několik minut **{power}**. Nejspíš je to výkon vynuceného vybíjení, ne limit. **Řešení:** v **Systém → Pravidla baterie** vyber entitu pro **největší vybíjecí výkon** (často „max discharge power“). Pokud není, pole vymaž. U více baterií možná omezuje jen jednu."
+    },
     "soc_zones_out_of_order": {
       "title": "Zóny SOC baterie jsou v nesprávném pořadí",
       "description": "Vaše zóny baterie čtou **Priorita {priority}% · Vyrovnávací {buffer}% · Automatický start {auto_start}%**, ale SEM očekává, že porostou v tomto pořadí: Priorita je rezerva, kterou nikdy neutratíte, Vyrovnávací je bod, kde podpora baterie končí, a Automatický start je bod, kdy je pack dost plný, aby dával energii volně.\n\nSEM používá jako hranice **{used}** — stejná tři čísla, seřazená — takže žádná zóna se nepřeskočí a nic se nechová nepředvídatelně. Upozorňuje vás proto, že rozložení, které jste zadali, téměř jistě není to, co jste chtěli.\n\nOpravte to v **Systém → Pravidla baterie**. Libovolné hodnoty jsou v pořádku, pokud rostou; široké zóny nevadí — 20 / 30 / 50 je naprosto dobré rozložení u velkého packu."
@@ -2099,6 +2010,26 @@
       "title": "SEM nevidí celý výkon solárů nebo baterie",
       "description": "Panel Energie počítá **{energy_entity}** v kWh a jeho počítadlo stále roste. Výkon, který SEM čte (**{power_entity}**), ho ale neobsahuje, takže SEM ukazuje příliš málo výkonu solárů nebo baterie. SEM nebere druhý senzor výkonu ze zařízení, které už čte, protože by mohl započítat stejný výkon dvakrát. Opravíte to přidáním senzoru výkonu k této položce v panelu Energie."
     },
+    "sign_declared_disagrees": {
+      "title": "Směr {sensor} neodpovídá jeho počítadlům kWh",
+      "description": "Nastavení Energie v Home Assistant říká, kterým směrem **{sensor}** počítá, a SEM se jím řídí. Ale jeho počítadla kWh už hodiny ukazují opak.\n\nSEM sám nic nemění. Pokud SEM ukazuje tento výkon obráceně, změňte směr v **nastavení Energie v Home Assistant** (upravte položku a zvolte Standardní nebo Obrácený). Pokud jej SEM ukazuje správně, jsou tam dvě počítadla kWh prohozená.\n\nTato zpráva zmizí, až se senzor a počítadla shodnou."
+    },
+    "sign_counters_win": {
+      "title": "Nastavení Energie má špatný směr pro {sensor}",
+      "description": "Směr **{sensor}** v nastavení Energie v Home Assistant neodpovídá jeho počítadlům kWh. SEM čte senzor podle počítadel jako dosud, takže hodnoty v SEM jsou správné.\n\nOpravíte to úpravou této položky v **nastavení Energie v Home Assistant**: zvolte Standardní místo Obrácený.\n\nTato zpráva zmizí, jakmile bude směr opraven."
+    },
+    "sign_sensors_swapped": {
+      "title": "Dva senzory výkonu baterie jsou prohozené",
+      "description": "Tato baterie má v nastavení Energie v Home Assistant směry zvlášť. Home Assistant z těchto senzorů vytváří **{sensor}** a ten už hodiny říká opak počítadel kWh baterie.\n\nDva senzory jsou prohozené: v **nastavení Energie v Home Assistant** dejte senzor nabíjení na místo senzoru vybíjení a naopak. SEM sám nic nemění.\n\nTato zpráva zmizí, až se senzor a počítadla shodnou."
+    },
+    "sign_declared_turned": {
+      "title": "Směr {sensor} je nastaven na dvou místech",
+      "description": "Nastavení Energie v Home Assistant říká, kterým směrem **{sensor}** počítá. Otočili jste jej také v SEM volbou **obrátit znaménko**. SEM se řídí vaší volbou, takže čte opak nastavení Energie.\n\nAby zůstalo jedno nastavení: opravte tuto položku v **nastavení Energie v Home Assistant** a pak znovu klepněte na **obrátit znaménko** v Systém › Co SEM čte, tím se vypne."
+    },
+    "sign_learned_unsure": {
+      "title": "Počítadla kWh nesouhlasí s {sensor}",
+      "description": "Počítadla kWh už hodiny ukazují opak toho, co říká **{sensor}**. SEM sám nic nemění.\n\nZkontrolujte v **nastavení Energie v Home Assistant**, zda nejsou dvě počítadla kWh prohozená. Pokud SEM ukazuje tento výkon obráceně, klepněte na **obrátit znaménko** v Systém › Co SEM čte.\n\nTato zpráva zmizí, až se senzor a počítadla shodnou."
+    },
     "charger_device_gone": {
       "title": "Nabíječka {name}: chybí zařízení",
       "description": "Home Assistant už nemá zařízení nabíječky {name}. SEM ji nemůže řídit. Odeberte nabíječku v SEM, nebo zařízení znovu přidejte."
@@ -2118,6 +2049,10 @@
     "heater_no_rise": {
       "title": "Zásobník teplé vody se neohřívá",
       "description": "{name} odebíral proud {minutes} minut a zůstal na {temp} °C. Zkontrolujte topné těleso a termostat nebo pojistku zásobníku. Hlášení zmizí, jakmile se zásobník znovu ohřeje."
+    },
+    "set_power_exceeded": {
+      "title": "{name} odebírá víc než nastavený výkon",
+      "description": "{name} má nastaveno {set_w} W, ale senzor výkonu držel {held_w} W. SEM zařízení spustí, když zbývá {set_w} W ze slunce, a zbytek koupí ze sítě. Zvyšte výkon v nastavení, pokud to nechcete. Ignorujte to, pokud senzor měří i něco jiného."
     },
     "legionella_below_stop": {
       "title": "Cyklus proti legionele nedosáhne cíle",
@@ -2166,9 +2101,57 @@
       "title": "Jeden elektroměr se dvěma cenami: {meter}",
       "description": "Zařízení {devices} sdílejí elektroměr {meter}, ale mají různé ceny. Elektroměr má jednu cenu, proto SEM používá cenu {used} pro všechna. Nastavte všem stejnou cenu v Tarifu zařízení."
     },
+    "import_price_not_read": {
+      "title": "SEM nemůže přečíst vaši cenu elektřiny",
+      "description": "SEM nemůže přečíst senzor ceny {entity}. Do té doby SEM počítá s průměrem posledních známých cen, nebo s vaší pevnou cenou. Vlastní senzor ceny SEM mezitím neukazuje žádnou hodnotu. Zkontrolujte, že {entity} má hodnotu, nebo vyberte jiný senzor v Systém → Jak platím."
+    },
+    "export_price_not_read": {
+      "title": "SEM nemůže přečíst vaši výkupní cenu",
+      "description": "SEM nemůže přečíst senzor výkupní ceny {entity}. Do té doby SEM počítá s vaší pevnou výkupní cenou a senzor výkupní ceny SEM neukazuje žádnou hodnotu. Zkontrolujte, že {entity} má hodnotu, nebo vyberte jiný senzor v Systém → Jak platím."
+    },
+    "import_price_no_sensor": {
+      "title": "SEM nemá senzor ceny",
+      "description": "Váš tarif se řídí senzorem ceny, ale SEM žádný nenašel. Do té doby SEM počítá s vaší pevnou cenou a vlastní senzor ceny SEM neukazuje žádnou hodnotu. Vyberte senzor ceny v Systém → Jak platím."
+    },
+    "energy_dashboard_import_price_differs": {
+      "title": "Panel Energie používá jinou cenu",
+      "description": "Panel Energie v Home Assistantu počítá elektřinu ze sítě za {dashboard} {currency}/kWh. SEM používá {sem} {currency}/kWh. Proto oba ukazují jiné náklady. Zadejte do obou stejnou cenu: v SEM v Systém → Jak platím, v Home Assistantu v nastavení panelu Energie."
+    },
+    "energy_dashboard_export_price_differs": {
+      "title": "Panel Energie používá jinou výkupní cenu",
+      "description": "Panel Energie v Home Assistantu platí {dashboard} {currency}/kWh za elektřinu dodanou do sítě. SEM používá {sem} {currency}/kWh. Proto oba ukazují jiné výnosy. Zadejte do obou stejnou cenu: v SEM v Systém → Jak platím, v Home Assistantu v nastavení panelu Energie."
+    },
     "battery_hold_would_charge": {
       "title": "SEM nedrží baterii: nabíjela by se ze sítě",
       "description": "SEM drží baterii pomocí {hold_entity}. V tomto režimu střídač nabíjí baterii i ze sítě, pokud to zdroj nabíjení {entity_id} dovolí; ukazuje „{state}“. SEM tam nenašel volbu jistě bez sítě, proto nedrží. Nastavte {entity_id} na volbu, která nikdy nenabíjí ze sítě, nebo vypněte Dům jako odběratel baterie."
+    },
+    "battery_put_back_not_done": {
+      "title": "Baterie je stále držena: {entity_id}",
+      "description": "SEM držel baterii pomocí **`{entity_id}`** a několikrát jej vrátil na **{back}**. Ukazuje **{shown}** a baterie domu stále nic nedává. Střídač změnu neprovedl. Stává se to, když jeho cloud změnu přijme a nepředá ji dál. **Řešení:** nastavte `{entity_id}` ručně na **{back}**, případně v aplikaci střídače. SEM to zkouší jednou za hodinu po dobu jednoho dne. Zmizí, jakmile baterie znovu dává proud nebo se výběr změní."
+    },
+    "sensors_going_away": {
+      "title": "Senzory, které používáte, budou odstraněny",
+      "description": "Tyto senzory budou v SEM {version} odstraněny. Stále je používáte v automatizaci, skriptu, panelu, pomocníkovi nebo v panelu Energie:\n\n{uses}\n\nPoužijte tam jiný senzor. Pokud tento senzor stále potřebujete, napište nám to předtím do issue na GitHubu."
+    },
+    "sensors_going_away_more": {
+      "title": "Senzory, které používáte, budou odstraněny",
+      "description": "Tyto senzory budou v SEM {version} odstraněny. Stále je používáte v automatizaci, skriptu, panelu, pomocníkovi nebo v panelu Energie:\n\n{uses}\n\nA {more} dalších. Použijte tam jiný senzor. Pokud tento senzor stále potřebujete, napište nám to předtím do issue na GitHubu."
+    },
+    "features_going_away": {
+      "title": "Funkce, které používáte, budou odstraněny",
+      "description": "Tyto funkce SEM jsou zde zapnuté a v SEM {version} budou odstraněny:\n\n{uses}\n\nVe výchozím stavu jsou vypnuté. Pokud některou stále potřebujete, napište nám to předtím do issue na GitHubu."
+    },
+    "actions_going_away": {
+      "title": "Akce, které používáte, budou odstraněny",
+      "description": "Tyto akce SEM budou v SEM {version} odstraněny. Stále je voláte v automatizaci, skriptu nebo panelu:\n\n{uses}\n\nPokud některou stále potřebujete, napište nám to předtím do issue na GitHubu."
+    },
+    "battery_charge_limit_not_put_back": {
+      "title": "Limit nabíjení baterie nebyl vrácen zpět",
+      "description": "SEM už nabíjení baterie nezpomaluje. Tato funkce snížila limit nabíjení **{entity}** a SEM ho nedokázal vrátit: entitu nelze přečíst nebo hodnotu nepřijala. Poslední známá hodnota je {current} W. Nastavte ho ručně na {target} W, nebo na hodnotu, kterou chcete. SEM to zkouší dál. Zmizí, až bude limit zpět."
+    },
+    "battery_charge_limit_not_put_back_unread": {
+      "title": "Limit nabíjení baterie nebyl vrácen zpět",
+      "description": "SEM už nabíjení baterie nezpomaluje. Tato funkce snížila limit nabíjení **{entity}** a SEM ho nedokázal vrátit: entitu nelze přečíst nebo hodnotu nepřijala. Nastavte ho ručně na {target} W, nebo na hodnotu, kterou chcete. SEM to zkouší dál. Zmizí, až bude limit zpět."
     }
   },
   "selector": {
@@ -2234,8 +2217,7 @@
       "options": {
         "none": "Žádný",
         "per_kwh": "Za kWh",
-        "tiered": "Pásma podle kWh za rok",
-        "fixed_monthly": "Pevně měsíčně"
+        "tiered": "Pásma podle kWh za rok"
       }
     },
     "setup_grid_answer": {

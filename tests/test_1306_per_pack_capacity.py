@@ -326,7 +326,9 @@ class TestThePlan:
         # 40 % of 15 kWh, not 40 % of 10 (the first sensor) nor of 20 (10 each)
         assert plan["slots"][0]["soc_kwh"] == pytest.approx(6.0, abs=0.05)
 
-    def test_one_pack_is_byte_identical_to_before(self, freeze_targets):
+    def test_one_pack_is_byte_identical_to_before(self, freeze_targets, freezer):
+        # one clock for both plans: a second between them moved the first block
+        freezer.move_to("2026-12-23T13:36:53+00:00")
         before = _fake_self(devices=[_fake_load()])   # no fleet accessor: the old path
         SEMCoordinator._shadow_energy_plan(
             before, _scheduler(), energy=MagicMock(), power=NS(battery_soc=80.0))

@@ -18,7 +18,8 @@ again for the new numbers.
 from __future__ import annotations
 
 import ast
-import importlib.util
+
+from custom_components.solar_energy_management.tests import ha_plugin
 import pathlib
 import re
 from unittest.mock import AsyncMock, MagicMock
@@ -35,10 +36,10 @@ from custom_components.solar_energy_management.ha_energy_reader import (
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 COORDINATOR_MODULE = "custom_components.solar_energy_management.coordinator.coordinator"
 
-_HAS_PHACC = importlib.util.find_spec("pytest_homeassistant_custom_component") is not None
+_HAS_PHACC = ha_plugin.SPEC is not None
 real_ha = pytest.mark.skipif(
     not _HAS_PHACC,
-    reason="pytest-homeassistant-custom-component not installed; CI runs these",
+    reason="no Home Assistant test plugin installed; CI runs these",
 )
 
 A, B, C = "sensor.verto1_charge_power", "sensor.verto2_charge_power", "sensor.sessy1_power"
@@ -186,7 +187,7 @@ def test_the_grown_home_numbers_the_new_battery_first():
 
 
 async def _setup(hass, monkeypatch, batteries, options):
-    from pytest_homeassistant_custom_component.common import MockConfigEntry
+    from custom_components.solar_energy_management.tests.ha_plugin import MockConfigEntry
 
     from custom_components.solar_energy_management.const import DOMAIN
     for eid, state in STATES.items():

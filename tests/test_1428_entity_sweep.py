@@ -217,7 +217,7 @@ async def test_a_label_is_sems_only_as_made_and_on_nothing_else(hass):
     from homeassistant.helpers import device_registry as dr
     from homeassistant.helpers import entity_registry as er
     from homeassistant.helpers import label_registry as lr
-    from pytest_homeassistant_custom_component.common import MockConfigEntry
+    from custom_components.solar_energy_management.tests.ha_plugin import MockConfigEntry
 
     from custom_components.solar_energy_management import cleanup
     from custom_components.solar_energy_management.consts.labels import SEM_LABELS

@@ -157,7 +157,7 @@ class TestMaxSocCeiling548:
         d = decide(_view(mode="solar_only", connected=False,
                          soc_ceiling_reached=True))
         assert d.intent is ChargerIntent.IDLE
-        assert "disconnect" in d.reason.lower()
+        assert d.reason_code == "charger_no_car"  # (#1471) the code, not the words
 
     def test_default_view_does_not_block(self):
         # Default soc_ceiling_reached=False — kWh users (effectively

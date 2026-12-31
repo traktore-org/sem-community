@@ -42,7 +42,7 @@ def _preview_at(export_rate):
     fake = _fake_self(devices=[_fake_load()])
     fake.time_manager = _DayCapableTime()
     fake._forecast_reader = SimpleNamespace(
-        forecast_data=SimpleNamespace(forecast_tomorrow_kwh=41.0))
+        forecast_data=SimpleNamespace(available=True, forecast_tomorrow_kwh=41.0))
     fake.config["electricity_export_rate"] = export_rate
     p = SEMCoordinator._compose_tomorrow_preview(fake, power=_power())
     assert p is not None, "no preview to judge"

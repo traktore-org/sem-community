@@ -221,7 +221,10 @@ class TestTheClampNamesItsInputs:
         p = _readings(solar_power=3000.0)
         flows = PowerFlows()
         flows.solar_per_string = {"pv1": 3000.0, "pv2": 3000.0}
-        msg = HealthCheck().check_flows(p, flows)[0]
+        hc = HealthCheck()
+        for _ in range(HealthCheck._STRING_OVERCOUNT_CYCLES - 1):
+            hc.check_flows(p, flows)  # (#1468) it has to last first
+        msg = hc.check_flows(p, flows)[0]
         assert "pv1=3000W" in msg and "pv2=3000W" in msg
 
 

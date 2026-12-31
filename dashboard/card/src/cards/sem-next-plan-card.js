@@ -18,10 +18,10 @@ import { noAskKey } from '../util/plan-no-ask.js';
 import { batteryFacts, batteryNeedText } from '../util/next-battery-line.js';
 import { reviewRows } from '../util/next-review.js';
 import { planNoteText } from '../util/plan-notes.js';
-import { whyLines, batteryEnd } from '../util/plan-why.js';
+import { whyLines, batteryEnd, arbReason, keptNowReason } from '../util/plan-why.js';
 import { effectivePlan, planRuns, runsText, shortfalls, dayOffset, kwhAhead, battHouseRuns } from '../util/plan-facts.js';
 import { trustPct } from '../util/forecast-evidence.js';
-import { tariffKind } from '../util/price-level.js';
+import { keptForDear, savedForDearer, tariffKind } from '../util/price-level.js';
 import { OPEN_CHARGE_PLAN_KEY, runningNow, switchStateOf } from '../util/next-devices.js';
 import { semDefineCard } from '../base/sem-shared.js';
 import { planLead, coldHeaters, planGridKwh, fill } from '../util/next-lead.js';
@@ -43,6 +43,10 @@ export function textWidth(text, font) {
 function chartFont(el) {
     try { return (globalThis.getComputedStyle && el ? getComputedStyle(el).fontFamily : '') || 'Roboto, sans-serif'; } catch (_) { return 'Roboto, sans-serif'; }
 }
+/** (#1458) The inner margin the two sun-row chips keep from the plot's left and right edges. */
+export const SUN_CHIP_MARGIN = 8;
+/** A chart chip's width: its bold text and the padding. */
+function chipWidth(text, el) { return textWidth(String(text), '700 10.5px ' + chartFont(el)) + 16; }
 
 /** null / '' is unknown, never 0 (Number(null) is 0). */
 export function knownNum(v) {
@@ -52,7 +56,7 @@ export function knownNum(v) {
 }
 import { laneModel } from '../util/next-timeline.js';
 import { minutesToPlanEnd, planEndMs } from '../util/next-strip.js';
-import { chartWindow, chartTicks, sunModel, sunRuns, priceModel, priceAt, planRows, focusBlock, runningAt, RANGES } from '../util/next-plan-chart.js';
+import { chartWindow, chartTicks, sunModel, sunRuns, priceModel, priceAt, planRows, focusBlock, runningAt, RANGES, measuredHours, withMeasured, measuredAt } from '../util/next-plan-chart.js';
 import {
     WHY_KINDS, actionWords, changeLabel, deviceName, mergePerDay, earlierKey, filterRecords, isToday, plainReason, offStartReason, rowTime, whyChips,
 } from '../util/why-rows.js';
@@ -65,7 +69,8 @@ const IDS = ['sensor.sem_energy_plan', 'sensor.sem_forecast_tomorrow_kwh', 'sens
              'sensor.sem_tariff_price_level', 'sensor.sem_controllable_devices_count', 'switch.sem_energy_plan_actuation',
              'sensor.sem_charging_state', 'number.sem_expensive_price_threshold', 'select.sem_battery_mode',
              'sensor.sem_battery_dynamic_floor_pct', 'sensor.sem_battery_spendable_kwh', 'switch.sem_battery_may_export', 'sensor.sem_forecast_trust_d1',
-             'sensor.sem_battery_power', 'sensor.sem_solar_power'];
+             'sensor.sem_battery_power', 'sensor.sem_solar_power',
+             'sensor.sem_forecast_remaining_today_kwh'];
 const SHOWN_ROWS = 6;
 const KIND_COLOR = { ev: C.ev, battery_in: C.battery_in, battery_out: C.battery_out, grid: C.grid, load: C.home };
 const KIND_ICON = { ev: 'mdi:car-electric', battery_in: 'mdi:battery-charging', battery_out: 'mdi:home-battery', grid: 'mdi:transmission-tower', load: 'mdi:power-plug' };
@@ -130,6 +135,7 @@ class SEMNextPlanCard extends SEMNextBase {
         this._fc = null;           // the hourly sun forecast { iso: Wh }; null = not read yet
         this._stats = null;        // measured sun, [{ t, w }] per hour
         this._priceStats = null;   // what the tariff read, [{ t, p }] per hour
+        this._flowStats = null;    // (#1478) what was measured per hour: { battery_in, battery_out, grid, ev: { cid } }
         this._sunTimer = null;
         this._statTimer = null;
         this._range = readRange();
@@ -185,6 +191,9 @@ class SEMNextPlanCard extends SEMNextBase {
     }
     get hass() { return this._hass; }
 
+    /** (#1527) the kWh the panels made today: Home Assistant's solar counter, the figure Now and Insights show. */
+    _energyNeeds() { return { span: 'day' }; }
+
     _watchIds() {
         const per = this._chargers.flatMap((cid) => [`select.sem_charger_${cid}_charge_mode`, `time.sem_charger_${cid}_target_time`]);
         return [...super._watchIds(), ...IDS, ...per];
@@ -231,13 +240,20 @@ class SEMNextPlanCard extends SEMNextBase {
             const tz = this._hass.config?.time_zone;
             const now = Date.now();
             const from = Math.min(chartWindow(now, 'today', tz).start, chartWindow(now, 'next', tz).start);
+            // (#1478) the past hours of the plan rows: battery in and out, grid import, each charger
+            const flow = { battery_in: 'sensor.sem_battery_charge_power', battery_out: 'sensor.sem_battery_discharge_power', grid: 'sensor.sem_grid_import_power' };
+            const evIds = Object.fromEntries(this._chargers.map((cid) => [cid, `sensor.sem_charger_${cid}_power`]));
             const r = await this._hass.callWS({ type: 'recorder/statistics_during_period', start_time: new Date(from).toISOString(),
-                statistic_ids: ['sensor.sem_solar_power', 'sensor.sem_tariff_current_import_rate'], period: 'hour', types: ['mean'], units: { power: 'W' } });
+                statistic_ids: ['sensor.sem_solar_power', 'sensor.sem_tariff_current_import_rate', ...Object.values(flow), ...Object.values(evIds)],
+                period: 'hour', types: ['mean', 'min', 'max'], units: { power: 'W' } });
             const at = (x) => (typeof x.start === 'number' ? x.start : Date.parse(x.start));
-            const rows = Array.isArray(r?.['sensor.sem_solar_power']) ? r['sensor.sem_solar_power'] : [];
-            this._stats = rows.map((x) => ({ t: at(x), w: x.mean }));
+            // min and max tell a measured hour from one HA filled while it was off (heldHour)
+            const means = (id) => (Array.isArray(r?.[id]) ? r[id] : []).map((x) => ({ t: at(x), w: x.mean, min: x.min, max: x.max }));
+            this._stats = means('sensor.sem_solar_power');
             const prices = Array.isArray(r?.['sensor.sem_tariff_current_import_rate']) ? r['sensor.sem_tariff_current_import_rate'] : [];
             this._priceStats = prices.map((x) => ({ t: at(x), p: x.mean }));
+            this._flowStats = { ...Object.fromEntries(Object.entries(flow).map(([k, id]) => [k, means(id)])),
+                ev: Object.fromEntries(Object.entries(evIds).map(([cid, id]) => [cid, means(id)])) };
         } catch (_err) {
             this._stats = [];
         } finally {
@@ -273,6 +289,7 @@ class SEMNextPlanCard extends SEMNextBase {
             forecastTomorrowKwh: this._num('sensor.sem_forecast_tomorrow_kwh'),
             forecastTodayKwh: this._num('sensor.sem_forecast_today_kwh'),
             noteText: (d) => this._noteText(d),
+            tz: this._hass?.config?.time_zone,
         });
     }
 
@@ -328,6 +345,12 @@ class SEMNextPlanCard extends SEMNextBase {
         if (r.kind === 'ev' || r.kind === 'load') return this._rowLabel(r);
         if (r.kind === 'battery_in' && this._chargeIsLate(s, e)) return this._t('next_battery_charge_planned');
         return this._t({ battery_in: 'next_battery_charging', battery_out: 'next_battery_to_house', grid: 'next_house_from_grid' }[r.kind]);
+    }
+
+    /** (#1478) A measured hour in words: "Battery charged 1.3 kWh", "Bought from the grid 2.6 kWh". */
+    _measuredText(r, kwh) {
+        const key = { battery_in: 'next_meas_battery_in', battery_out: 'next_meas_battery_out', grid: 'next_meas_grid', ev: 'next_meas_ev' }[r.kind];
+        return this._tf(key, { kwh: this._fmt(kwh, 1), name: r.kind === 'ev' ? this._rowLabel(r) : '' });
     }
 
     /** The plan's why codes as sentences; the raw log text never shows. */
@@ -460,7 +483,8 @@ class SEMNextPlanCard extends SEMNextBase {
         if (why) return why;
         if (kind === 'battery_in') return this._whyCodes(plan) || this._tf('next_reason_battery_charge', { kw });
         if (kind === 'battery_out') return this._t('next_reason_battery_house');
-        if (kind === 'grid') return this._t('next_reason_house_grid');
+        // (#1566) the running block names why the battery is kept: a kept battery still helps under the peak limit
+        if (kind === 'grid') return (fb.run && keptNowReason(this._hass?.states, (k) => this._t(k))) || this._t('next_reason_house_grid');
         const demands = Array.isArray(plan.demands) ? plan.demands : [];
         const d = demands.find((x) => x.id === fb.row.key);
         if (d?.note || d?.notes) return this._noteText(d) || '';
@@ -476,39 +500,81 @@ class SEMNextPlanCard extends SEMNextBase {
         const tar = this._attrs('sensor.sem_tariff_current_import_rate');
         const price = priceModel({ win, tz, nowMs: now, upcoming: tar.upcoming, slots: plan.slots, rates: tar.rate_steps, schedule: tar.schedule_today, past: this._priceStats || [],
             isDynamic: tar.is_dynamic, level: tar.price_level || this._str('sensor.sem_tariff_price_level'), todayAvg: tar.today_avg });
-        const rows = planRows({ win, nowMs: now, plan, names: {
+        const names = {
             charger: (cid) => (this._chargers.includes(cid) ? this._chargerName(cid) : ''),
             load: (id) => this._devices()[id] ? this._loadName(id, this._devices()[id]) : undefined,
             battery: () => this._t('next_src_battery'),
             label: (pid) => [...(plan.demands || []), ...(plan.not_scheduled || [])].find((x) => x && x.id === pid)?.label,
-        } });
+        };
+        // (#1478) past hours show what was measured, next to what was planned
+        const rows = withMeasured(planRows({ win, nowMs: now, plan, names }),
+            measuredHours({ win, nowMs: now, stats: this._flowStats }), names);
         this._lastRows = rows;
         return { tz, now, win, sun, price, rows };
     }
 
     /**
-     * (#1321) The peak's bubble says whose day it is and reads the day's forecast sensor, the
-     * figure the Now screen shows, so one number carries one label on every screen.
+     * (#1321) The peak's bubble says whose day it is, so one number carries one label on every screen.
+     * (#1458) "kWh today" is what the panels made, as on Now and Insights: the forecast has its
+     * own word. It said today's forecast as "kWh today", 10.0 where Now said 11.4. Tomorrow
+     * has only a forecast, and its day says so. The made figure uses Now's own words
+     * (next_kwh_today). A chip wider than `maxW` keeps the made half: a phone's lane is narrow.
      */
-    _sunChip(d, pk) {
+    _sunChip(d, pk, maxW = Infinity) {
         const off = dayOffset((pk.s + pk.e) / 2, +new Date(d.now), this._hass?.config?.time_zone);
-        const sensor = off === 0 ? this._num('sensor.sem_forecast_today_kwh') : (off === 1 ? this._num('sensor.sem_forecast_tomorrow_kwh') : null);
-        const kwh = sensor !== null && sensor > 0.05 ? sensor : d.sun.totalKwh;
+        const some = (v) => v !== null && v > 0.05;
+        if (off === 0) {
+            const made = this._et('solar'), fc = this._num('sensor.sem_forecast_today_kwh');
+            const said = [made !== null ? this._tf('next_kwh_today', { kwh: this._fmt(made, 1) }) : '',
+                some(fc) ? this._tf('next_chip_forecast_kwh', { kwh: this._fmt(fc, 1) }) : ''].filter(Boolean);
+            const both = said.join(' · ');
+            if (said.length > 1 && chipWidth(both, this) > maxW) return said[0];
+            if (said.length) return both;
+        }
+        const sensor = off === 1 ? this._num('sensor.sem_forecast_tomorrow_kwh') : null;
+        const kwh = some(sensor) ? sensor : d.sun.totalKwh;
         if (!(kwh > 0.05)) return '';
-        const day = off === 0 ? 'next_when_today' : (off === 1 ? 'next_when_tomorrow' : '');
-        return day ? this._tf('next_chip_sun_day', { kwh: this._fmt(kwh, 1), day: this._t(day) }) : `${this._fmt(kwh, 1)} kWh`;
+        // the lane's own sum holds measured hours and forecast ones: only tomorrow's is one kind
+        return off === 1 ? this._tf('next_chip_sun_day', { kwh: this._fmt(kwh, 1), day: this._t('next_when_tomorrow') }) : `${this._fmt(kwh, 1)} kWh`;
     }
 
     /** The visible day's forecast total, when no hourly forecast exists. */
     _sunFallbackKwh(d) {
-        const tomorrow = this._range === 'tomorrow' || (this._range === 'next' && new Date(d.now).getHours() >= 12);
+        // (#1467) the home's hour, not the browser's
+        const tomorrow = this._range === 'tomorrow' || (this._range === 'next' && Number(this._hhmm(new Date(d.now)).slice(0, 2)) >= 12);
         return this._num(tomorrow ? 'sensor.sem_forecast_tomorrow_kwh' : 'sensor.sem_forecast_today_kwh');
+    }
+
+    /**
+     * (#1458) Today's sun row, as the reporter asked: what was made so far at the left of today's sun,
+     * in Now's own words ("kWh today"), and the day's total (made + the forecast for the rest of
+     * today) at its end. The same two sensors
+     * as Now's "made today" and "still to come today". No forecast for the rest of today: only
+     * the made half, never a total that guesses. The sun done for today, or nothing made known:
+     * null, and the peak chip says what it said before (the made figure, the forecast by its word).
+     * → { left, right, leftX, rightX } (right may be null) or null
+     */
+    _sunTodayChips(d, X) {
+        const made = this._et('solar');
+        if (made === null) return null;
+        const tz = this._hass?.config?.time_zone, now = +new Date(d.now);
+        const today = d.sun.points.filter((p) => p.kw > 0 && dayOffset((p.s + p.e) / 2, now, tz) === 0);
+        if (!today.length) return null;
+        const rem = this._num('sensor.sem_forecast_remaining_today_kwh');
+        const madeTxt = this._fmt(made, 1);
+        // the sun is done for today: the made figure is the day's, and the peak chip says it
+        if ((rem !== null && rem < 0.05) || now >= today[today.length - 1].e) return null;
+        return {
+            left: this._tf('next_kwh_today', { kwh: madeTxt }),
+            right: rem === null ? null : this._tf('next_sun_by_evening', { kwh: this._fmt(made + rem, 1) }),
+            leftX: X(today[0].s), rightX: X(today[today.length - 1].e),
+        };
     }
 
     _svgChip(x, y, text, fill, fg, minX, maxX, avoidX = null) {
         // (#1321) the chip's width from the real text width: a per-letter guess
         // was too narrow for bold digits and ran a chip into the card's edge
-        const w = textWidth(String(text), '700 10.5px ' + chartFont(this)) + 16;
+        const w = chipWidth(text, this);
         const right = maxX - w - 2;
         let cx = Math.max(minX, Math.min(right, x - w / 2));
         // (#1321) never across the now line: the label moves to its right
@@ -562,8 +628,29 @@ class SEMNextPlanCard extends SEMNextBase {
                     <path d="${line}" fill="none" stroke="${C.solar}" stroke-width="2" stroke-linejoin="round" stroke-dasharray="${actual ? nothing : '4 3'}"></path>`);
             }
             const pk = d.sun.peak;
-            const chip = pk && this._sunChip(d, pk);
-            if (chip) parts.push(this._svgChip(X((pk.s + pk.e) / 2), sy0 - 24, chip, C.solar, 'var(--sem-on-energy, #10161c)', 0, W, Number.isFinite(d.now) ? X(d.now) : null));
+            // (#1458) the chip may take 60 % of the lane, so it can still move off the now line
+            const nowX = Number.isFinite(d.now) ? X(d.now) : null;
+            const onSun = 'var(--sem-on-energy, #10161c)';
+            const peakToday = pk && dayOffset((pk.s + pk.e) / 2, +new Date(d.now), this._hass?.config?.time_zone) === 0;
+            const two = peakToday ? this._sunTodayChips(d, X) : null;
+            // (#1458) made so far ends where today's sun starts, the day's total starts where it ends:
+            // the sun hump between them. Two chips that would touch become one at the peak.
+            const lw = two?.left ? chipWidth(two.left, this) : 0, rw = two?.right ? chipWidth(two.right, this) : 0;
+            // both chips keep the same inner margin from the plot's edges (a phone's plot ends at the card)
+            const M = SUN_CHIP_MARGIN;
+            const leftAt = two?.left ? Math.max(M, two.leftX - lw - 4) : 0;
+            const rightAt = two?.right ? Math.min(W - rw - M, two.rightX + 4) : 0;
+            const apart = two?.left && (!two.right || leftAt + lw + 8 <= rightAt);
+            if (apart) {
+                parts.push(this._svgChip(leftAt + lw / 2, sy0 - 24, two.left, C.solar, onSun, 0, W));
+                if (two.right) parts.push(this._svgChip(rightAt + rw / 2, sy0 - 24, two.right, C.solar, onSun, 0, W));
+            } else {
+                const chip = two ? [two.left, two.right].filter(Boolean).join(' · ') : (pk && this._sunChip(d, pk, 0.6 * W));
+                const fit = two && chipWidth(chip, this) > 0.9 * W ? two.left : chip;
+                // the made-and-total chip keeps the same margin; the old peak chip keeps its own place
+                if (fit) parts.push(two ? this._svgChip(X((pk.s + pk.e) / 2), sy0 - 24, fit, C.solar, onSun, M, W - M + 2, nowX)
+                    : this._svgChip(X((pk.s + pk.e) / 2), sy0 - 24, fit, C.solar, onSun, 0, W, nowX));
+            }
         } else {
             const kwh = this._sunFallbackKwh(d);
             const text = kwh !== null ? this._tf('next_chip_forecast_kwh', { kwh: this._fmt(kwh, 1) }) : this._t('next_sun_none');
@@ -649,10 +736,10 @@ class SEMNextPlanCard extends SEMNextBase {
                 const go = (e) => { e.stopPropagation(); this._picked = on ? null : key; };
                 parts.push(svg`<g class="blk" tabindex="0" role="button" aria-label="${title}" @click=${go}
                         @keydown=${(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); go(e); } }}>
-                    <rect x="${x0 + 0.75}" y="${y + 4}" width="${w}" height="${rowH - 8}" rx="${Math.min(7, w / 4)}" fill="${color}"
-                        fill-opacity="${b.provisional ? 0.45 : (b.past ? 0.35 : 1)}" stroke="${on ? 'var(--n-fg)' : (b.provisional ? color : 'none')}"
-                        stroke-width="${on ? 2 : 1}" stroke-dasharray="${b.provisional ? '3 2' : nothing}"><title>${title}</title></rect>
-                    ${b.kwh > 0.05 && w > 48 ? svg`<text x="${x0 + 0.75 + w / 2}" y="${y + rowH / 2 + 4}" text-anchor="middle" font-size="10.5" font-weight="700" fill="var(--sem-on-energy, #10161c)" pointer-events="none">${this._fmt(b.kwh, 1)} kWh</text>` : nothing}
+                    <rect x="${x0 + 0.75}" y="${y + 4}" width="${w}" height="${rowH - 8}" rx="${Math.min(7, w / 4)}" fill="${b.past ? 'none' : color}"
+                        fill-opacity="${b.provisional ? 0.45 : 1}" stroke="${on ? 'var(--n-fg)' : (b.provisional || b.past ? color : 'none')}"
+                        stroke-width="${on ? 2 : 1}" stroke-dasharray="${b.provisional || b.past ? '3 2' : nothing}"><title>${title}</title></rect>
+                    ${b.kwh > 0.05 && w > 48 && !b.past ? svg`<text x="${x0 + 0.75 + w / 2}" y="${y + rowH / 2 + 4}" text-anchor="middle" font-size="10.5" font-weight="700" fill="var(--sem-on-energy, #10161c)" pointer-events="none">${this._fmt(b.kwh, 1)} kWh</text>` : nothing}
                 </g>`);
             }
         });
@@ -666,6 +753,18 @@ class SEMNextPlanCard extends SEMNextBase {
                 <circle cx="${nx}" cy="10" r="3.5" fill="${C.accent}"></circle>
                 <text x="${right ? nx - 6 : nx + 6}" y="13.5" text-anchor="${right ? 'end' : 'start'}" font-size="10.5" font-weight="700" fill="${C.accent}">${this._t('next_now_marker')} ${this._hhmm(new Date(d.now))}</text>`);
         }
+        // (#1478) what was measured, hour by hour, over the past mask: a bar as tall as the hour's
+        // share of the row's biggest hour, so a 1.3 kWh charge stands out from 0.3 kWh of standby
+        d.rows.forEach((r, i) => {
+            if (!r.measured?.length) return;
+            const y = planY + i * rowH, top = y + 4, full = rowH - 8;
+            const most = Math.max(...r.measured.map((h) => h.kwh));
+            const color = KIND_COLOR[r.kind] || C.home;
+            for (const h of r.measured) {
+                const x0 = X(h.s), w = Math.max(2, X(h.e) - x0 - 1.5), hh = Math.max(3, full * h.kwh / most);
+                parts.push(svg`<rect x="${x0 + 0.75}" y="${top + full - hh}" width="${w}" height="${hh}" rx="2" fill="${color}" fill-opacity=".9"><title>${this._measuredText(r, h.kwh)} · ${this._hhmm(new Date(h.s))} – ${this._hhmm(new Date(h.e))}</title></rect>`);
+            }
+        });
         for (const tk of chartTicks(d.win, d.tz, lay.narrow ? 6 : 3)) {
             const tx = X(tk.t);
             const anchor = tx < 10 ? 'start' : tx > W - 10 ? 'end' : 'middle';
@@ -695,14 +794,17 @@ class SEMNextPlanCard extends SEMNextBase {
         const t = this._hover;
         const p = priceAt(d.price, t);
         const sp = d.sun.points.find((x) => x.s <= t && t < x.e);
-        const runs = runningAt(d.rows, t);
+        // (#1478) a past hour says what was measured; its plan block would say the same twice
+        const was = measuredAt(d.rows, t);
+        const runs = runningAt(d.rows, t).filter((r) => !was.some((m) => m.row === r));
         const x = lay.LBL + (t - d.win.start) / (d.win.end - d.win.start) * lay.W;
         const left = Math.max(0, Math.min(lay.LBL + lay.W - 200, x + 10));
         return html`<div class="tip" style="left:${left}px;top:${lay.price[1] - 30}px">
             <div><b>${this._hhmm(new Date(t))}</b></div>
             <div>${p !== null ? this._tf('next_tip_price', { price: this._price(p), cur: this._currency() }) : this._t('next_tip_price_unknown')}</div>
             <div>${sp && sp.kwh > 0.005 ? this._tf(sp.actual ? 'next_tip_sun_made' : 'next_tip_sun_fc', { kwh: this._fmt(sp.kwh, 2) }) : this._t('next_tip_no_sun')}</div>
-            ${runs.length ? runs.map((r) => html`<div><i style="background:${KIND_COLOR[r.kind]}"></i>${this._rowName(r)}</div>`) : html`<div class="dim">${this._t('next_tip_nothing_runs')}</div>`}
+            ${was.map((m) => html`<div><i style="background:${KIND_COLOR[m.row.kind]}"></i>${this._measuredText(m.row, m.kwh)}</div>`)}
+            ${runs.length ? runs.map((r) => html`<div><i style="background:${KIND_COLOR[r.kind]}"></i>${this._rowName(r)}</div>`) : (was.length ? nothing : html`<div class="dim">${this._t('next_tip_nothing_runs')}</div>`)}
         </div>`;
     }
 
@@ -867,7 +969,7 @@ class SEMNextPlanCard extends SEMNextBase {
         // (#1367) a battery SEM cannot charge says so, instead of nothing
         const left = notSched.filter((n) => n && String(n.id).startsWith('battery'));
         const sub = left.length ? this._whyText(left[0])
-            : d?.note || d?.notes ? (this._noteText(d) || '') : (this._whyCodes(plan) || (arb && arb.enabled && arb.reason ? String(arb.reason) : ''));
+            : d?.note || d?.notes ? (this._noteText(d) || '') : (this._whyCodes(plan) || (arb && arb.enabled ? arbReason(arb, t) : ''));
         const mode = this._str('select.sem_battery_mode');
         const options = this._attrs('select.sem_battery_mode').options || [];
         const btns = [];
@@ -1003,7 +1105,7 @@ class SEMNextPlanCard extends SEMNextBase {
         const arb = plan.arbitrage;
         if (arb && arb.enabled) {
             const profit = Number(arb.est_profit);
-            rows.push(this._row('mdi:swap-vertical', t('next_arbitrage'), arb.opportunity ? (Number.isFinite(profit) ? this._money(profit) : t('next_yes')) : t('next_off'), arb.reason || ''));
+            rows.push(this._row('mdi:swap-vertical', t('next_arbitrage'), arb.opportunity ? (Number.isFinite(profit) ? this._money(profit) : t('next_yes')) : t('next_off'), arbReason(arb, t)));
         }
         if (this._has('switch.sem_energy_plan_actuation')) {
             const on = this._str('switch.sem_energy_plan_actuation') === 'on';
@@ -1133,7 +1235,16 @@ class SEMNextPlanCard extends SEMNextBase {
         });
         const kind = tariffKind(this._hass?.states);
         const main = this._tf(lead.main.key, lead.main.params);
-        const sub = lead.sub ? this._tf(lead.sub.key, lead.sub.params) + (kind === 'flat' ? ' ' + this._t('next_one_rate_sub') : kind === 'none' ? ' ' + this._t('next_no_prices_yet') + '.' : '') : '';
+        // (#1362) a one-price day whose battery waits for the next dear hour says so, with the hour
+        const dear = keptForDear(this._hass?.states);
+        const flat = !dear.kept ? this._t('next_one_rate_sub')
+            : Number.isFinite(dear.until) ? this._tf('next_kept_for_dear', { until: this._clockDay(dear.until) })
+            : this._t('next_kept_for_dear_open');
+        // (#1506) a battery too small for every hour until the sun refills it waits for the dearer ones
+        const save = savedForDearer(this._hass?.states);
+        const saved = !save.saved ? ''
+            : ' ' + (Number.isFinite(save.until) ? this._tf('next_saved_for_dearer', { until: this._clockDay(save.until) }) : this._t('next_saved_for_dearer_open'));
+        const sub = lead.sub ? this._tf(lead.sub.key, lead.sub.params) + (kind === 'flat' ? ' ' + flat : kind === 'none' ? ' ' + this._t('next_no_prices_yet') + '.' : '') + saved : saved.trim();
         return { main, sub };
     }
 

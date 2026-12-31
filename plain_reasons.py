@@ -13,9 +13,12 @@ import json
 import logging
 import os
 import re
-from typing import Any, Dict, Mapping, Optional
+from typing import Any, Dict, Mapping, Optional, TYPE_CHECKING
 
 from .coordinator.reason_codes import ALL_CODES, catalogue_key
+
+if TYPE_CHECKING:
+    from homeassistant.core import HomeAssistant
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -49,7 +52,7 @@ def load_plain_reasons(path: str = _TRANSLATIONS) -> Dict[str, Dict[str, str]]:
     return out
 
 
-async def async_load_plain_reasons(hass) -> None:
+async def async_load_plain_reasons(hass: HomeAssistant) -> None:
     """Read the catalogue once per Home Assistant run."""
     if hass.data.get(DATA_KEY):
         return

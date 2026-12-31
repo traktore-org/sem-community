@@ -520,10 +520,11 @@ class TestScope:
 @pytest.mark.unit
 class TestWiring:
     def test_coordinator_filters_both_pipeline_branches(self) -> None:
-        """#461 anchor — the stability filter must wrap decide() in BOTH the
-        multi-charger loop and the single-charger branch. (#1391) Both now
-        reach it through ``_yield_or_stabilise``, which runs the filter for
-        every charger SEM does not yield to another party."""
+        """#461 anchor — the stability filter must wrap decide() in the
+        charger loop (#1462: the one pipeline; a single charger is a fleet
+        of one). (#1391) It reaches it through ``_yield_or_stabilise``,
+        which runs the filter for every charger SEM does not yield to
+        another party."""
         from custom_components.solar_energy_management.coordinator.coordinator import (
             SEMCoordinator,
         )
@@ -531,7 +532,7 @@ class TestWiring:
 
         sites = [s for s in call_sites("_yield_or_stabilise")
                  if s[0] == "coordinator/coordinator.py"]
-        assert len(sites) >= 2, sites
+        assert len(sites) >= 1, sites
         assert calls(SEMCoordinator._yield_or_stabilise, "filter")
 
     def test_the_dashboard_exposes_the_delays(self) -> None:

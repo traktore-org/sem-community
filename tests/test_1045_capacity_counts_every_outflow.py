@@ -403,7 +403,9 @@ class TestCoordinatorHandsTheChargeToTheRecorder:
         h.setup_presence = {Module.BATTERY: Presence.PRESENT}
         h.time_manager = SimpleNamespace(is_night_mode=lambda: night["v"],
                                          get_night_window=lambda: ("21", "6"))
-        h._cycle_forecast = SimpleNamespace(available=False)
+        _fc = SimpleNamespace(available=False)
+        # (arch audit) the cycle reads the forecast through available_forecast()
+        h._forecast_reader = SimpleNamespace(forecast_data=_fc)
         h._storage = MagicMock()
         h._storage.get_battery_night_state.return_value = {}
         h._storage.async_save_energy_throttled = AsyncMock()

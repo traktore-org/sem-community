@@ -14,6 +14,7 @@ import inspect
 from custom_components.solar_energy_management.coordinator.types import (
     PVAnalyticsData,
 )
+from custom_components.solar_energy_management.tests._coordinator_source import coordinator_source  # (#1463)
 
 PATHS = ("pv_yield_path", "pv_performance_path",
          "pv_degradation_path", "pv_system_age_path")
@@ -27,10 +28,7 @@ class TestThePathsAreCarried:
             assert getattr(d, name) == "uninitialized"
 
     def test_the_coordinator_copies_every_one(self):
-        from custom_components.solar_energy_management.coordinator import (
-            coordinator as cm,
-        )
-        src = inspect.getsource(cm)
+        src = coordinator_source()
         for name in PATHS:
             assert f"pv_data.{name} = pv." in src, (
                 f"{name} is computed by the analyzer and never copied — the "

@@ -12,7 +12,7 @@ the evening: below it, the battery still fills first.
 """
 from __future__ import annotations
 
-from typing import Optional
+from typing import Optional, Any, cast
 
 
 def ev_reclaims_battery_charge(
@@ -46,7 +46,7 @@ def ev_reclaims_battery_charge(
                               battery_priority=battery_priority,
                               battery_commanded=battery_commanded):
         return False
-    return ev_priority < battery_priority
+    return ev_priority < battery_priority  # type: ignore[operator]  # pack_yields_charge says no without a priority
 
 
 def pack_yields_charge(
@@ -131,7 +131,7 @@ CAR_START_HOLD_S: float = LOADS_IMPORT_SUSTAIN_S + 60.0
 
 
 def car_may_be_charging(
-    state: dict,
+    state: dict[str, Any],
     now_s: float,
     *,
     plugged: bool,
@@ -175,7 +175,7 @@ def car_may_be_charging(
 
 
 def sustained_import(
-    state: dict,
+    state: dict[str, Any],
     now_s: float,
     *,
     grid_import_w: float,
@@ -219,11 +219,11 @@ def sustained_import(
         return sum(w for _, w in samples) / len(samples)
     if now - state["since"] < hold_s:
         return 0.0
-    return min(w for _, w in samples)
+    return cast("Optional[float]", min(w for _, w in samples))
 
 
 def sustained_car_draw(
-    state: dict,
+    state: dict[str, Any],
     now_s: float,
     *,
     ev_draw_w: float,
@@ -248,7 +248,7 @@ def sustained_car_draw(
     samples.append((now, live))
     if not car_active:
         return live
-    return max(w for _, w in samples)
+    return cast(float, max(w for _, w in samples))
 
 
 def held_grid_import(

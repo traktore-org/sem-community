@@ -80,7 +80,7 @@ def _saved_while_the_old_offer_was_live(hass, card=CARD):
 
 
 def _entry(hass, options, data=None):
-    from pytest_homeassistant_custom_component.common import MockConfigEntry
+    from custom_components.solar_energy_management.tests.ha_plugin import MockConfigEntry
     from custom_components.solar_energy_management.const import DOMAIN
     entry = MockConfigEntry(domain=DOMAIN, data=dict(data or {}),
                             options=dict(options))

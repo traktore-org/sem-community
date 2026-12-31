@@ -10,10 +10,12 @@ from __future__ import annotations
 import logging
 from typing import Any, Dict
 
+from .home_battery_size import saved_home_size
+
 _LOGGER = logging.getLogger(__name__)
 
 
-def format_battery_sign_diag(inverted: dict, detected: dict) -> str:
+def format_battery_sign_diag(inverted: dict[str, Any], detected: dict[str, Any]) -> str:
     """Serialise the per-bid battery-sign state to a SCALAR string for the
     ``diag_battery_sign`` sensor (#588 M-2).
 
@@ -25,7 +27,7 @@ def format_battery_sign_diag(inverted: dict, detected: dict) -> str:
     if not inverted:
         return "learning"
 
-    def _fmt(bid):
+    def _fmt(bid: str) -> str:
         return ("negated" if inverted.get(bid) else "normal") + (
             "" if detected.get(bid) else " (learning)"
         )
@@ -35,7 +37,7 @@ def format_battery_sign_diag(inverted: dict, detected: dict) -> str:
     return ", ".join(f"{bid}: {_fmt(bid)}" for bid in sorted(inverted))
 
 
-def build_diagnostics(coord) -> Dict[str, Any]:
+def build_diagnostics(coord: Any) -> Dict[str, Any]:
     """The System-tab diagnostics summary (#625, extracted).
 
     Reads (never writes) the coordinator's cycle state:
@@ -69,7 +71,7 @@ def build_diagnostics(coord) -> Dict[str, Any]:
             "declared": "split-declared",
             "same-device": "split",
             "declared-elsewhere": "split-declared-unverified",
-        }.get(_conf, "split-lowconf")
+        }.get(_conf, "split-lowconf")  # type: ignore[arg-type]  # a None key gives the default
     else:
         out["diag_grid_mode"] = "combined"
     # (#1215) what the learned lock does to this read: none on a pair
@@ -110,7 +112,9 @@ def build_diagnostics(coord) -> Dict[str, Any]:
     out["diag_charger_control"] = "number" if any(
         getattr(d, "current_entity_id", None) for d in coord._ev_devices.values()
     ) else "service" if coord._ev_devices else "none"
-    out["diag_battery_capacity"] = coord.config.get("battery_capacity_kwh", 0)
+    # (#1518) the saved size in force; the sensor's ``source`` attribute
+    # says when it is Home Assistant's
+    out["diag_battery_capacity"] = saved_home_size(coord.config, 0)
     out["diag_update_interval"] = coord.update_interval.total_seconds()
     out["diag_observer_mode"] = coord._observer_mode
     # (#814) detection evidence — built at setup / late discovery, published
@@ -185,15 +189,6 @@ def build_diagnostics(coord) -> Dict[str, Any]:
         out["diag_inputs_dark"] = []
         out["diag_inputs_degraded"] = False
     out["diag_health_violations"] = coord._health_check.total_violations
-
-    # (#653) Appliance schedules. Absent on installs that never called the
-    # ``schedule_appliance`` service — which is why this is conditional
-    # rather than a permanent empty block. ``get_schedule_summary`` had no
-    # reader at all before this: the #426 transition telemetry it carries was
-    # being recorded into a dict nothing ever looked at.
-    _scheduler = getattr(coord, "_appliance_scheduler", None)
-    if _scheduler is not None:
-        out["diag_appliance_schedules"] = _scheduler.get_schedule_summary()
 
     # Energy Dashboard config summary — surfaces whether power AND energy are
     # configured per source, and where power came from (#250 self-diagnosis).

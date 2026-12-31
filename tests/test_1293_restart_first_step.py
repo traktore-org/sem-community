@@ -387,7 +387,10 @@ class TestTheStore:
         assert fresh._watch_token == calc._watch_token
         assert fresh._seen_s == pytest.approx(calc._seen_s)
         assert fresh._meter_flow == pytest.approx(calc._meter_flow)
-        assert fresh._meter_dev_flow == pytest.approx(calc._meter_dev_flow)
+        # (#1313) pytest 9.2 refuses approx() on a dict of lists: per key.
+        assert fresh._meter_dev_flow.keys() == calc._meter_dev_flow.keys()
+        for key, flow in calc._meter_dev_flow.items():
+            assert fresh._meter_dev_flow[key] == pytest.approx(flow)
         assert fresh._known_s == pytest.approx(calc._known_s)
         assert fresh._known_s["heat_pump"] > 0.0
         # the run itself is new: its wait for counters starts again

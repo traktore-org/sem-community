@@ -25,12 +25,9 @@ import pytest
 from custom_components.solar_energy_management.coordinator import SEMCoordinator
 
 
-def _det(last_full=1000.0, daily_target=10):
+def _det(last_full=1000.0):
     d = MagicMock()
     d.last_full_timestamp = last_full
-    # (#1127) each detector answers with its own car's daily target
-    d.car_setting.side_effect = (
-        lambda key, default: daily_target if key == "daily_ev_target" else default)
     return d
 
 
@@ -89,12 +86,15 @@ class TestEveryChargerDecays648:
     def test_every_detector_gets_its_own_prediction_and_target(self):
         """Temperature is household-level; the prediction and the fallback
         are each car's own (#1132, #1127). The plugged car is skipped."""
-        d1, d2, d3 = _det(), _det(daily_target=7), _det()
+        d1, d2, d3 = _det(), _det(), _det()
         c = _coord(
             {"keba": d1, "wallbox": d2, "easee": d3},
             {"easee": True},
             predicted=12.0,
         )
+        # (#1127) each car falls back on its own charger's daily target
+        c.config["ev_chargers"] = [
+            {"id": "keba"}, {"id": "wallbox", "daily_ev_target": 7}, {"id": "easee"}]
         own = {"keba": 12.0, "wallbox": 3.0}
         c._predictor.predict_car_ev_consumption_tomorrow = MagicMock(
             side_effect=lambda now, cid: own[cid])

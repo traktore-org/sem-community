@@ -28,7 +28,13 @@ charge turned it on:
   the option it showed BEFORE SEM changed it, under ``prior``, saved with
   the name and dropped with it: the stop writes it back, in any lifetime;
 * a record that cannot be read names nothing: SEM cannot tell its own
-  charge from the user's, so it stops none. The next start writes over it.
+  charge from the user's, so it stops none. The next start writes over it;
+* (#1465) each battery's charge kind is kept under ``hold``: the keep-full
+  hold (True) or another charge (False), as the last charge that landed
+  says. It goes when the battery's last name goes, so a kind never
+  outlives the charge it describes. After a restart the hold reads it: a
+  night charge adopted in the gap between two plan blocks is stopped, not
+  taken over (the select path writes no lower target).
 
 ONE record per config entry, keyed by the entity: packs behind one
 inverter share its work mode select, and the switch key is not per
@@ -44,9 +50,10 @@ from __future__ import annotations
 import asyncio
 import time
 import logging
-from typing import Any
+from typing import Any, cast
 
 from ...utils.log_gate import log_on_change
+from ..put_back_watch import Events, Watch
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -66,19 +73,39 @@ class ForcedChargeRecord:
         #: (#1346) entity → when SEM changed it (epoch seconds): a record
         #: older than two days is not acted on after a restart
         self._since: dict[str, float] = {}
+        #: (#1465) battery → its running charge is the keep-full hold
+        #: (True) or another charge (False). Only while the battery has a
+        #: name in ``_running``.
+        self._hold: dict[str, bool] = {}
         #: (#1362) entity → when a hold on it was refused (epoch seconds)
         self._refused: dict[str, float] = {}
         #: (#1362) entity → [day, writes SEM made to it that day]
-        self._wrote: dict[str, list] = {}
+        self._wrote: dict[str, list[Any]] = {}
         #: (#1426) entity → [SEM's charge value, the value SEM put back,
         #: since when (epoch s), the value read since then]: a cloud read can
         #: show SEM's own charge value for minutes after the put-back, and
         #: that read is SEM's, not the user's. (#1429) The time is when the
         #: entity began to show that value, not when SEM wrote
-        self._put_back: dict[str, list] = {}
+        self._put_back: dict[str, list[Any]] = {}
+        #: (#1362, 21.12.2026) entity → the wait after a charge start that
+        #: the integration refused (a cloud's "no"). In memory only, and
+        #: one per entity, so two packs on one select share it: a cloud
+        #: that says no is not asked once per pack.
+        self.start_waits: dict[str, Any] = {}
+        #: (#1362, 28.12.2026) entity → the put-back SEM still watches: the
+        #: select showed it, the battery has not been seen at work since
+        #: (``put_back_watch``)
+        self._watch: dict[str, Watch] = {}
+        #: (#1362) the last writes and what followed, for the diagnostics
+        self.events = Events()
         self._loaded = store is None
         self._readable = store is not None
         self._lock = asyncio.Lock()
+        #: (#1362) ``(entity, battery)`` whose start write went out in this
+        #: lifetime and has not been stopped. A name on the record alone may
+        #: be a battery that only watches for its own late write, also after
+        #: a reload: no charge to join.
+        self.wrote: set[tuple[str, str]] = set()
 
     async def started(self, entity_id: str, battery_id: str = "",
                       prior: "str | None" = None,
@@ -113,6 +140,44 @@ class ForcedChargeRecord:
                 owners.discard(battery_id)
             return False
 
+    async def note_kind(self, battery_id: str, is_hold: bool) -> None:
+        """(#1465) The charge that landed for this battery is the keep-full
+        hold (True) or another charge (False). Saved only when it changes,
+        and only while the record names the battery: a kind with no charge
+        has nothing to describe."""
+        battery_id = str(battery_id or "")
+        async with self._lock:
+            await self._load()
+            if not self._names(battery_id):
+                return
+            was = self._hold.get(battery_id)
+            if was is bool(is_hold):
+                return
+            self._hold[battery_id] = bool(is_hold)
+            if not await self._save():
+                # (review) not on disk: the next note tries again
+                if was is None:
+                    self._hold.pop(battery_id, None)
+                else:
+                    self._hold[battery_id] = was
+
+    async def kind_of(self, battery_id: str) -> "bool | None":
+        """(#1465) The kind saved for this battery's running charge: True
+        the hold, False another charge, None not known."""
+        battery_id = str(battery_id or "")
+        async with self._lock:
+            await self._load()
+            if not self._names(battery_id):
+                return None
+            return self._hold.get(battery_id)
+
+    def _names(self, battery_id: str) -> bool:
+        return any(battery_id in owners for owners in self._running.values())
+
+    def _drop_kinds(self) -> None:
+        """(#1465) A battery with no name left has no charge: its kind goes."""
+        self._hold = {b: k for b, k in self._hold.items() if self._names(b)}
+
     async def refuse(self, entity_id: str) -> None:
         """(#1362) A hold on this select was refused: kept across a restart."""
         async with self._lock:
@@ -142,7 +207,7 @@ class ForcedChargeRecord:
                 row = self._wrote[entity_id] = [day, 0]
             row[1] += 1
             await self._save()
-            return row[1]
+            return cast(int, row[1])
 
     async def writes_on(self, entity_id: str, day: str) -> int:
         """(#1362) Writes SEM made to this select on ``day``."""
@@ -164,7 +229,7 @@ class ForcedChargeRecord:
                                          str(back)]
             await self._save()
 
-    async def put_back_of(self, entity_id: str) -> "tuple | None":
+    async def put_back_of(self, entity_id: str) -> 'tuple[Any, ...] | None':
         """(#1426) ``(sem_value, back, since, shown)`` of SEM's last put-back:
         the entity has shown ``shown`` (one of the two) since ``since``. None
         when there is none."""
@@ -191,6 +256,44 @@ class ForcedChargeRecord:
             if self._put_back.pop(str(entity_id or ""), None) is not None:
                 await self._save()
 
+    async def watch_start(self, entity_id: str, sem_value: str, back: str,
+                          at: float, sent: int = 0, left: bool = False) -> None:
+        """(#1362) The select shows SEM's put-back; from now SEM asks the
+        battery whether it is back (``put_back_watch``)."""
+        entity_id = str(entity_id or "")
+        if not entity_id or not sem_value or not back or sem_value == back:
+            return
+        async with self._lock:
+            await self._load()
+            if entity_id in self._watch:
+                return                  # one watch per put-back: its counts stay
+            self._watch[entity_id] = Watch(str(sem_value), str(back),
+                                           float(at), int(sent), bool(left))
+            await self._save()
+
+    async def watch_of(self, entity_id: str) -> "Watch | None":
+        """(#1362) The watch itself: its counts of this lifetime stay on it."""
+        async with self._lock:
+            await self._load()
+            return self._watch.get(str(entity_id or ""))
+
+    async def watch_save(self) -> None:
+        async with self._lock:
+            await self._load()
+            await self._save()
+
+    async def watch_end(self, entity_id: str) -> None:
+        async with self._lock:
+            await self._load()
+            if self._watch.pop(str(entity_id or ""), None) is not None:
+                await self._save()
+
+    def watch_snapshot(self) -> dict[str, Any]:
+        """For diagnostics: each put-back SEM still watches."""
+        return {e: {"sem_value": w.sem_value, "back": w.back,
+                    "since": w.since, "sent": w.sent, "left": w.left}
+                for e, w in sorted(self._watch.items())}
+
     async def prior_of(self, entity_id: str) -> "str | None":
         """(#1346) The option a select showed before SEM's start, or None."""
         async with self._lock:
@@ -203,7 +306,7 @@ class ForcedChargeRecord:
             await self._load()
             return self._option.get(str(entity_id or ""))
 
-    async def select_records(self, battery_id: str) -> list:
+    async def select_records(self, battery_id: str) -> list[Any]:
         """(#1346) ``(entity, prior, option)`` for each select this battery
         helped turn to a charge option and has not seen put back."""
         async with self._lock:
@@ -227,6 +330,15 @@ class ForcedChargeRecord:
             await self._load()
             owners = self._running.get(str(entity_id or ""), set())
             return bool(owners - {str(battery_id or "")})
+
+    async def others_wrote(self, entity_id: str, battery_id: str) -> bool:
+        """(#1362) ``others`` whose own start write set the select: is there
+        a charge to join, or must this battery write its own start?"""
+        entity_id = str(entity_id or "")
+        async with self._lock:
+            await self._load()
+            owners = self._running.get(entity_id, set()) - {str(battery_id or "")}
+            return any((entity_id, o) in self.wrote for o in owners)
 
     async def left(self, entity_id: str, battery_id: str) -> None:
         """(#1346) This battery's charge on ``entity_id`` is over. Its name
@@ -273,7 +385,7 @@ class ForcedChargeRecord:
         so a battery it does not name started no charge of SEM's."""
         return self._readable and self._loaded
 
-    def snapshot(self) -> dict:
+    def snapshot(self) -> dict[str, Any]:
         """For diagnostics: each entity SEM turned on, and for which
         batteries."""
         return {e: sorted(b) for e, b in sorted(self._running.items())}
@@ -324,12 +436,17 @@ class ForcedChargeRecord:
                        if e in self._prior and isinstance(t, (int, float))
                        and not isinstance(t, bool)}
         self._load_hold_limits(record)
+        kinds = record.get("hold", {})              # (#1465) a hint only
+        self._hold = {b: k for b, k in (
+            kinds.items() if isinstance(kinds, dict) else ())
+            if isinstance(b, str) and isinstance(k, bool)}
+        self._drop_kinds()
         if self._running:
             _LOGGER.info("Battery: SEM started a forced charge on %s and has "
                          "not seen it stop (#1181)",
                          ", ".join(sorted(self._running)))
 
-    def _load_hold_limits(self, record: dict) -> None:
+    def _load_hold_limits(self, record: dict[str, Any]) -> None:
         """(#1362) The hold's refusal times and daily write counts; a part
         that cannot be read is left out, never a reason to drop the rest."""
         refused = record.get("refused", {})
@@ -340,6 +457,11 @@ class ForcedChargeRecord:
         self._wrote = {e: [str(r[0]), int(r[1])] for e, r in (
             wrote.items() if isinstance(wrote, dict) else ())
             if isinstance(r, list) and len(r) == 2 and isinstance(r[1], int)}
+        watch = record.get("watch", {})             # (#1362) a hint only
+        self._watch = {e: w for e, w in (
+            (str(e), Watch.from_row(r)) for e, r in (
+                watch.items() if isinstance(watch, dict) else ()))
+            if e and w is not None}
         put_back = record.get("put_back", {})       # (#1426) a hint only
         # (#1429) what shows, beside the rows: a SEM before it reads them
         shown = record.get("put_back_shown", {})
@@ -357,10 +479,13 @@ class ForcedChargeRecord:
                           and not isinstance(r[2], bool)}
 
     async def _save(self) -> bool:
+        self._drop_kinds()          # (#1465) never outlives the names
         if self._store is None:
             return True
         try:
-            record: dict = {"running": self.snapshot()}
+            record: dict[str, Any] = {"running": self.snapshot()}
+            if self._hold:
+                record["hold"] = dict(self._hold)
             if self._prior:         # (#1346) old files stay as they were
                 record["prior"] = dict(self._prior)
                 if self._option:
@@ -371,6 +496,8 @@ class ForcedChargeRecord:
                 record["refused"] = dict(self._refused)
             if self._wrote:
                 record["wrote"] = {e: list(r) for e, r in self._wrote.items()}
+            if self._watch:         # (#1362)
+                record["watch"] = {e: w.row() for e, w in self._watch.items()}
             if self._put_back:      # (#1426)
                 record["put_back"] = {e: list(r[:3])
                                       for e, r in self._put_back.items()}

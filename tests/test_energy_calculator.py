@@ -251,7 +251,6 @@ def test_calculate_costs(mock_dt, calculator):
     assert costs.daily_net_cost == pytest.approx(0.74)
     assert costs.daily_savings == pytest.approx(2.10)
     assert costs.daily_battery_savings == pytest.approx(0.45)
-    assert costs.monthly_costs == pytest.approx(18.0)
     assert costs.yearly_battery_savings == pytest.approx(84.0)
 
 
@@ -510,11 +509,11 @@ import custom_components.solar_energy_management.coordinator.energy_calculator a
 _NOW_794 = datetime(2026, 8, 17, 12, 0, 0)
 _YEAR_794 = "2026"
 
-# The PROD numbers from the issue: 8 recorded monthly cost_import buckets
-# summing 458.97, while yearly grid-import energy × the 0.30 rate gives the
-# old (wrong) 112.81.
+# The numbers of the issue: 8 recorded monthly buckets summing 458.97, while
+# the year's energy × the 0.30 rate gives the old (wrong) 112.81. (#1527) The
+# savings rows carry them now: the import cost is Home Assistant's number.
 _PROD_MONTHS_794 = {1: 55.0, 2: 60.0, 3: 58.0, 4: 57.0, 5: 50.0, 6: 62.0, 7: 59.0, 8: 57.97}
-_PROD_IMPORT_KWH_794 = 376.0333333333  # × 0.30 → 112.81
+_PROD_KWH_794 = 376.0333333333  # × 0.30 → 112.81
 
 
 class _Registry794:
@@ -567,8 +566,6 @@ def _ed_794():
 
 
 _ALL_COST_SENSORS_794 = {
-    "cost_import": ("sem_monthly_costs", "sensor.sem_monthly_costs"),
-    "cost_export": ("sem_monthly_export_revenue", "sensor.sem_monthly_export_revenue"),
     "cost_savings": ("sem_monthly_savings", "sensor.sem_monthly_savings"),
     "cost_batt_savings": ("sem_monthly_battery_savings", "sensor.sem_monthly_battery_savings"),
 }
@@ -616,14 +613,14 @@ async def test_794_seed_uses_recorded_months_not_avg_rate_estimate(
     458.97 seed 458.97 — NOT the yearly-energy × avg-rate 112.81 that put the
     year 4× off beside the exactly-accumulated months."""
     calculator._yearly_seeded = True
-    calculator._yearly_accumulators[f"grid_import_{_YEAR_794}"] = _PROD_IMPORT_KWH_794
-    seed_env_794["registry"]["sem_monthly_costs"] = "sensor.sem_monthly_costs"
-    seed_env_794["stats"]["sensor.sem_monthly_costs"] = _cost_rows_794(_PROD_MONTHS_794)
+    calculator._yearly_accumulators[f"solar_{_YEAR_794}"] = _PROD_KWH_794
+    seed_env_794["registry"]["sem_monthly_savings"] = "sensor.sem_monthly_savings"
+    seed_env_794["stats"]["sensor.sem_monthly_savings"] = _cost_rows_794(_PROD_MONTHS_794)
 
     await calculator.seed_yearly_from_statistics(MagicMock(), _ed_794())
 
     assert calculator._yearly_cost_seeded is True
-    seeded = calculator._yearly_cost_accumulators.get(f"cost_import_{_YEAR_794}")
+    seeded = calculator._yearly_cost_accumulators.get(f"cost_savings_{_YEAR_794}")
     assert seeded == pytest.approx(458.97)
     # Pin the defect: the old estimate must NOT be what lands in the year.
     assert seeded != pytest.approx(112.81, abs=0.5)
@@ -633,10 +630,8 @@ async def test_794_seed_uses_recorded_months_not_avg_rate_estimate(
 async def test_794_yearly_equals_sum_of_recorded_months_all_categories(
     calculator, seed_env_794
 ):
-    """Yearly == Σ monthly by construction, for all four cost categories."""
+    """Yearly == Σ monthly by construction, for both savings rows."""
     months = {
-        "cost_import": {m: 10.0 + m for m in range(1, 9)},
-        "cost_export": {m: 5.0 + m / 2 for m in range(1, 9)},
         "cost_savings": {m: 20.0 + m for m in range(1, 9)},
         "cost_batt_savings": {m: 3.0 + m for m in range(1, 9)},
     }
@@ -658,14 +653,14 @@ async def test_794_yearly_equals_sum_of_recorded_months_all_categories(
 async def test_794_renamed_entity_resolved_through_registry(calculator, seed_env_794):
     """Entity resolution goes unique_id → entity_id through the registry — a
     user-renamed sensor is still found (nothing hardcodes sensor.sem_*)."""
-    seed_env_794["registry"]["sem_monthly_costs"] = "sensor.our_grid_bill"
-    seed_env_794["stats"]["sensor.our_grid_bill"] = _cost_rows_794({7: 12.5, 8: 20.0})
+    seed_env_794["registry"]["sem_monthly_savings"] = "sensor.what_the_sun_saved"
+    seed_env_794["stats"]["sensor.what_the_sun_saved"] = _cost_rows_794({7: 12.5, 8: 20.0})
     calculator._yearly_seeded = True
 
     await calculator.seed_yearly_from_statistics(MagicMock(), _ed_794())
 
     assert calculator._yearly_cost_accumulators.get(
-        f"cost_import_{_YEAR_794}"
+        f"cost_savings_{_YEAR_794}"
     ) == pytest.approx(32.5)
 
 
@@ -677,16 +672,16 @@ async def test_794_months_without_cost_history_estimated_from_their_energy(
     from each month's own energy × avg rate. The total is the sum of both and
     neither half is double counted (measured months are NOT re-priced)."""
     recorded = {6: 60.0, 7: 70.0, 8: 50.0}
-    seed_env_794["registry"]["sem_monthly_costs"] = "sensor.sem_monthly_costs"
-    seed_env_794["stats"]["sensor.sem_monthly_costs"] = _cost_rows_794(recorded)
-    # Grid-import counter: Dec baseline 1000, then monthly deltas
+    seed_env_794["registry"]["sem_monthly_savings"] = "sensor.sem_monthly_savings"
+    seed_env_794["stats"]["sensor.sem_monthly_savings"] = _cost_rows_794(recorded)
+    # Solar counter: Dec baseline 1000, then monthly deltas
     # Jan..May = 100, 90, 80, 70, 60 (the estimated months, 400 kWh) and
     # Jun..Aug = 50, 40, 30 (the measured months — must NOT be priced again).
     cumulative, total = [(0, 1000.0)], 1000.0
     for m, delta in enumerate([100.0, 90.0, 80.0, 70.0, 60.0, 50.0, 40.0, 30.0], start=1):
         total += delta
         cumulative.append((m, total))
-    seed_env_794["stats"]["sensor.grid_import_total"] = _sum_rows_794(cumulative)
+    seed_env_794["stats"]["sensor.solar_total"] = _sum_rows_794(cumulative)
     calculator._yearly_seeded = True
 
     await calculator.seed_yearly_from_statistics(MagicMock(), _ed_794())
@@ -695,7 +690,7 @@ async def test_794_months_without_cost_history_estimated_from_their_energy(
     # Double counting Jun-Aug estimates would give 336; dropping the
     # estimated months entirely would give 180.
     assert calculator._yearly_cost_accumulators.get(
-        f"cost_import_{_YEAR_794}"
+        f"cost_savings_{_YEAR_794}"
     ) == pytest.approx(300.0)
 
 
@@ -760,14 +755,14 @@ async def test_794_underseeded_yearly_cost_self_heals_to_recorded_floor(
     call — it must not stay wrong until January."""
     calculator._yearly_seeded = True
     calculator._yearly_cost_seeded = True  # persisted from the bad old seed
-    calculator._yearly_cost_accumulators[f"cost_import_{_YEAR_794}"] = 112.81
-    seed_env_794["registry"]["sem_monthly_costs"] = "sensor.sem_monthly_costs"
-    seed_env_794["stats"]["sensor.sem_monthly_costs"] = _cost_rows_794(_PROD_MONTHS_794)
+    calculator._yearly_cost_accumulators[f"cost_savings_{_YEAR_794}"] = 112.81
+    seed_env_794["registry"]["sem_monthly_savings"] = "sensor.sem_monthly_savings"
+    seed_env_794["stats"]["sensor.sem_monthly_savings"] = _cost_rows_794(_PROD_MONTHS_794)
 
     await calculator.seed_yearly_from_statistics(MagicMock(), _ed_794())
 
     assert calculator._yearly_cost_accumulators.get(
-        f"cost_import_{_YEAR_794}"
+        f"cost_savings_{_YEAR_794}"
     ) == pytest.approx(458.97)
 
 
@@ -780,14 +775,14 @@ async def test_794_healthy_yearly_cost_above_floor_untouched(
     and the re-check must be a no-op (no double count)."""
     calculator._yearly_seeded = True
     calculator._yearly_cost_seeded = True
-    calculator._yearly_cost_accumulators[f"cost_import_{_YEAR_794}"] = 500.0
-    seed_env_794["registry"]["sem_monthly_costs"] = "sensor.sem_monthly_costs"
-    seed_env_794["stats"]["sensor.sem_monthly_costs"] = _cost_rows_794(_PROD_MONTHS_794)
+    calculator._yearly_cost_accumulators[f"cost_savings_{_YEAR_794}"] = 500.0
+    seed_env_794["registry"]["sem_monthly_savings"] = "sensor.sem_monthly_savings"
+    seed_env_794["stats"]["sensor.sem_monthly_savings"] = _cost_rows_794(_PROD_MONTHS_794)
 
     await calculator.seed_yearly_from_statistics(MagicMock(), _ed_794())
 
     assert calculator._yearly_cost_accumulators.get(
-        f"cost_import_{_YEAR_794}"
+        f"cost_savings_{_YEAR_794}"
     ) == pytest.approx(500.0)
 
 

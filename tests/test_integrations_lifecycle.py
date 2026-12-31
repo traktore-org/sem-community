@@ -100,7 +100,7 @@ def _entry(chargers: Optional[List[Dict[str, Any]]] = None,
            data_chargers: Optional[List[Dict[str, Any]]] = None):
     """SEM before a charger is added — or, given ``chargers``, an install
     that already carries them."""
-    from pytest_homeassistant_custom_component.common import MockConfigEntry
+    from custom_components.solar_energy_management.tests.ha_plugin import MockConfigEntry
     from custom_components.solar_energy_management.const import DOMAIN
     data: Dict[str, Any] = {
         "grid_power_sensor": "sensor.test_grid_power",

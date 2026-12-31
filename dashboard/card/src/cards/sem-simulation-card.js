@@ -23,6 +23,7 @@
 import { SEMLitBase, semGlassCss, html, css, nothing } from '../base/sem-lit-base.js';
 import { semGetCurrency, semDefineCard } from '../base/sem-shared.js';
 import { downloadBase64 } from '../util/download.js';
+import { zonedYmd } from '../util/time-zone.js';
 import {
     tagGlyphs, PERIOD_PICKS, periodOf, activePeriod, periodDays, monthsOf, monthPeriod, periodGaps,
     recentMax, recentPeriod, recentAt, chipDate, rowDate, money, formatDelta, needsEst,
@@ -232,7 +233,7 @@ class SEMSimulationCard extends SEMLitBase {
     }
 
     _pickPeriod(pick) {
-        this._period = periodOf(this._days?.days || [], pick);
+        this._period = periodOf(this._days?.days || [], pick, zonedYmd(Date.now(), this._hass?.config?.time_zone));
     }
 
     _pickMonth(month) {
@@ -304,7 +305,7 @@ class SEMSimulationCard extends SEMLitBase {
     // so a run never takes single days.
     _renderPeriod() {
         const days = this._days?.days || [];
-        const active = activePeriod(days, this._period);
+        const active = activePeriod(days, this._period, zonedYmd(Date.now(), this._hass?.config?.time_zone));
         const p = this._period;
         const n = periodDays(days, p);
         const g = periodGaps(days, p);

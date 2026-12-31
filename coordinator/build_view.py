@@ -13,6 +13,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any, Mapping, Optional
 
 from .charger_types import (
+    assist_min_surplus_w,
     ChargerEnergy,
     ChargerPower,
     ChargerView,
@@ -22,6 +23,7 @@ from .charger_types import (
 from .ev_availability import (
     charger_power_known, charger_power_raw_w, charger_state, has_plug_sensor,
 )
+from .home_battery_size import saved_home_size
 from .plan_verdict import NO_OPINION, PlanVerdict
 
 if TYPE_CHECKING:  # pragma: no cover — type-only
@@ -29,7 +31,7 @@ if TYPE_CHECKING:  # pragma: no cover — type-only
 
 
 
-def _battery_may_assist_ev(config, charger_cfg=None) -> bool:
+def _battery_may_assist_ev(config: Mapping[str, Any] | dict[str, Any], charger_cfg: Mapping[str, Any] | dict[str, Any] | None = None) -> bool:
     """(#778/#885/#1381/#1440) May the house battery help THIS charger's car?
 
     ONE reader: the charger's own battery switch (``battery_help_of`` — the
@@ -50,7 +52,7 @@ def _battery_may_assist_ev(config, charger_cfg=None) -> bool:
     return True
 
 
-def _battery_boost_allowed(config, charger_cfg=None) -> bool:
+def _battery_boost_allowed(config: Mapping[str, Any] | dict[str, Any], charger_cfg: Mapping[str, Any] | dict[str, Any] | None = None) -> bool:
     """(#1025/#1440) May the user's one-off battery boost feed this car?
 
     A boost is an explicit command ("into the car down to N %"), so it is
@@ -206,7 +208,7 @@ def build_charger_view(
         # holds the committed command rather than steering blind.
         inputs_degraded=bool(getattr(power_reading, "inputs_degraded", False)),
         dark_inputs=tuple(getattr(power_reading, "dark_inputs", ()) or ()),
-        # #743 — the curtailment probe's grant rides the same one-place
+        # (#1080) the closed-meter grant rides the same one-place
         # thread as every other fleet input.
         curtailment_grant_w=float(
             getattr(fleet_state, "curtailment_grant_w", 0.0) or 0.0,
@@ -260,14 +262,12 @@ def build_charger_view(
         auto_start_soc=float(config.get("battery_auto_start_soc", 90)),
         buffer_soc=float(config.get("battery_buffer_soc", 70)),
         priority_soc=float(config.get("battery_priority_soc", 30)),
-        battery_capacity_kwh=float(config.get("battery_capacity_kwh", 15)),
+        battery_capacity_kwh=float(saved_home_size(config, 15)),
         battery_assist_max_power_w=float(config.get(
             "battery_assist_max_power",
             config.get("super_charger_power", 4500),
         )),
-        battery_assist_min_surplus_w=float(config.get(
-            "battery_assist_min_surplus", 1200,
-        )),
+        battery_assist_min_surplus_w=assist_min_surplus_w(config, role="ev"),
         battery_may_assist_ev=_battery_may_assist_ev(config, charger_cfg),
         battery_spendable_kwh=float(
             getattr(fleet_state, "battery_spendable_kwh", 0.0) or 0.0),
@@ -297,8 +297,7 @@ def build_charger_view(
         # fresh install — fixes the old 200-vs-1000 inconsistency where a
         # keyless config silently used 200 W.
         min_solar_w=float(
-            config.get("minimum_solar_power",
-                       config.get("min_solar_power", 1000))
+            config.get("minimum_solar_power", 1000)
         ),
         # #576 — the one priority list: the battery's slot + command state
         # (fleet-level; one home battery). The per-charger ``ev_priority``

@@ -7,7 +7,7 @@ missing sun reading keeps the old 20:30 so the night never opens at noon.
 """
 from __future__ import annotations
 
-import importlib.util
+from custom_components.solar_energy_management.tests import ha_plugin
 from datetime import timedelta
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
@@ -81,7 +81,7 @@ class TestTheStartFollowsTheSun:
         assert tm.get_diagnostics()["sunset_source"] == "fallback_default"
 
     def test_sunset_plus_10_is_still_the_sun_frame(self):
-        """The day ledger, pacing and daylight code read sunset + 10; the
+        """The day ledger and daylight code read sunset + 10; the
         offset must not move that frame."""
         tm = _tm(_local(17, 0), night_start_offset_min=120)
         assert tm.get_sunset_plus_10_time() == "17:10"
@@ -106,8 +106,8 @@ class TestTheNightCanDeliverMore:
 
 
 pytestmark_real = pytest.mark.skipif(
-    importlib.util.find_spec("pytest_homeassistant_custom_component") is None,
-    reason="pytest-homeassistant-custom-component not installed; CI runs these",
+    ha_plugin.SPEC is None,
+    reason="no Home Assistant test plugin installed; CI runs these",
 )
 
 

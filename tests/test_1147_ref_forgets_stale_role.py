@@ -20,7 +20,7 @@ import json
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import CoreState
 from homeassistant.helpers import entity_registry as er
-from pytest_homeassistant_custom_component.common import MockConfigEntry
+from custom_components.solar_energy_management.tests.ha_plugin import MockConfigEntry
 
 from custom_components.solar_energy_management import charger_refs as cr
 from custom_components.solar_energy_management.const import DOMAIN

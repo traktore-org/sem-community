@@ -43,9 +43,22 @@ _THIN = 12
 #: Every memo-gated clear site → how a Repair left by a previous lifetime
 #: (before a restart, or before an options reload) gets cleared.
 DECLARED: dict[str, str] = {
+    "coordinator/price_checks.py::PriceChecks._differs":
+        "the first look of a fresh PriceChecks has no memo yet and clears "
+        "when the two prices agree (key not in _last); the Repair is "
+        "non-persistent, so a restart drops it (#1487)",
+    "coordinator/price_checks.py::PriceChecks._not_read":
+        "the first look of a fresh PriceChecks at a price that reads clears "
+        "once, whoever raised it (key not in _last); the Repair is "
+        "non-persistent, so a restart drops it (#1487)",
     "coordinator/coordinator.py::SEMCoordinator._check_shared_meter_prices":
         "the Repair is non-persistent, so a restart or reload drops it; the "
         "memo only stops a second raise in one lifetime (#1417)",
+    "coordinator/coordinator.py::SEMCoordinator._check_battery_picks":
+        "the memo starts at '?', which is no verdict, so a fresh coordinator "
+        "clears once for each select that fits, for the hold option and for "
+        "the limit, whichever entity its Repair names; all three are "
+        "non-persistent, so a restart drops them (#1544)",
     "coordinator/ev_control.py::EVControlMixin._phase_switch_tick":
         "the first phase switch that goes out in each lifetime clears the "
         "phase_switch_refused Repair once (_phase_refused_cleared_once, "
@@ -71,11 +84,6 @@ DECLARED: dict[str, str] = {
     "coordinator/charger_reconciler.py::ChargerReconciler._retire_stand_down":
         "the memo starts at None, not False, so a fresh reconciler clears "
         "once on its first retire (#944); the Repair is non-persistent anyway",
-    "coordinator/coordinator.py::SEMCoordinator._async_update_data":
-        "not a Repair memo: _effective_states_per_charger is this cycle's "
-        "per-charger state, and _maybe_warn_soc_cap clears on the current "
-        "facts every cycle (a real SOC, no percent target, no car) and "
-        "raises while the charger's own decision charges (#1404)",
     "coordinator/coordinator.py::SEMCoordinator._check_phase_switch_values":
         "the first verdict of each coordinator lifetime that the values fit "
         "clears once (_phase_values_repair_reconciled), so a Repair raised "
@@ -101,7 +109,7 @@ DECLARED: dict[str, str] = {
         "the entity a reflected write proves is cleared once per lifetime "
         "(last_verified_entity, _battery_write_reconciled, #933); only that "
         "entity, and not while another battery still misses there (#1124)",
-    "coordinator/coordinator.py::SEMCoordinator._run_battery_pipeline":
+    "coordinator/battery_cycle.py::BatteryCycleMixin._run_battery_pipeline":
         "the mode watch's first expected reading is a clear edge "
         "(BatteryModeWatch._settled, #933); a restart drops the "
         "non-persistent Repair, an options reload does not",
@@ -110,7 +118,7 @@ DECLARED: dict[str, str] = {
         "None, so a fresh coordinator sweeps once its first window is up "
         "(#1140); the sweep IS the answer for a Repair whose owner is gone, "
         "and an owner still here clears its own on its first verdict (#933)",
-    "coordinator/coordinator.py::SEMCoordinator._update_analytics_phases":
+    "coordinator/analytics_cycle.py::AnalyticsCycleMixin._update_analytics_phases":  # (#1463) moved
         "the relay and hot-water Repairs raise or clear on the current state "
         "every cycle; the memo only gates the once-per-lifetime orphan sweep",
     "coordinator/forecast_reader.py::ForecastReader._clear_no_forecast_repair":
@@ -119,6 +127,11 @@ DECLARED: dict[str, str] = {
     "coordinator/sensor_reader.py::SensorReader._audit_sensor_freshness":
         "cleared once this reader has SEEN the entity report past the stamp "
         "it first saw (_stale_reconciled, #933); a restored stamp is no proof",
+    "coordinator/sensor_reader.py::SensorReader._sync_sign_repairs":
+        "the first look of each reader lifetime clears every sign Repair it "
+        "does not raise itself (_sign_repairs_reconciled, "
+        "clear_other_sign_directions, #1525); the counters' answer is saved, "
+        "so one still true is raised again in that same look",
     "coordinator/sensor_reader.py::SensorReader._read_from_energy_dashboard":
         "any read by an explicit path — SEM's own pair (the Repair's remedy, "
         "which reloads), a declared pair, a combined sensor — clears the "

@@ -41,6 +41,7 @@ from custom_components.solar_energy_management.coordinator.surplus_controller im
 from .test_638_shadow_mode import (  # noqa: F401 — fixtures come along
     _DayCapableTime, _fake_self, _power, _scheduler, freeze_targets,
 )
+from custom_components.solar_energy_management.tests._coordinator_source import coordinator_source  # (#1463)
 
 TZ = coord_mod.dt_util.DEFAULT_TIME_ZONE
 ROOT = Path(__file__).resolve().parent.parent
@@ -117,7 +118,7 @@ def _plan_at(monkeypatch, hour, dev, *, tariff=None, tm=None, sun_kwh=None,
     fake.time_manager = tm or _SunTime()
     fake._tariff_provider = tariff or _MiddayAndNightCheap()
     if sun_kwh is not None:
-        fake._forecast_reader = SimpleNamespace(forecast_data=SimpleNamespace(
+        fake._forecast_reader = SimpleNamespace(forecast_data=SimpleNamespace(available=True, 
             forecast_remaining_today_kwh=sun_kwh))
     fixed = _t(hour, day=day)
     monkeypatch.setattr(coord_mod.dt_util, "now", lambda *a, **k: fixed)
@@ -450,7 +451,7 @@ class TestOneReader:
 
     def _tree(self):
         return ast.parse(
-            (ROOT / "coordinator" / "coordinator.py").read_text(encoding="utf-8"))
+            coordinator_source())
 
     def test_every_load_demand_carries_its_start_limit(self):
         found = 0

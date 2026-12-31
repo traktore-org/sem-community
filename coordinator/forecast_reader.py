@@ -16,8 +16,8 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass, field
-from datetime import datetime
-from typing import Any, Dict, Optional
+from datetime import datetime, timedelta
+from typing import Any, Dict, Optional, cast
 
 from homeassistant.core import CoreState, HomeAssistant
 from homeassistant.const import STATE_UNKNOWN, STATE_UNAVAILABLE
@@ -159,22 +159,14 @@ _SUFFIX_MAPS = {
 # guide already described an override that did not exist for solar.
 # ``solar_forecast_source`` names one of these; anything else (unset,
 # "auto", a stale value) leaves the ladder exactly as it was.
-#: (#819) How many detection attempts a chosen source gets to appear before
-#: SEM says anything alarming about it. Detection runs at coordinator
-#: construction and after a config reload, either of which can precede a
-#: slower forecast integration registering its entities — so the FIRST miss
-#: is the expected case, not the exceptional one, and ``should_retry_preference``
-#: already exists to resolve it. At the 10 s default cycle this is about a
-#: minute of quiet before we conclude anything.
-PREFERRED_GRACE_CYCLES: int = 6
 
-def ha_is_running(hass) -> bool:
+def ha_is_running(hass: HomeAssistant) -> bool:
     """(#996) True only once Home Assistant has finished starting. A
     registry probe before that can miss an integration that loads later."""
     return getattr(hass, "state", None) is CoreState.running
 
 
-FORECAST_SOURCES: dict = {
+FORECAST_SOURCES: dict[str, Any] = {
     "solcast": (SOLCAST_PLATFORM, "SOLCAST_ENTITIES"),
     "forecast_solar": (FORECAST_SOLAR_PLATFORM, "FORECAST_SOLAR_ENTITIES"),
     # Open-Meteo is registry-only: device-prefixed entity_ids, so there
@@ -184,6 +176,23 @@ FORECAST_SOURCES: dict = {
     "helios": (HELIOS_PLATFORM, None),
 }
 FORECAST_PLATFORMS = frozenset(platform for platform, _ in FORECAST_SOURCES.values())
+
+#: (#1507) The order is the key order of ``FORECAST_SOURCES``, best first.
+#: ``detect_source`` walks it, and ``read_forecast`` moves up it when a
+#: higher source starts to read: one order, so the two cannot disagree.
+_SOURCE_LABELS = {
+    "solcast": "Solcast PV Solar",
+    "forecast_solar": "Forecast.Solar",
+    "open_meteo": "Open-Meteo Solar Forecast",
+    "helios": "Helios Forecast",
+}
+
+
+def _sources_above(name: Optional[str]) -> tuple[Any, ...]:
+    """(#1507) The sources higher in the order than ``name``, best first;
+    empty for the best one and for a name not in the order."""
+    order = tuple(FORECAST_SOURCES)
+    return order[:order.index(name)] if name in order else ()
 
 #: (#1050) Which roles each source publishes at all, enabled or not — what
 #: separates "switched off" from "not published" when a role reads nothing.
@@ -228,7 +237,7 @@ class ForecastData:
     available: bool = False
     # (#819) Which forecast integrations exist on this install, so the
     # picker can offer what is actually there instead of all four.
-    sources_available: list = field(default_factory=list)
+    sources_available: list[Any] = field(default_factory=list)
     last_update: Optional[datetime] = None
 
     def to_dict(self) -> Dict[str, Any]:
@@ -257,7 +266,7 @@ class ForecastReader:
         hass: HomeAssistant,
         custom_entities: Optional[Dict[str, str]] = None,
         preferred_source: Optional[str] = None,
-    ):
+    ) -> None:
         self.hass = hass
         self._custom_entities = custom_entities or {}
         # (#819) ``auto``/None/unknown all mean "walk the ladder".
@@ -278,6 +287,10 @@ class ForecastReader:
         # way to tell "not loaded YET" from "not there".
         self._preferred_miss_streak: int = 0
         self._preferred_warned: bool = False
+        # (#1502, class 86) When the miss started, on the monotonic clock,
+        # counted from Home Assistant running. None = not missing, or HA
+        # not running yet.
+        self._preferred_miss_since: Optional[float] = None
         self.__detection_path: Optional[str] = None
         self._source: Optional[str] = None
         self._entities: Dict[str, str] = {}
@@ -290,7 +303,7 @@ class ForecastReader:
         # the single ``_entities`` value) for single-plane, Solcast (already a
         # total), custom and hardcoded-fallback installs. Built in the SAME
         # scan as the primary, so the two cannot drift.
-        self._entity_groups: Dict[str, list] = {}
+        self._entity_groups: Dict[str, list[Any]] = {}
         self._last_data = ForecastData()
 
         # (HA Repairs, 2026-06-06) Log-once + Repair gating. Pre-fix
@@ -308,7 +321,7 @@ class ForecastReader:
         self._no_forecast_reconciled: bool = False
         self._mono_time = _time.monotonic
         # (#562) 60 s cache for entity-registry scans: {platform: (mono_ts, entities)}
-        self._registry_cache: Dict[str, tuple] = {}
+        self._registry_cache: Dict[str, tuple[Any, ...]] = {}
 
         # #434 — telemetry surface mirroring classifier_path /
         # dampening_path. Each public method sets the corresponding
@@ -352,7 +365,7 @@ class ForecastReader:
             self._no_forecast_repair_raised = False
         self._no_forecast_reconciled = True
 
-    def _registry_entity_groups(self, platform: str) -> Dict[str, list]:
+    def _registry_entity_groups(self, platform: str) -> Dict[str, list[Any]]:
         """All matching entities per role for a platform (registry scan).
 
         (#562) Entity IDs are localized per HA language; the registry
@@ -378,7 +391,7 @@ class ForecastReader:
         """
         cached = self._registry_cache.get(platform)
         if cached is not None and (self._mono_time() - cached[0]) < 60:
-            return cached[1]
+            return cast("Dict[str, list[Any]]", cached[1])
         try:
             from homeassistant.helpers import entity_registry as er
             registry = er.async_get(self.hass)
@@ -387,7 +400,7 @@ class ForecastReader:
             # transient at boot, so this path is deliberately NOT cached
             return {}
 
-        resolved: Dict[str, list] = {}
+        resolved: Dict[str, list[Any]] = {}
         for entry in entries:
             try:
                 if entry.platform != platform or entry.disabled_by is not None:
@@ -457,9 +470,39 @@ class ForecastReader:
         groups = self._registry_entity_groups(platform)
         if any(self._entity_state_ok(e) for e in groups.get("forecast_today", ())):
             return {role: ents[0] for role, ents in groups.items() if ents}
-        if self._entity_state_ok(fallback.get("forecast_today")):
+        today = fallback.get("forecast_today")
+        if self._entity_state_ok(today) and not self._owned_elsewhere(
+                today, platform):
             return fallback
         return None
+
+    def _owned_elsewhere(self, entity_id: Any, platform: str) -> bool:
+        """(#1507) Is this fallback entity id registered to ANOTHER
+        integration? ``sensor.energy_production_today`` can be an inverter's
+        own "Energy production today" — what the roof made, not a forecast.
+        Since SEM moves up the order while it runs, such a sensor loading
+        late would otherwise be taken for Forecast.Solar. Not registered, or
+        no registry: the fallback stands, as before."""
+        try:
+            from homeassistant.helpers import entity_registry as er
+            entry = er.async_get(self.hass).async_get(entity_id)
+        except Exception:  # noqa: BLE001 — no registry, no owner known
+            return False
+        owner = getattr(entry, "platform", None)
+        return isinstance(owner, str) and owner != platform
+
+    def _locate_source(self, name: str) -> Optional[Dict[str, str]]:
+        """``_locate_integration`` for a source of the order, by its name."""
+        platform, entity_map = FORECAST_SOURCES[name]
+        return self._locate_integration(
+            platform, globals().get(entity_map) or {})
+
+    def _take_source(self, name: str, entities: Dict[str, str]) -> None:
+        """Read from this source of the order from now on."""
+        self._entities = entities
+        self._capture_entity_groups(FORECAST_SOURCES[name][0])   # (#838)
+        self._source = name
+        self._last_source_detection_path = name
 
     def _capture_entity_groups(self, platform: str) -> None:
         """(#838) Record the active source's full per-role plane entities so
@@ -492,6 +535,7 @@ class ForecastReader:
         coordinator re-applies the choice each cycle through here, and a
         real change drops the cached source so the next read re-detects.
         """
+        norm: str | None
         norm = (name or "").strip().lower()
         norm = norm if norm in FORECAST_SOURCES else None
         self._requested_raw = (name or "").strip().lower()
@@ -501,10 +545,15 @@ class ForecastReader:
         self._source = None
         self._entities = {}
         self._entity_groups = {}
+        # (#1502) A new choice gets its own wait and its own warning: the
+        # old miss said nothing about this source.
+        self._preferred_miss_streak = 0
+        self._preferred_warned = False
+        self._preferred_miss_since = None
         _LOGGER.info("Solar forecast source changed to %s — re-detecting",
                      norm or "auto")
 
-    def available_sources(self) -> list:
+    def available_sources(self) -> list[Any]:
         """(#819) Which forecast integrations are installed RIGHT NOW.
 
         The picker needs this: offering all four regardless lets someone
@@ -598,6 +647,26 @@ class ForecastReader:
             return False
         return self._source == want
 
+    def _preferred_miss_waited(self) -> bool:
+        """(#1502, class 86) Has the chosen source been missing long enough
+        to say so?
+
+        Detection runs at coordinator construction and after a config reload,
+        either of which can precede a slower forecast integration — so the
+        first misses are the expected case (#819). They used to be counted
+        in detection attempts (six, about a minute at the 10 s cycle), while
+        a restart keeps an integration away for minutes. The wait is now the
+        one a missing sensor gets before its Repair: until Home Assistant
+        runs, then ``UNAVAILABLE_REPAIR_THRESHOLD_S`` more."""
+        from .repair_issues import UNAVAILABLE_REPAIR_THRESHOLD_S
+        if not ha_is_running(self.hass):
+            self._preferred_miss_since = None
+            return False
+        now = self._mono_time()
+        if self._preferred_miss_since is None:
+            self._preferred_miss_since = now
+        return now - self._preferred_miss_since >= UNAVAILABLE_REPAIR_THRESHOLD_S
+
     @property
     def should_retry_preference(self) -> bool:
         """Is a chosen source still waiting to be found?
@@ -617,15 +686,64 @@ class ForecastReader:
         the live case, because that flag is only set when the preferred BRANCH
         runs and finds nothing — it says nothing about a preference that never
         got that far. Asking the honest question covers both.
+
+        (#1507) Only for a source SEM knows. A stored name it does not know
+        is never found, so looking again re-ran detection and logged
+        "Detected …" every cycle. It reads as auto (it moves up the order
+        like auto); ``honoured`` still says the request was not met.
         """
-        return not self.honoured
+        return self._preferred_source is not None and not self.honoured
+
+    @property
+    def higher_source_loading(self) -> bool:
+        """(#1507) Is the source in use only standing in?
+
+        With no source chosen: a source higher in the order is installed (an
+        enabled entity for today's forecast in the entity registry, which
+        is kept across restarts) and may still load. After a restart the
+        integrations load in any order, so the one in use may be the one
+        that loaded first, not the one SEM takes once all have loaded.
+        ``read_forecast`` moves up to it on the first read after it reads.
+
+        "May still load": Home Assistant is still starting, or the source's
+        setup is running or waiting to retry. A source whose setup is done
+        and that reads nothing is broken, not loading; waiting for it would
+        cost every restart the plan's whole wait.
+
+        False when nothing is in use, for a custom map, and for a chosen
+        source: ``honoured`` answers for a choice."""
+        if self._preferred_source or self._source in (None, "custom"):
+            return False
+        return any(
+            self._registry_entity_groups(FORECAST_SOURCES[name][0]).get(
+                "forecast_today")
+            and self._setup_not_done(FORECAST_SOURCES[name][0])
+            for name in _sources_above(self._source))
+
+    def _setup_not_done(self, platform: str) -> bool:
+        """(#1507) May this integration still load? True while Home
+        Assistant starts, and while one of its config entries is being set
+        up or waits to retry. A look that fails answers False: no wait."""
+        if not ha_is_running(self.hass):
+            return True
+        try:
+            from homeassistant.config_entries import ConfigEntryState
+            entries = list(self.hass.config_entries.async_entries(platform))
+            return any(
+                getattr(entry, "state", None) in (
+                    ConfigEntryState.SETUP_IN_PROGRESS,
+                    ConfigEntryState.SETUP_RETRY)
+                for entry in entries)
+        except Exception:  # noqa: BLE001 — no answer is no wait
+            return False
 
     def detect_source(self) -> Optional[str]:
         """Auto-detect available forecast integration.
 
         Records the branch on
         ``self._last_source_detection_path`` (#434):
-        ``custom`` / ``solcast`` / ``forecast_solar`` / ``none_available``.
+        ``custom`` / a source of the order (``solcast``, ``forecast_solar``,
+        ``open_meteo``, ``helios``) / ``none_available``.
         """
         self._preferred_missing = None      # (#819) fresh run
 
@@ -681,18 +799,20 @@ class ForecastReader:
                     )
                 self._preferred_miss_streak = 0
                 self._preferred_warned = False
+                self._preferred_miss_since = None
                 self._clear_no_forecast_repair()
                 return self._source
             self._preferred_miss_streak += 1
-            if self._preferred_miss_streak < PREFERRED_GRACE_CYCLES:
+            if not self._preferred_miss_waited():
                 # The expected case: detection outran the integration's
-                # entity registration. Visible to us, silent to the user.
-                _LOGGER.debug(
-                    "Chosen solar forecast source %s not visible yet "
-                    "(attempt %d/%d) — using auto-detection meanwhile",
-                    self._preferred_source, self._preferred_miss_streak,
-                    PREFERRED_GRACE_CYCLES,
-                )
+                # entity registration. Visible to us, silent to the user —
+                # and said once per wait, not every cycle (#762).
+                if self._preferred_miss_streak == 1:
+                    _LOGGER.debug(
+                        "Chosen solar forecast source %s not visible yet — "
+                        "using auto-detection meanwhile",
+                        self._preferred_source,
+                    )
             elif not self._preferred_warned:
                 # Once, not per cycle: a 10 s loop would write 8,640 lines a
                 # day and teach people to ignore the log (#762).
@@ -705,53 +825,19 @@ class ForecastReader:
                 )
             self._preferred_missing = self._preferred_source
 
-        # Check Solcast
-        entities = self._locate_integration(SOLCAST_PLATFORM, SOLCAST_ENTITIES)
-        if entities:
-            self._entities = entities
-            self._capture_entity_groups(SOLCAST_PLATFORM)   # (#838)
-            self._source = "solcast"
-            self._last_source_detection_path = "solcast"
-            _LOGGER.info("Detected Solcast PV Solar integration")
-            self._clear_no_forecast_repair()
-            return self._source
-
-        # Check Forecast.Solar
-        entities = self._locate_integration(
-            FORECAST_SOLAR_PLATFORM, FORECAST_SOLAR_ENTITIES
-        )
-        if entities:
-            self._entities = entities
-            self._capture_entity_groups(FORECAST_SOLAR_PLATFORM)   # (#838)
-            self._source = "forecast_solar"
-            self._last_source_detection_path = "forecast_solar"
-            _LOGGER.info("Detected Forecast.Solar integration")
-            self._clear_no_forecast_repair()
-            return self._source
-
-        # Check Open-Meteo Solar Forecast (#687) — registry-only: its
-        # entity_ids are device-prefixed, so no hardcoded fallback exists.
-        entities = self._locate_integration(OPEN_METEO_SOLAR_PLATFORM, {})
-        if entities:
-            self._entities = entities
-            self._capture_entity_groups(OPEN_METEO_SOLAR_PLATFORM)   # (#838)
-            self._source = "open_meteo"
-            self._last_source_detection_path = "open_meteo"
-            _LOGGER.info("Detected Open-Meteo Solar Forecast integration")
-            self._clear_no_forecast_repair()
-            return self._source
-
-        # Check Helios Forecast (#1050) — registry-only, and last: an install
-        # that already reads one of the three above keeps it.
-        entities = self._locate_integration(HELIOS_PLATFORM, {})
-        if entities:
-            self._entities = entities
-            self._capture_entity_groups(HELIOS_PLATFORM)   # (#838)
-            self._source = "helios"
-            self._last_source_detection_path = "helios"
-            _LOGGER.info("Detected Helios Forecast integration")
-            self._clear_no_forecast_repair()
-            return self._source
+        # The order: Solcast, Forecast.Solar, Open-Meteo (#687, registry
+        # only: its entity_ids are device-prefixed, so no hardcoded
+        # fallback), Helios (#1050, registry only, last). The first source
+        # that reads is taken; ``read_forecast`` moves up when a higher one
+        # starts to read later (#1507).
+        for name in FORECAST_SOURCES:
+            entities = self._locate_source(name)
+            if entities:
+                self._take_source(name, entities)
+                _LOGGER.info("Detected %s integration",
+                             _SOURCE_LABELS.get(name, name))
+                self._clear_no_forecast_repair()
+                return self._source
 
         self._last_source_detection_path = "none_available"
         # Log once per outage; subsequent cycles stay silent.
@@ -779,12 +865,14 @@ class ForecastReader:
     def read_forecast(self) -> ForecastData:
         """Read current forecast data from detected source.
 
-        Caches the detected source — only re-detects if source becomes
-        unavailable (#26).
+        Caches the detected source (#26). Re-detects when it becomes
+        unavailable, or while a chosen source is not found yet (#819); moves
+        up the order when a higher source starts to read (#562, #1507).
 
         Records the read path on ``self._last_read_path`` (#434):
         ``cold_detect`` (first call) / ``cached_source_valid`` /
-        ``cached_source_lost_redetected`` / ``upgraded_to_solcast`` /
+        ``cached_source_lost_redetected`` / ``upgraded_to_<source>`` (#1507) /
+        ``preference_retried`` /
         ``no_source_after_detect`` / ``read_complete``.
         """
         # Reset unit-conversion counter per read so we can see how
@@ -795,11 +883,15 @@ class ForecastReader:
             self.detect_source()
             self._last_read_path = "cold_detect"
         elif self._source != "custom":
-            # (#562) Source priority is Solcast > Forecast.Solar, but the
-            # cache used to be sticky: if Solcast loaded after SEM's first
-            # detection (integration start order is arbitrary), SEM latched
-            # onto Forecast.Solar until the next restart. Upgrade as soon
-            # as the preferred source's entity becomes available.
+            # (#562) The cache used to be sticky: integration start order is
+            # arbitrary, and a source that loaded after SEM's first detection
+            # was never taken until the next restart. Move up as soon as a
+            # source higher in the order reads.
+            #
+            # (#1507) …any higher source, not only Solcast. #562 knew two
+            # sources; the order now has four, and a restart that found
+            # Open-Meteo 0.3 s before Forecast.Solar kept Open-Meteo — twice
+            # the sun of the source the next restart took.
             upgraded = False
             # (#819) An upgrade is only an upgrade if nobody asked for
             # something else. #562 added this for installs that never chose —
@@ -809,22 +901,20 @@ class ForecastReader:
             # explicit choice straight back to Solcast on the very next read:
             # the choice applied, then reverted a cycle later, forever. That is
             # the whole of the reported bug.
-            if self._source != "solcast" and not self._preferred_source:
-                solcast_entities = self._locate_integration(
-                    SOLCAST_PLATFORM, SOLCAST_ENTITIES
-                )
-                if solcast_entities:
+            if not self._preferred_source:
+                for name in _sources_above(self._source):
+                    entities = self._locate_source(name)
+                    if not entities:
+                        continue
                     _LOGGER.info(
-                        "Solcast PV Solar became available — upgrading "
-                        "forecast source from %s to solcast",
-                        self._source,
+                        "%s became available — upgrading forecast source "
+                        "from %s to %s",
+                        _SOURCE_LABELS.get(name, name), self._source, name,
                     )
-                    self._entities = solcast_entities
-                    self._capture_entity_groups(SOLCAST_PLATFORM)   # (#838)
-                    self._source = "solcast"
-                    self._last_source_detection_path = "solcast"
-                    self._last_read_path = "upgraded_to_solcast"
+                    self._take_source(name, entities)
+                    self._last_read_path = f"upgraded_to_{name}"
                     upgraded = True
+                    break
             if not upgraded and self.should_retry_preference:
                 # (#819) The chosen source was missing when we last looked.
                 # Look again — it may simply have been slower to load than SEM
@@ -913,8 +1003,8 @@ class ForecastReader:
         # across planes for a multi-string install (#838); next-hour and
         # peak are Solcast-only (single-element groups) so they read the
         # single entity unchanged.
-        data.power_now_w = self._read_role_power_w("power_now", 0.0)
-        data.power_next_hour_w = self._read_role_power_w("power_next_hour", 0.0)
+        data.power_now_w = cast(float, self._read_role_power_w("power_now", 0.0))
+        data.power_next_hour_w = cast(float, self._read_role_power_w("power_next_hour", 0.0))
         # (#841) NOT _read_role_power_w: that sums, and peaks do not add.
         data.peak_power_today_w = self._read_role_peak_w("peak_power_today", 0.0)
         # (#867) Say WHICH kind of zero this is. Only Solcast and Helios
@@ -1022,10 +1112,10 @@ class ForecastReader:
         """
         group = self._entity_groups.get(role)
         if group and len(group) > 1:
-            return self._sum_floats(group, default)
+            return cast(float, self._sum_floats(group, default))
         return self._read_float(self._entities.get(role), default)
 
-    def _read_role_power_w(self, role: str, default: float) -> float:
+    def _read_role_power_w(self, role: str, default: float) -> float | None:
         """Read a power role in Watts, summing across planes when the
         source exposes more than one (#838). Single otherwise."""
         group = self._entity_groups.get(role)
@@ -1034,8 +1124,8 @@ class ForecastReader:
         return self._read_power_w(self._entities.get(role), default)
 
     @staticmethod
-    def _role_ids(groups: Dict[str, list], fallback: Dict[str, str],
-                  role: str) -> list:
+    def _role_ids(groups: Dict[str, list[Any]], fallback: Dict[str, str],
+                  role: str) -> list[Any]:
         """Registry group for a role, or the hardcoded fallback's single id
         (#822)."""
         found = groups.get(role) or []
@@ -1086,7 +1176,7 @@ class ForecastReader:
             out[name] = entry
         return out
 
-    def plane_breakdown(self) -> list:
+    def plane_breakdown(self) -> list[Any]:
         """(#841) Today's forecast per PLANE, for the card.
 
         #838 made the TOTAL right. The total is what SEM plans on, but it is
@@ -1112,7 +1202,7 @@ class ForecastReader:
                 value = finite_float(state.state)
             except (ValueError, TypeError):
                 continue
-            name = (state.attributes or {}).get("friendly_name") or entity_id
+            name = (state.attributes or cast("dict[str, Any]", {})).get("friendly_name") or entity_id
             for suffix in (" Energy production today",
                            " Estimated energy production - today",
                            " Energy day 1"):  # Helios (#1050)
@@ -1156,7 +1246,7 @@ class ForecastReader:
                 peaks.append(value)
         return max(peaks) if peaks else default
 
-    def _sum_floats(self, entity_ids: list, default: float) -> float:
+    def _sum_floats(self, entity_ids: list[Any], default: float | None) -> Any:
         """Sum the numeric states of several entities (#838).
 
         Unavailable/non-numeric planes contribute nothing; if EVERY plane
@@ -1178,7 +1268,7 @@ class ForecastReader:
                     pass
         return total if any_available else default
 
-    def _sum_power_w(self, entity_ids: list, default: float) -> float:
+    def _sum_power_w(self, entity_ids: list[Any], default: float) -> float:
         """Sum several power sensors, each normalized to Watts off its
         declared unit (see _read_power_w), keeping the unit-conversion
         counter accurate across planes (#838)."""
@@ -1208,7 +1298,7 @@ class ForecastReader:
                 pass
         return default
 
-    def _read_power_w(self, entity_id: Optional[str], default):
+    def _read_power_w(self, entity_id: Optional[str], default: float | None) -> float | None:
         """Read a forecast power sensor and normalize it to Watts.
 
         Solcast (``UnitOfPower.WATT``) and Forecast.Solar both publish their
@@ -1237,8 +1327,23 @@ class ForecastReader:
         return watts
 
     def _remaining_day_fraction(self) -> float:
-        """Estimate fraction of daylight remaining (rough)."""
+        """The share of today's sun still to come, for a forecast that gives
+        no "left today" figure.
+
+        (#1533) On today's real sunrise and sunset and the curve the plan
+        uses. It was a straight line from 06:00 to 20:00 all year: on a
+        December afternoon that named 36 % of the day as left when 10 % was,
+        and the plan put it all before a sunset at 16:50. The straight line
+        stays only for when the sun's times cannot be had."""
         now = dt_util.now()
+        span = self._todays_daylight(now)
+        if span is not None:
+            from .day_ledger import rest_of_day_fraction
+            try:
+                return min(1.0, max(0.0, rest_of_day_fraction(
+                    now, sunrise=span[0], sunset=span[1])))
+            except (TypeError, ValueError):  # naive against aware times
+                pass
         # Assume daylight 06:00-20:00
         sunrise_hour = 6
         sunset_hour = 20
@@ -1252,6 +1357,31 @@ class ForecastReader:
         else:
             remaining = sunset_hour - current_hour
             return remaining / total_hours
+
+    def _todays_daylight(self, now: datetime) -> tuple[datetime, datetime] | None:
+        """``(sunrise, sunset + 10 min)`` of ``now``'s day from Home
+        Assistant's own sun maths (the place SEM is set up at), or ``None``.
+        The ten minutes are the plan's (``get_sunset_plus_10_time``)."""
+        try:
+            cfg = self.hass.config
+            # a real place only: anything else (no place set, a test double)
+            # would give sun times for nowhere
+            if not all(isinstance(v, (int, float)) and not isinstance(v, bool)
+                       for v in (cfg.latitude, cfg.longitude)):
+                return None
+            from homeassistant.const import SUN_EVENT_SUNRISE, SUN_EVENT_SUNSET
+            from homeassistant.helpers.sun import get_astral_event_date
+            day = now.date()
+            sunrise = get_astral_event_date(self.hass, SUN_EVENT_SUNRISE, day)
+            sunset = get_astral_event_date(self.hass, SUN_EVENT_SUNSET, day)
+        except Exception:  # noqa: BLE001 — no place, a polar day, a test double
+            return None
+        if not isinstance(sunrise, datetime) or not isinstance(sunset, datetime):
+            return None
+        sunset = sunset + timedelta(minutes=10)
+        if sunset <= sunrise:
+            return None
+        return sunrise, sunset
 
     def get_charging_recommendation(
         self,

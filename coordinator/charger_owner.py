@@ -12,7 +12,8 @@ This module holds the three pieces that close that:
 * ``CommandClass`` — the precedence table, highest first. Every rewrite of a
   charger decision says which class and which source made it
   (``ChargerDecision.klass`` / ``.source``).
-* ``resolve`` — the per-charger chain (decide → VPP → plan override →
+* ``resolve`` — the per-charger chain (decide → plan override →
+  restart wait →
   stability/yield → phase guard → phase sequencer) as ONE call with a trail
   of who changed what. Same steps, same order: behaviour does not move.
 * the ledger and hand-back — what SEM changed on a charger it does not
@@ -33,9 +34,10 @@ class CommandClass(IntEnum):
     """Precedence of a claim on a charger, highest first (1 wins).
 
     ==  ================  ==================================================
-    1   SAFETY            phase guard over-limit stop, peak EMERGENCY, VPP
-                          grid event — goes out even when SEM yields; a stop
-                          of a yielded charger leaves an undo in the ledger
+    1   SAFETY            phase guard over-limit stop, peak EMERGENCY.
+                          The phase guard's goes out even when SEM
+                          yields and leaves an undo in the ledger; the
+                          peak's does not pass a yield
     2   HARD_LIMIT        peak-slot clamp, max-SOC ceiling, car absent,
                           charger limits, phase-sequencer hold
     3   USER              mode Off, pause, Skip tonight, Start/Charge now
@@ -60,9 +62,9 @@ class CommandClass(IntEnum):
 # Sources — one name per producer, so a reader never keys on a reason text.
 SRC_DECIDE = "decide"
 SRC_PEAK_EMERGENCY = "peak_emergency"
-SRC_VPP_PAUSE = "vpp_pause"
 SRC_PLAN_SKIP = "plan_skip"
 SRC_PLAN_FORCE = "plan_force"
+SRC_RESTART = "restart"
 SRC_STABILITY = "stability"
 SRC_YIELD = "yield"
 SRC_PHASE_GUARD = "phase_guard"
@@ -75,6 +77,16 @@ def is_guard_stop(decision: Any) -> bool:
     from .charger_types import ChargerIntent
     return (getattr(decision, "source", "") == SRC_PHASE_GUARD
             and getattr(decision, "intent", None) is ChargerIntent.DISABLE)
+
+
+def is_guard_step_down(decision: Any) -> bool:
+    """(#1420) Is this the phase guard's lower current (a clamp it wrote)?
+    For a charger another app runs it goes out like the guard's stop."""
+    from .charger_types import ChargerIntent
+    from . import reason_codes as RC
+    return (getattr(decision, "source", "") == SRC_PHASE_GUARD
+            and getattr(decision, "intent", None) is ChargerIntent.CHARGE_AT_AMPS
+            and getattr(decision, "reason_code", "") == RC.CHARGER_PHASE_SLOW)
 
 
 # ---------------------------------------------------------------------------
@@ -144,7 +156,8 @@ def note_trail(coord: Any, cid: str, trail: List[Tuple[str, bool]]) -> None:
 # ---------------------------------------------------------------------------
 
 def after_charger_cycle(coord: Any, cid: str, adapter: Any, power: Any,
-                        stop_reason: str, *, yielded: bool, now: float) -> bool:
+                        stop_reason: str, *, yielded: bool, now: float,
+                        step_down: bool = False) -> bool:
     """Per charger, after ``actuate``: note the facts the hand-back judges
     by, and turn this cycle's owed writes into the charger's record. True
     when the stored record changed (persist it)."""
@@ -152,7 +165,8 @@ def after_charger_cycle(coord: Any, cid: str, adapter: Any, power: Any,
     ghb.note_facts(coord, cid, power, yielded=yielded)
     if not stop_reason:
         return False
-    return ghb.note_guard_stop(coord, cid, adapter, power, stop_reason, now=now)
+    return ghb.note_guard_stop(coord, cid, adapter, power, stop_reason, now=now,
+                               step_down=step_down)
 
 
 async def fleet_step(coord: Any, *, now: float) -> bool:
@@ -172,7 +186,7 @@ def fleet_state(coord: Any, state: str) -> str:
     return ghb.fleet_state(coord, state)
 
 
-def to_store(coord: Any) -> dict:
+def to_store(coord: Any) -> dict[str, Any]:
     from . import guard_hand_back as ghb
     return ghb.to_store(coord)
 
@@ -186,7 +200,7 @@ def from_store(coord: Any, blob: Any) -> None:
 # S8 — every timed claim on a charger, in one place
 # ---------------------------------------------------------------------------
 
-def timed_claims(coord: Any, cid: str, now: Any) -> List[dict]:
+def timed_claims(coord: Any, cid: str, now: Any) -> List[dict[str, Any]]:
     """Every claim on this charger that holds for a time: the user's pause,
     the plan override (Start now / Skip tonight / Now), a battery boost, and
     SEM's own hand-back after a guard stop. ``now`` is a tz-aware datetime.
@@ -195,7 +209,7 @@ def timed_claims(coord: Any, cid: str, now: Any) -> List[dict]:
     in the stores they already live in (decision: moving four persisted
     records into one store risks a user's pause or override on upgrade, and
     buys no behaviour — the owner needs one VIEW, not one file)."""
-    out: List[dict] = []
+    out: List[dict[str, Any]] = []
     try:
         from . import charge_pause
         cfg = {}
@@ -233,7 +247,7 @@ def timed_claims(coord: Any, cid: str, now: Any) -> List[dict]:
     return out
 
 
-def diagnostics(coord: Any) -> dict:
+def diagnostics(coord: Any) -> dict[str, Any]:
     """The owner's view for the diagnostics download: per charger, the last
     chain trail and every timed claim."""
     from homeassistant.util import dt as dt_util

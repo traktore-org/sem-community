@@ -174,11 +174,12 @@ class TestSolarOnly:
 
     def test_idles_at_night_with_the_pack_full(self):
         """"| **Solar only** | … | Charges on spare sun only. Idles at night
-        unless you set a floor. |"
+        with *At least* at 0. |"
         — docs/EV_CHARGING_LOGIC.md — The five charge modes. Night, pack at
-        100 %, no floor set on the charger: no night lane, no charge."""
+        100 %, a floor of 0: no night lane, no charge."""
         assert not mode_allows_night_charging(
-            _config(daily_ev_target=10), {"id": CID, "charge_mode": SOLAR_ONLY})
+            _config(daily_ev_target=10), {"id": CID, "charge_mode": SOLAR_ONLY,
+                                          "daily_ev_target": 0})
         d = decide(_view(SOLAR_ONLY, night=True, soc=100.0))
         assert d.intent is ChargerIntent.IDLE, d.reason
         assert _commanded_w(d) == 0.0
@@ -222,18 +223,21 @@ class TestSolarOnly:
                           spending=True, spendable=3.0)
         assert pack.intent is BatteryIntent.LIMIT_DISCHARGE, pack.reason
 
-    def test_a_global_default_floor_does_not_opt_it_in(self):
-        """"A global default value in Setup does **not** opt a Solar-only
-        charger in … The other night-capable modes do follow the global" —
-        docs/EV_CHARGING_LOGIC.md — Solar only and the overnight floor
-        (#679)."""
+    def test_a_floor_never_set_is_the_default_shown(self):
+        """"**Not set.** The card shows the default, 10 kWh, and SEM buys it
+        at night, in Sun and in Sun + tariff, on every charger. A car charge
+        % target counts in Sun only when you set it on that charger." —
+        docs/EV_CHARGING_LOGIC.md — Night charging (#1539)."""
         seeded = _config(daily_ev_target=10, ev_target_soc=80)
+        for mode in (SOLAR_ONLY, MIN_SOLAR):
+            assert mode_allows_night_charging(
+                seeded, {"id": CID, "charge_mode": mode})
         assert not mode_allows_night_charging(
-            seeded, {"id": CID, "charge_mode": SOLAR_ONLY})
-        assert mode_allows_night_charging(
-            seeded, {"id": CID, "charge_mode": SOLAR_ONLY, "daily_ev_target": 5})
-        assert mode_allows_night_charging(
-            seeded, {"id": CID, "charge_mode": MIN_SOLAR})
+            seeded, {"id": CID, "charge_mode": SOLAR_ONLY,
+                     "ev_target_type": "soc"})
+        assert not mode_allows_night_charging(
+            seeded, {"id": CID, "charge_mode": SOLAR_ONLY,
+                     "daily_ev_target": 0})
 
 
 # ── #680: floor 0 means no overnight charge ────────────────────────────
@@ -300,12 +304,13 @@ class TestSolarPlusBattery:
         assert _commanded_w(d) <= d.budget_w or d.intent is ChargerIntent.IDLE
 
     def test_idles_at_night(self):
-        """"Spare sun plus the pack […] Idles at night unless you set a
-        floor." —
+        """"Spare sun plus the pack […] Idles at night with *At least*
+        at 0." —
         docs/EV_CHARGING_LOGIC.md — The five charge modes. A full pack and
-        no floor: nothing at night."""
+        a floor of 0: nothing at night."""
         assert not mode_allows_night_charging(
-            _config(daily_ev_target=10), {"id": CID, "charge_mode": SOLAR_BATT})
+            _config(daily_ev_target=10), {"id": CID, "charge_mode": SOLAR_BATT,
+                                          "daily_ev_target": 0})
         d = decide(_view(SOLAR_BATT, night=True, soc=100.0, spendable=5.0))
         assert d.intent is ChargerIntent.IDLE, d.reason
 

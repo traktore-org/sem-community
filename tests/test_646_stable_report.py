@@ -19,11 +19,15 @@ _BY_KEY = {d.key: d for d in SENSOR_TYPES}
 
 
 class TestStateClassValidity646:
-    def test_roi_annual_savings_monetary_total(self):
-        d = _BY_KEY["roi_annual_savings"]
-        assert d.device_class == SensorDeviceClass.MONETARY
+    def test_every_monetary_sensor_has_a_valid_state_class(self):
+        """(#646) ``roi_annual_savings`` was MONETARY with MEASUREMENT. That
+        sensor is gone (#1522); the rule holds for every one that stays."""
+        monetary = [d for d in SENSOR_TYPES
+                    if d.device_class == SensorDeviceClass.MONETARY]
+        assert len(monetary) >= 10  # (#1527) the period costs went to the cards
         # monetary permits only None or TOTAL
-        assert d.state_class in (None, SensorStateClass.TOTAL)
+        assert not [d.key for d in monetary
+                    if d.state_class not in (None, SensorStateClass.TOTAL)]
 
     def test_forecast_corrected_today_is_not_energy_class(self):
         d = _BY_KEY["forecast_corrected_today"]

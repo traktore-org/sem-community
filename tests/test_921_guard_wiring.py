@@ -1,11 +1,11 @@
-"""#955 wiring — the coordinator TICKS, and the probe holds while engaged.
+"""#955 wiring — the coordinator TICKS.
 
 After the 16.09 re-layering the coordinator does not decide and does not
 write: ``_compute_export_command`` feeds the tracker the cycle's verdict and
 the export the meter still shows, and leaves an ``ExportCommand`` on the
 cycle. ``decide_export(fleet)`` turns that into an intent and
 ``actuate_export`` writes it once — both tested in their own files. What is
-left here is the tick, the probe hold, and the capability selector.
+left here is the tick and the capability selector.
 
 Exercised unbound on a bare fake, the #820 inert-at-the-wire pattern.
 """
@@ -33,26 +33,18 @@ def _fake(engaged=False, verdict=OPEN, export_w=0.0, enabled=True, observer=Fals
     ctl = MagicMock()
     fake = SimpleNamespace(
         hass=hass,
-        config={"export_guard_enabled": enabled, "curtailment_probe_enabled": True,
+        config={"export_guard_enabled": enabled,
                 "export_guard_engage_s": 120, "export_guard_release_s": 300},
         _observer_mode=observer, _export_guard=g,
         _sink_verdicts={"grid_export": SinkVerdict("grid_export", verdict, "t")},
         _battery_adapters={"b1": adapter},
         _surplus_controller=ctl,
-        _curtailment_last=None,
     )
     power = SimpleNamespace(grid_export_power=export_w, solar_power=0.0, home_consumption_power=0.0,
                             battery_charge_power=0.0, ev_power=0.0, ev_connected=False,
                             grid_power_unavailable=False, grid_import_power=0.0,
                             inputs_degraded=False)
     return fake, power, adapter, ctl
-
-
-class TestTheProbeHolds:
-    def test_engaged_guard_holds_the_probe(self):
-        fake, power, _, _ = _fake(engaged=True)
-        assert SEMCoordinator._curtailment_grant_w(fake, power) == 0.0
-        assert fake._curtailment_last["state"] == "held_by_export_guard"
 
 
 class TestTheTick:

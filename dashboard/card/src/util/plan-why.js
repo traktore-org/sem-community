@@ -165,6 +165,46 @@ export function whyLines(plan, nowMs = Date.now(), max = WHY_LINES_MAX, upcoming
 }
 
 /**
+ * (#1570) The plan's arbitrage line: the advisor's reason, or, when no battery
+ * can sell (`reason_code`), the words that say so in the user's language.
+ * `t` reads a key.
+ */
+export function arbReason(arb, t) {
+    if (!arb || typeof arb !== 'object') return '';
+    if (arb.reason_code === 'no_sale_control') return t('why_reason_battery_no_sale');
+    return arb.reason ? String(arb.reason) : '';
+}
+
+/**
+ * (#1566) The battery reasons that mean "SEM keeps the battery, the house buys".
+ * The last two also cover the part of the house that the peak limit does not let it buy.
+ */
+export const KEPT_CODES = ['battery_peak_hold', 'battery_house_held', 'battery_keep_full',
+    'battery_kept_for_dear', 'battery_saved_for_dearer', 'battery_peak_hold_cover', 'battery_house_held_peak'];
+const COVER_CODES = ['battery_peak_hold_cover', 'battery_house_held_peak'];
+
+/**
+ * (#1566) Why the battery is kept NOW, in the user's language: the sentence of the battery's
+ * live reason (the battery status sensor's `per_battery_last_decision`) when that reason is
+ * one of `KEPT_CODES` and this cycle's house verdict says the battery is held, else ''. A battery that helps under the peak limit is named first:
+ * its power is what the user sees. `t` reads a key.
+ */
+export function keptNowReason(states, t) {
+    // (review) the cycle's own house verdict first: a battery record is written when the command
+    // changes, so its reason can outlive the hold while the next command looks the same
+    const house = states?.['sensor.sem_charging_state']?.attributes?.sink_verdicts?.house;
+    if (!house || house.state !== 'held') return '';
+    const log = states?.['sensor.sem_battery_status']?.attributes?.per_battery_last_decision;
+    const recs = Object.values(log && typeof log === 'object' ? log : {})
+        .filter((r) => r && KEPT_CODES.includes(r.reason_code));
+    const rec = recs.find((r) => COVER_CODES.includes(r.reason_code)) || recs[0];
+    if (!rec) return '';
+    const key = 'why_reason_' + rec.reason_code;
+    const text = t(key);
+    return text && text !== key ? String(text) : '';
+}
+
+/**
  * The battery the plan expects at its end: `{pct, kwh, at}` from the
  * engine's `battery_end`, or null. `pct` must be a real 0–100 number.
  */
@@ -180,18 +220,19 @@ export function batteryEnd(plan) {
 }
 
 /**
- * (#1321) What SEM paid per bought kWh against the hours' own average price,
- * for an Insights period. The engine puts `avg_price_paid` / `avg_price_hours`
- * on sensor.sem_daily_costs / _monthly_costs / _yearly_costs, dynamic
- * tariffs only. `{paid, hours, entity}` or null (other periods, or absent).
+ * (#1321) What a bought kWh cost against the hours' own average price, for an
+ * Insights period. (#1527) Both from Home Assistant's data: `view` is the
+ * period's view of util/ha-energy.js (its `avgPaid` is the import's cost over
+ * its kWh, its `avgHours` the mean of the hours' prices). Only where the price
+ * moves: on one fixed rate the two are the same number and say nothing.
+ * `{paid, hours, entity}` or null; `entity` is the price sensor a tap opens.
  */
-export const AVG_PRICE_SENSOR = { day: 'sensor.sem_daily_costs', month: 'sensor.sem_monthly_costs', year: 'sensor.sem_yearly_costs' };
-export function avgPriceFor(states, period) {
-    const entity = AVG_PRICE_SENSOR[period];
-    if (!entity) return null;
-    const a = states?.[entity]?.attributes || {};
-    const num = (v) => (v === null || v === undefined || v === '' ? NaN : Number(v));
-    const paid = num(a.avg_price_paid), hours = num(a.avg_price_hours);
-    if (!Number.isFinite(paid)) return null;
+export const AVG_PRICE_PERIODS = ['day', 'month', 'year'];
+export function avgPriceFor(states, period, view) {
+    if (!AVG_PRICE_PERIODS.includes(period) || !view) return null;
+    const entity = 'sensor.sem_tariff_current_import_rate';
+    if (!(states?.[entity]?.attributes || {}).is_dynamic) return null;
+    const paid = view.avgPaid, hours = view.avgHours;
+    if (paid === null || paid === undefined || !Number.isFinite(paid)) return null;
     return { paid, hours: Number.isFinite(hours) ? hours : null, entity };
 }

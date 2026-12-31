@@ -27,7 +27,10 @@ is none of SEM's business. This module only ever feeds
 """
 from __future__ import annotations
 
-from typing import Iterable, Optional, Sequence, Tuple
+from typing import Iterable, Optional, Sequence, Tuple, TYPE_CHECKING, cast, Any
+
+if TYPE_CHECKING:
+    from homeassistant.core import HomeAssistant
 
 #: Retention disabled — Home Assistant's own policy applies, unchanged.
 RETENTION_OFF: int = 0
@@ -71,7 +74,7 @@ def purgeable_entities(
 
 
 def retention_is_due(
-    retention_days, last_run_day: Optional[str], today: str,
+    retention_days: int, last_run_day: Optional[str], today: str,
 ) -> bool:
     """Whether a purge should run now — at most once per calendar day.
 
@@ -95,7 +98,7 @@ def describe(entities: Sequence[str], retention_days: int) -> str:
     )
 
 
-async def run_purge(hass, retention_days) -> list[str]:
+async def run_purge(hass: HomeAssistant, retention_days: int) -> list[str]:
     """Purge SEM's statistics-less entities, keeping ``retention_days`` days.
 
     Shared by the "clean up now" service and the daily job so both can only
@@ -113,7 +116,7 @@ async def run_purge(hass, retention_days) -> list[str]:
         return []
 
     entities = purgeable_entities(
-        (st.entity_id, (st.attributes or {}).get("state_class"))
+        (st.entity_id, (st.attributes or cast("dict[str, Any]", {})).get("state_class"))
         for st in hass.states.async_all()
     )
     if not entities:

@@ -139,7 +139,7 @@ def _stamp_at_14(monkeypatch, fake, *, soc, deficit=0.0):
 def _day_fake(capacity_kwh):
     fake = _fake_self(devices=[_fake_load()])
     fake.time_manager = _DayCapableTime()
-    fake._forecast_reader = SimpleNamespace(forecast_data=SimpleNamespace(
+    fake._forecast_reader = SimpleNamespace(forecast_data=SimpleNamespace(available=True, 
         forecast_remaining_today_kwh=20.0))
     fake.battery_capacity_kwh = capacity_kwh
     return fake
@@ -261,7 +261,7 @@ def _preview(capacity_kwh, soc=0.0, saved=None, known=True):
     fake.time_manager = _DayCapableTime()
     # The reporter's tomorrow: 15.4 kWh of sun.
     fake._forecast_reader = SimpleNamespace(
-        forecast_data=SimpleNamespace(forecast_tomorrow_kwh=15.4))
+        forecast_data=SimpleNamespace(available=True, forecast_tomorrow_kwh=15.4))
     fake.battery_capacity_kwh = capacity_kwh
     power = _power(soc=soc)
     power.battery_soc_known = known
@@ -420,6 +420,9 @@ class TestPlanReadinessUsesBatteryPresence:
         fake._surplus_controller = None
         fake.time_manager.get_night_end_time.return_value = "07:00"
         fake._energy_plan_demand_signature.return_value = ("sig",)
+        # (#1503) a house with no forecast integration: the plan does not
+        # wait for a forecast, so only the battery is in question
+        fake._forecast_reader.installed_answer = lambda: False
         type(fake).battery_capacity_kwh = property(
             lambda s: SEMCoordinator.battery_capacity_kwh.fget(s))
         return fake

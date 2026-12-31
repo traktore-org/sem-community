@@ -21,7 +21,6 @@ that stops updating to leave the inverted value on screen. That is the test
 the reporter ran.
 """
 import ast
-import pathlib
 
 import pytest
 
@@ -29,6 +28,7 @@ from custom_components.solar_energy_management.coordinator.ev_taper_detector imp
     CHARGE_EFFICIENCY,
     EVTaperDetector,
 )
+from ._coordinator_source import coordinator_source
 
 
 CAPACITY = 85.0          # reporter's pack
@@ -258,8 +258,7 @@ class TestCoordinatorReachIns:
     """
 
     def _self_heal_block(self):
-        src = (pathlib.Path(__file__).resolve().parent.parent
-               / "coordinator" / "coordinator.py").read_text()
+        src = coordinator_source()
         for node in ast.walk(ast.parse(src)):
             if (isinstance(node, ast.If)
                     and "SOC self-healed" in ast.dump(node)):

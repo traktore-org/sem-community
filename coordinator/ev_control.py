@@ -16,7 +16,8 @@ from ..utils.device_names import charger_display_name  # (#1053)
 import logging
 import math
 from datetime import datetime, timedelta
-from typing import Any, Optional
+from typing import Any, Optional, TYPE_CHECKING, cast
+from collections.abc import Sequence
 
 from homeassistant.util import dt as dt_util
 
@@ -31,11 +32,18 @@ from ..const import (
     DEFAULT_VOLTAGE_PER_PHASE,
 )
 from . import reason_codes as RC  # (#1174)
-from .types import PowerReadings, PowerFlows, SessionData
+from .types import MIN_MONTH_HOURS, PowerReadings, PowerFlows, SessionData
 from .departure import departure_for, departure_hhmm
 from .ev_tariff_planner import NightChargePlan, plan_night_charge
 from .price_view import PriceView  # (#1372)
 from .units import power_state_to_watts
+
+if TYPE_CHECKING:
+    from .charger_types import ChargerPower
+    from .charger_adapters.base import ChargerAdapter
+    from .coordinator_host import CoordinatorHost as _TypedHost
+else:
+    _TypedHost = object
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -53,7 +61,7 @@ def _calendar_next_for(host: Any, cid: str) -> Optional[datetime]:
     return result if isinstance(result, datetime) else None
 
 
-def _wpa_table_or_none(host: Any, cfg: dict, phases: int) -> Optional[dict]:
+def _wpa_table_or_none(host: Any, cfg: dict[str, Any], phases: int) -> Optional[dict[int, float]]:
     """(#1415) ``host._wpa_table_for(cid)``, the charger's measured
     ``{amps: W/A}`` table, or ``None`` for a test double without it. Same
     defensive shape as :func:`_calendar_next_for`: only a real dict
@@ -121,7 +129,7 @@ PHASE_NOT_TAKING_AFTER = 2
 PHASE_SWITCH_RETRY_S = (600.0, 1200.0, 2400.0)
 
 
-def _raise_phase_switch_repair(host, cid: str, target: int, tries: int) -> None:
+def _raise_phase_switch_repair(host: Any, cid: str, target: int, tries: int) -> None:
     """(#1381 D29) One Repair when a phase switch was refused every time."""
     hass = getattr(host, "hass", None)
     if hass is None:
@@ -142,7 +150,7 @@ def _raise_phase_switch_repair(host, cid: str, target: int, tries: int) -> None:
         _LOGGER.debug("issue_registry.create (phase_switch_refused): %s", e)
 
 
-def _clear_phase_switch_repair(host, cid: str) -> None:
+def _clear_phase_switch_repair(host: Any, cid: str) -> None:
     hass = getattr(host, "hass", None)
     if hass is None:
         return
@@ -154,7 +162,7 @@ def _clear_phase_switch_repair(host, cid: str) -> None:
         pass
 
 
-def _phase_state(host, name: str) -> dict:
+def _phase_state(host: Any, name: str) -> dict[str, Any]:
     """One of the tick's per-charger dicts on ``host``, made on first use."""
     state = getattr(host, name, None)
     if state is None:
@@ -163,7 +171,7 @@ def _phase_state(host, name: str) -> dict:
     return state
 
 
-def _phases_now(host, charger_cfg: dict, default: int) -> int:
+def _phases_now(host: Any, charger_cfg: dict[str, Any], default: int) -> int:
     """(#1412) The phases a charger's GRID charge will run on, for the
     night's arithmetic (the plan's watts per amp, what the night can
     deliver, the packer's block size). ``default`` — the configured count,
@@ -171,8 +179,9 @@ def _phases_now(host, charger_cfg: dict, default: int) -> int:
     nothing is known.
 
     Not always the phases it runs on this minute. A charger SEM itself set
-    to one phase for thin sun goes back to its configured count when the
-    night starts (the tick's rule), so tonight is sized on that count; only
+    to one phase for thin sun — or one that reads as set to one phase in
+    auto (#1475) — goes back to its configured count when the night starts
+    (the tick's rule), so tonight is sized on that count; only
     a grid charge that is running on one phase right now is sized on one.
     The tick writes the answer each cycle (``_phase_grid_phases``); without
     one, the belief (``ev_phases.active_phases``). Read off the host with
@@ -191,7 +200,7 @@ def _phases_now(host, charger_cfg: dict, default: int) -> int:
     return int(active_phases(cfg, believed, capable) or default)
 
 
-def _grid_pays(decision, source_code=None) -> bool:
+def _grid_pays(decision: Any, source_code: str | None = None) -> bool:
     """(#1412) True for a charge the grid pays for: SEM commands amps, and
     the decision came from the night top-up or the deadline floor.
 
@@ -213,7 +222,7 @@ def _grid_pays(decision, source_code=None) -> bool:
     return code in (RC.CHARGER_TOP_UP, RC.CHARGER_DEADLINE)
 
 
-def _plug_reading_known(host, charger_cfg: dict) -> bool:
+def _plug_reading_known(host: Any, charger_cfg: dict[str, Any]) -> bool:
     """(#1412) True when this charger's plug sensor gives an answer right
     now. A sensor that is unavailable or unknown says nothing about the
     car, and a charger without one is asked through ``plug_known``. Where
@@ -234,25 +243,82 @@ def _plug_reading_known(host, charger_cfg: dict) -> bool:
         "", "unavailable", "unknown", "none")
 
 
-def _switch_reads_three(host, entity, value_3p) -> bool:
-    """(#1412) True when the phase switch entity's own state is its 3-phase
-    value: the charger is SET to three phases, whoever set it."""
-    if not entity or value_3p in (None, ""):
-        return False
+def _switch_setting(host: Any, entity: Any, value_1p: str | None, value_3p: str | None) -> Optional[int]:
+    """(#1412, #1475) The phases the charger is SET to, by its phase switch
+    entity's own state: 1 or 3, whoever set it. None when the switch cannot
+    be read, or reads neither value (a charger's own "auto" option).
+
+    A select's value is compared as the option it lists for that value
+    (#1039): the same option a switch writes, so a value saved as a label
+    reads as its option."""
+    if not entity:
+        return None
     try:
         state = host.hass.states.get(entity)
     except Exception:  # noqa: BLE001
-        return False
+        return None
     raw = getattr(state, "state", None)
-    if raw is None:
-        return False
-    try:
-        return float(raw) == float(value_3p)
-    except (TypeError, ValueError):
-        return str(raw).strip().lower() == str(value_3p).strip().lower()
+    if raw is None or str(raw).strip().lower() in (
+            "", "unavailable", "unknown", "none"):
+        return None
+    is_select = str(entity).split(".", 1)[0] in ("select", "input_select")
+
+    def _same(a: str, b: str) -> bool:
+        try:
+            return float(a) == float(b)
+        except (TypeError, ValueError):
+            return str(a).strip().lower() == str(b).strip().lower()
+
+    values: list[Any]
+    values = []
+    for value in (value_1p, value_3p):
+        if value in (None, ""):
+            values.append(None)
+            continue
+        if is_select:
+            from ..utils.select_option import listed_option
+            value = listed_option(host.hass, entity, str(value))
+        values.append(value)
+    v1, v3 = values
+    if v1 is not None and v3 is not None and _same(v1, v3):
+        return None         # one value for both: the reading says nothing
+    for phases, value in ((1, v1), (3, v3)):
+        if value is not None and _same(raw, value):
+            return phases
+    return None
 
 
-def _grid_energy_owed(host, cid: str) -> bool:
+def _one_phase_is_sems(mode_val: str, cfg_phases: int, believed: Any, sem_set: Any, set_to: int | None,
+                       car_one_phase: bool = False) -> bool:
+    """(#1412, #1475) True when a charger on one phase is on SEM's one
+    phase — one SEM moves back to the configured three when the night needs
+    it. Phase mode auto only, on a charger configured for three.
+
+    SEM set it this plug-in (``sem_set``), or the charger reads that it is
+    SET to one (``set_to``): SEM's own write from before a restart, or one
+    made in the charger's app. In auto the phases are SEM's to choose,
+    whoever set them — by day the planner already switched such a charger
+    up, and only the night left it on one phase (#1475). Never a one-phase
+    CAR: it draws on one phase while the charger is set to three."""
+    return (str(mode_val) not in ("1", "3") and cfg_phases == 3
+            and believed == 1 and not car_one_phase
+            and (sem_set == 1 or set_to == 1))
+
+
+def _set_to_for_return(contra: dict[str, Any], cfg_phases: int, set_to: int | None) -> int | None:
+    """(#1475) The charger's own one-phase reading, as far as it may bring
+    SEM's return to the configured count: not once a switch to that count
+    failed this plug-in (the draw, or the box's report, said it did not
+    take). The reading is then the charger's answer, as a one phase SEM set
+    is once the draw drops ``set_by_sem``. Without this a slow report brought
+    a second write, and "not taking" blocked the day's switch up too."""
+    if (contra or {}).get("target") == cfg_phases and int(
+            (contra or {}).get("count") or 0) > 0:
+        return None
+    return set_to
+
+
+def _grid_energy_owed(host: Any, cid: str) -> bool:
     """(#1412) True when tonight owes this charger grid energy: the night
     plan the loop made this cycle has more than 0.1 kWh to deliver. The loop
     makes a plan only for a charger whose mode charges at night and whose
@@ -268,16 +334,17 @@ def _grid_energy_owed(host, cid: str) -> bool:
         return False
 
 
-def _forget_phases(host, cid: str) -> None:
+def _forget_phases(host: Any, cid: str) -> None:
     """(#1412) Drop what SEM believes about this charger's phases: the
     count, whether SEM set it, and the night's count. The configured count
     is the answer again, as before any measurement."""
     for name in ("_phase_believed", "_phase_set_by_sem", "_phase_grid_phases",
-                 "_phase_car_one_phase", "_phase_one_leg_cycles"):
+                 "_phase_car_one_phase", "_phase_one_leg_cycles",
+                 "_phase_belief_read"):
         (getattr(host, name, None) or {}).pop(cid, None)
 
 
-def _one_phase_falls_short(host, cid: str, charger_cfg: dict,
+def _one_phase_falls_short(host: Any, cid: str, charger_cfg: dict[str, Any],
                            voltage: float) -> bool:
     """(#1412) True when a running grid charge must leave SEM's own one
     phase: it cannot reach its need by the deadline there, even at the
@@ -305,7 +372,7 @@ def _one_phase_falls_short(host, cid: str, charger_cfg: dict,
         return True
     config = getattr(host, "config", None) or {}
 
-    def _get(key, default=None):
+    def _get(key: str, default: Any = None) -> Any:
         for src in (charger_cfg, config):
             val = (src or {}).get(key)
             if val is not None:
@@ -316,8 +383,8 @@ def _one_phase_falls_short(host, cid: str, charger_cfg: dict,
     return need_kwh > one_phase_kwh * 0.95
 
 
-def _power_on_offer_w(decision, charger_cfg: dict, config: dict,
-                      voltage: float, peak_allowed_w=None) -> float:
+def _power_on_offer_w(decision: Any, charger_cfg: dict[str, Any], config: dict[str, Any],
+                      voltage: float, peak_allowed_w: float | None = None) -> float:
     """(#1008) Watts this charger may draw — what the phase planner asks.
 
     ``budget_w`` answers a narrower question: how much SOLAR ``decide``
@@ -349,7 +416,7 @@ def _power_on_offer_w(decision, charger_cfg: dict, config: dict,
     if decision.intent is not ChargerIntent.CHARGE_MAX:
         return float(decision.budget_w or 0.0)
 
-    def _get(key, default=None):
+    def _get(key: str, default: Any = None) -> Any:
         for src in (charger_cfg, config):
             val = (src or {}).get(key)
             if val is not None:
@@ -368,21 +435,20 @@ def _power_on_offer_w(decision, charger_cfg: dict, config: dict,
     return offer
 
 
-def _session_charger_id(host: Any) -> Optional[str]:
-    """(#1024) Which charger the swapped-in session belongs to.
+def _session_charger_id(host: Any, dev: Any = None) -> Optional[str]:
+    """(#1024) Which charger a session belongs to.
 
-    Inside the per-charger loop ``host._ev_device`` is that charger's
-    device, so the id is the key it is stored under. A legacy install
-    with no per-charger devices has no id to give.
+    ``dev`` is that charger's device, passed in by the per-charger loop
+    (#1462: no swap, and no fallback to the host's active pointer). A
+    legacy install with no per-charger devices has no id to give.
     """
-    dev = getattr(host, "_ev_device", None)
     for cid, candidate in (getattr(host, "_ev_devices", None) or {}).items():
         if candidate is dev:
-            return cid
+            return cast("Optional[str]", cid)
     return getattr(dev, "device_id", None)
 
 
-def _charger_grid_rate(host: Any) -> Any:
+def _charger_grid_rate(host: Any, dev: Any = None) -> Any:
     """(#1417) What THIS charger's grid kWh cost now, per kWh.
 
     A charger may buy on its own tariff (a Messkonzept 12 cascade: the car
@@ -393,7 +459,8 @@ def _charger_grid_rate(host: Any) -> Any:
     No own tariff, or none readable: the house rate, read as before.
     """
     house = getattr(getattr(host, "_energy_calculator", None), "_import_rate", 0.0)
-    dev = getattr(host, "_ev_device", None)
+    # (#1462) the device it is given; none → the house rate, never the
+    # host's active pointer
     controller = getattr(host, "_surplus_controller", None)
     tariffs = getattr(controller, "device_tariffs", None)
     if dev is None or tariffs is None:
@@ -411,43 +478,48 @@ def _charger_grid_rate(host: Any) -> Any:
     return float(price)
 
 
-def _charger_meter_entity(host: Any, key: str) -> Optional[str]:
+def _charger_meter_entity(host: Any, key: str, dev: Any = None) -> Optional[str]:
     """(#1024) THIS charger's own meter entity for ``key``.
 
     Per-charger config first; the top-level keys belong to the primary
     charger only (the #639 convention), never to its siblings."""
     cfg = getattr(host, "config", None) or {}
     chargers = cfg.get("ev_chargers") or []
-    cid = _session_charger_id(host)
+    cid = _session_charger_id(host, dev)
+    per: dict[str, Any]
     per = next((c for c in chargers if c.get("id") == cid), {}) or {}
     is_primary = not chargers or (chargers[0].get("id") == cid)
     return per.get(key) or (cfg.get(key) if is_primary else None)
 
 
-def _charger_meter_readings(host: Any):
+def _charger_meter_readings(host: Any, dev: Any = None) -> tuple[float | None, float | None]:
     """(#1024) THIS charger's own meters, in kWh, or None when unknown or
     unreadable this cycle: (session counter, lifetime counter)."""
     from .units import energy_state_to_kwh
 
-    def _read(key):
-        entity = _charger_meter_entity(host, key)
+    def _read(key: str) -> float | None:
+        entity = _charger_meter_entity(host, key, dev)
         if not entity:
             return None
         hass = getattr(host, "hass", None)
         try:
-            return energy_state_to_kwh(hass.states.get(entity), default=None)
+            return energy_state_to_kwh(hass.states.get(entity), default=None)  # type: ignore[union-attr]  # a None raises and is caught below
         except Exception:  # noqa: BLE001 — an unreadable meter is "no reading"
             return None
 
     return _read("ev_session_energy_sensor"), _read("ev_total_energy_sensor")
 
 
-def _finished_session_record(host: Any) -> dict:
+def _finished_session_record(host: Any, session: Any = None, dev: Any = None) -> dict[str, Any]:
     """(#1024) The stored shape of a finished session — everything the
     EV card's session list and the CSV export show."""
-    cid = _session_charger_id(host)
-    det = (getattr(host, "_ev_taper_detectors", None) or {}).get(cid)
-    if det is None:
+    cid = _session_charger_id(host, dev)
+    sd = session if session is not None else host._session_data
+    dets = getattr(host, "_ev_taper_detectors", None) or {}
+    det = dets.get(cid)
+    # (#1462) the host's primary detector only for a host with no per-charger
+    # detectors at all — never a sibling's answer for this charger
+    if det is None and not dets:
         try:
             det = host._ev_taper_detector
         except Exception:  # noqa: BLE001 — a bare double has no detector
@@ -455,22 +527,22 @@ def _finished_session_record(host: Any) -> dict:
     currency = getattr(getattr(getattr(host, "hass", None), "config", None),
                        "currency", None)
     return {
-        "timestamp": host._session_data.start_time,
+        "timestamp": sd.start_time,
         "end": dt_util.now().isoformat(),
         "charger_id": cid,
-        "energy_kwh": round(host._session_data.energy_kwh, 2),
-        "solar_share_pct": round(host._session_data.solar_share_pct, 1),
-        "cost": round(float(host._session_data.cost_chf or 0.0), 2),
+        "energy_kwh": round(sd.energy_kwh, 2),
+        "solar_share_pct": round(sd.solar_share_pct, 1),
+        "cost": round(float(sd.cost_chf or 0.0), 2),
         # (#1088) the session's grid CO2, kg
-        "co2_kg": round(float(getattr(host._session_data, "co2_kg", 0.0) or 0.0), 2),
+        "co2_kg": round(float(getattr(sd, "co2_kg", 0.0) or 0.0), 2),
         "currency": currency if isinstance(currency, str) else "",
-        "duration_min": round(host._session_data.duration_minutes, 1),
-        "energy_source": getattr(host._session_data, "energy_source", "sem_estimate"),
+        "duration_min": round(sd.duration_minutes, 1),
+        "energy_source": getattr(sd, "energy_source", "sem_estimate"),
         "taper_detected": bool(getattr(det, "full_detected", False)),
     }
 
 
-def _phase_by_current_ready(host, cid: str, device, now: float) -> bool:
+def _phase_by_current_ready(host: Any, cid: str, device: Any, now: float) -> bool:
     """(#1015) Can this charger's phases be set by one current per phase?
 
     The builder wires it when the service is there at start-up; an
@@ -502,7 +574,7 @@ def _phase_by_current_ready(host, cid: str, device, now: float) -> bool:
 PHASE_STATE_SHARED_CIRCUIT = "shared_circuit"
 
 
-def _phase_circuit_shared(host, cid: str, device, now: float) -> bool:
+def _phase_circuit_shared(host: Any, cid: str, device: Any, now: float) -> bool:
     """(#1015) Is this charger's per-phase limit shared with another SEM
     charger? Then it does not switch phases by current, and its status says
     so (``shared_circuit``). Asked once a minute; the answer is kept."""
@@ -533,7 +605,186 @@ def _phase_circuit_shared(host, cid: str, device, now: float) -> bool:
     return False
 
 
-class EVControlMixin:
+
+def _track_session(host: Any, power: PowerReadings, power_flows: PowerFlows,
+                   plug_known: bool, *, dev: Any, session: Any,
+                   last_connected: bool, connected: bool) -> tuple[Any, bool]:
+    """Track per-session energy, cost, and source attribution for ONE charger.
+
+    Runs every cycle. Detects session start (this charger's power > 50 W),
+    accumulates solar/grid/battery energy from power flows, calculates cost
+    and solar share. Session ends when this charger's car disconnects (data
+    kept for display). Returns ``(session, last_connected)``.
+
+    Args:
+        power: Current sensor readings.
+        power_flows: Instantaneous power flow split for this charger.
+        plug_known: (#1153) False for a charger with no plug sensor of
+            its own: its "no car" only means its draw stopped, so the
+            session is not ended on it.
+        dev, session, last_connected, connected: THIS charger's device,
+            session, plug state last cycle and confirmed plug state now.
+    """
+    update_interval = host.config.get("update_interval", DEFAULT_UPDATE_INTERVAL)
+    hours = update_interval / 3600.0
+
+    # Detect session end: EV was connected, now disconnected.
+    # (#753 / #638) ``connected`` is already the CONFIRMED
+    # answer — ``_confirm_ev_connection`` debounced it at the top of the
+    # cycle (never inside the boot warm-up: PROD 2026-08-11, a restart's
+    # warm-up 'unplug' finalized a 6 kWh session and restarted it at
+    # 1.6 kWh; and only after three consecutive disconnected cycles,
+    # absorbing the KEBA UDP blip family #35/#595). Debouncing again
+    # here would cost a real unplug six cycles and split the cycle's one
+    # answer back in two, which is the bug that moved it to the source.
+    # (#1153) Unknown is not gone: a charger with no plug sensor reads
+    # "no car" three cycles after its draw stops, which is a pause, not
+    # an unplug. Its session is not ended on it.
+    if last_connected and not connected and plug_known:
+        # Session ended — update lifetime stats and keep data for display
+        if session.active and session.energy_kwh > 0.1:
+            if host._storage:
+                host._storage.update_lifetime_ev_stats(
+                    session_energy=session.energy_kwh,
+                    solar_energy=session.solar_energy_kwh,
+                    grid_energy=session.grid_energy_kwh,
+                    battery_energy=session.battery_energy_kwh,
+                    cost=session.cost_chf,
+                )
+                _LOGGER.info(
+                    "Session ended: %.1fkWh (%.0f%% solar), lifetime: %s",
+                    session.energy_kwh,
+                    session.solar_share_pct,
+                    host._storage.get_lifetime_ev_stats(),
+                )
+        # (#1024) The session record — ONE writer, here, where the
+        # session ends with THIS charger's data passed in. It used to
+        # be written from ``_update_ev_intelligence`` on the fleet-wide
+        # disconnect with the primary's data, so a second charger's
+        # sessions were never recorded.
+        # Only a session that is still ACTIVE ends here. A finished
+        # session's data is kept for display, so gating on energy alone
+        # re-recorded it on every later plug + unplug without a charge —
+        # the old writer's bug, every August session stored twice.
+        if (session.active and session.energy_kwh > 0
+                and host._storage):
+            host._storage.add_session_to_history(
+                _finished_session_record(host, session, dev))
+        session.active = False
+        last_connected = False
+        return session, last_connected
+
+    last_connected = connected
+
+    # Detect session start: EV charging and no active session.
+    # v1.6.8: per-charger power. The per-charger loop passes THIS
+    # charger's device and session (#1462), so the start-detection
+    # threshold keys off THIS charger's draw, not the fleet sum.
+    this_power_w = host._this_charger_power(dev, power)
+    if this_power_w > 50 and not session.active:
+        session = SessionData(
+            active=True,
+            start_time=dt_util.now().isoformat(),
+        )
+
+    if not session.active:
+        return session, last_connected
+
+    # (#1024) The flows say how this cycle's draw SPLITS. They do not
+    # say how much it was: on PROD they covered 69–90 % of KEBA's own
+    # session meter. The total comes from the charger's meter
+    # (session_energy.step); the split is scaled up to it.
+    solar_increment = power_flows.solar_to_ev * hours / 1000.0
+    grid_increment = power_flows.grid_to_ev * hours / 1000.0
+    battery_increment = power_flows.battery_to_ev * hours / 1000.0
+
+    # Cost: direct grid at the current import rate, battery-sourced at
+    # what its stored energy cost to put in — the provenance pool's rate,
+    # the same one the battery savings price from. (#793: this increment
+    # was priced at ZERO, so a car charged off a grid-filled battery
+    # looked free while the grid purchase sat in the import cost.)
+    # (#1417) "The current import rate" is THIS charger's: its own
+    # tariff when it has one, else the house's.
+    import_rate = _charger_grid_rate(host, dev)
+    cost_increment = (
+        grid_increment * import_rate
+        + battery_increment * host._energy_calculator.ev_battery_cost_rate()
+    )
+
+    from .session_energy import seed_from_legacy, step as _session_step
+    sd = session
+    if not isinstance(getattr(sd, "meter", None), dict):
+        sd.meter = {}
+    if not sd.meter and sd.energy_kwh > 0:
+        seed_from_legacy(sd.meter, sd.energy_kwh, sd.solar_energy_kwh,
+                         sd.grid_energy_kwh, sd.battery_energy_kwh, sd.cost_chf)
+    session_kwh, lifetime_kwh = _charger_meter_readings(host, dev)
+    # (#1101) …less a lifetime step this cycle that no box drew, and
+    # without a rise the step check has not seen yet.
+    lifetime_entity = _charger_meter_entity(host, "ev_total_energy_sensor", dev)
+    not_drawn = getattr(host._energy_calculator,
+                        "ev_counter_step_not_drawn", None)
+    lifetime_skip = not_drawn(lifetime_entity) if not_drawn else None
+    judged = getattr(host._energy_calculator, "ev_counter_judged_kwh", None)
+    held = judged(lifetime_entity, lifetime_kwh) if judged else None
+    if isinstance(held, (int, float)) and not isinstance(held, bool):
+        lifetime_kwh = held
+    totals = _session_step(
+        sd.meter,
+        solar_kwh=solar_increment, grid_kwh=grid_increment,
+        battery_kwh=battery_increment, cost=cost_increment,
+        power_w=this_power_w, hours=hours,
+        session_meter_kwh=session_kwh, lifetime_meter_kwh=lifetime_kwh,
+        import_rate=import_rate, lifetime_skip=lifetime_skip,
+    )
+    sd.energy_kwh = totals.energy_kwh
+    sd.solar_energy_kwh = totals.solar_kwh
+    sd.grid_energy_kwh = totals.grid_kwh
+    sd.battery_energy_kwh = totals.battery_kwh
+    sd.cost_chf = totals.cost
+    sd.energy_source = totals.source
+    # (#1088) CO2 of the car's grid energy: this cycle's grid kWh at the
+    # grid's intensity now (the live reading when the CO2 soak flag is
+    # on, else the fixed average — the same rule as the CO2-avoided
+    # books). Energy-weighted: the session's grid kWh times the mean
+    # intensity over the kWh it drew, so a meter-corrected total keeps
+    # the right weight.
+    try:
+        kg_now = host._energy_calculator.grid_co2_kg_now()
+        if grid_increment > 0:
+            sd.meter["flow_co2_kg"] = sd.meter.get("flow_co2_kg", 0.0) + grid_increment * kg_now
+            sd.meter["flow_co2_grid_kwh"] = sd.meter.get("flow_co2_grid_kwh", 0.0) + grid_increment
+        g = sd.meter.get("flow_co2_grid_kwh", 0.0)
+        mean_kg = (sd.meter.get("flow_co2_kg", 0.0) / g) if g > 0 else kg_now
+        sd.co2_kg = round(max(0.0, float(sd.grid_energy_kwh or 0.0)) * mean_kg, 3)
+    except Exception:  # noqa: BLE001 — CO2 is reporting; never costs a session
+        pass
+
+    # Solar share
+    if session.energy_kwh > 0:
+        session.solar_share_pct = round(
+            session.solar_energy_kwh / session.energy_kwh * 100, 1
+        )
+
+    # Duration and average power
+    try:
+        from datetime import datetime
+        start = datetime.fromisoformat(session.start_time)
+        now = dt_util.now()
+        session.duration_minutes = round(
+            (now - start).total_seconds() / 60.0, 1
+        )
+    except (ValueError, TypeError):
+        pass
+
+    if session.duration_minutes > 0:
+        session.avg_power_w = round(
+            session.energy_kwh * 60000.0 / session.duration_minutes, 0
+        )
+    return session, last_connected
+
+
+class EVControlMixin(_TypedHost):
     """EV control methods for SEMCoordinator.
 
     Expects the coordinator to have these attributes:
@@ -544,13 +795,19 @@ class EVControlMixin:
     - config, hass
     """
 
-    def _get_active_charger_config(self) -> dict:
+    def _get_active_charger_config(self) -> dict[str, Any]:
         """Get config dict for the currently active charger (#193).
 
         Returns the per-charger config from ev_chargers[] if available,
         otherwise an empty dict (caller falls back to global config).
         """
-        ev_device = getattr(self, '_ev_device', None)
+        return self._charger_config_for(getattr(self, '_ev_device', None))
+
+    def _charger_config_for(self, ev_device: Any) -> dict[str, Any]:
+        """(#1462) The ev_chargers[] row of THIS device, else ``{}``.
+
+        Keyed on the device it is given, never on the host's active
+        pointer, so a loop over the chargers reads each one's own row."""
         if ev_device is None:
             return {}
         device_id = getattr(ev_device, 'device_id', None)
@@ -559,10 +816,10 @@ class EVControlMixin:
         ev_chargers = self.config.get("ev_chargers", [])
         for cfg in ev_chargers:
             if cfg.get("id") == device_id:
-                return cfg
+                return cast("dict[str, Any]", cfg)
         return {}
 
-    def _tariff_optimized_for(self, charger_cfg: dict) -> bool:
+    def _tariff_optimized_for(self, charger_cfg: dict[str, Any]) -> bool:
         """True when this charger's mode defers to cheap tariff windows.
 
         Post-#277 Phase C: derived from the named ``charge_mode``
@@ -589,12 +846,12 @@ class EVControlMixin:
             hass, self.config, charger_cfg,
         ) in MODE_USES_TARIFF
 
-    def _charger_target_time(self, charger_cfg: dict) -> str:
+    def _charger_target_time(self, charger_cfg: dict[str, Any]) -> str:
         """Per-charger ``HH:MM`` charge-by deadline (#246), or global / default
         — the one resolver's answer (#1023)."""
         return departure_hhmm(charger_cfg, self.config)
 
-    def _departure_gap_for(self, charger_cfg: dict, now: Optional[datetime] = None) -> bool:
+    def _departure_gap_for(self, charger_cfg: dict[str, Any], now: Optional[datetime] = None) -> bool:
         """(#1308) In the hours after the night end and before this charger's
         departure, with *Finish by departure* on: the one time a plan is made
         by day. Shut at night (the night path owns it), for a mode that never
@@ -626,7 +883,7 @@ class EVControlMixin:
         return next_open is not None and departure <= next_open
 
     def _compute_night_plan(
-        self, charger_cfg: dict, remaining_to_min_kwh: float, energy: Any = None,
+        self, charger_cfg: dict[str, Any], remaining_to_min_kwh: float, energy: Any = None,
         *, night_over: bool = False,
     ) -> NightChargePlan:
         """Build the per-charger night charge plan (deadline + tariff) (#246/#247).
@@ -638,7 +895,7 @@ class EVControlMixin:
         """
         cfg = charger_cfg or {}
 
-        def _pc(key, default):
+        def _pc(key: str, default: int) -> Any:
             v = cfg.get(key)
             return v if v is not None else self.config.get(key, default)
 
@@ -734,6 +991,22 @@ class EVControlMixin:
         # own price flapping, and plan blocks do not flap — the packer's
         # min_run/min_gap quantization protects the contactor instead.
         now = dt_util.now()
+        _deadline_at = departure_for(
+            cfg, now, self.config,
+            calendar_next=_calendar_next_for(self, str(cfg.get("id") or "")))
+        # (#1456) where the tariff changes inside an hour, up to the later
+        # of the departure and a day and a half: the hold-through-dear-hours
+        # rule reads each part, not the hour's start. Only that rule reads
+        # them, and only in a cheap-hours mode.
+        _level_edges: Sequence[Any]
+        _level_edges = ()
+        if tariff_optimized:
+            from .day_ledger import tariff_edges
+            _horizon = now + timedelta(hours=36)
+            if isinstance(_deadline_at, datetime) and _deadline_at > _horizon:
+                _horizon = _deadline_at
+            _level_edges = tariff_edges(
+                getattr(self, "_tariff_provider", None), now, _horizon)
         plan = plan_night_charge(
             now=now,
             remaining_to_min_kwh=remaining_to_min_kwh,
@@ -753,9 +1026,8 @@ class EVControlMixin:
                 getattr(self, "_tariff_provider", None)).hold_level_at_fn(),  # (#1372, #1387)
             # (#1023) The next departure as a moment: a weekday's time may
             # be more than a day away.
-            deadline_at=departure_for(
-                cfg, now, self.config,
-                calendar_next=_calendar_next_for(self, str(cfg.get("id") or ""))),
+            deadline_at=_deadline_at,
+            level_edges=_level_edges,
             # (#1308) the charger's own switch; ``night_over`` says the
             # caller is in the gap after the night end.
             finish_by_departure=bool(cfg.get("finish_by_departure", False)),
@@ -766,7 +1038,7 @@ class EVControlMixin:
         )
         return plan
 
-    def _night_deliverable_kwh(self, charger_cfg: dict) -> float:
+    def _night_deliverable_kwh(self, charger_cfg: dict[str, Any]) -> float:
         """Energy tonight's window can deliver to this charger (#501).
 
         Hours from the night-window start to the charger's ``Charge by``
@@ -837,9 +1109,15 @@ class EVControlMixin:
 
         Reuses the learned hourly consumption pattern (ConsumptionPredictor) when
         it's trained — averaging the first ``window_hours`` of its 24h forecast,
-        which are the night hours — then falls back to the rolling monthly-average
-        daily home / 24h, then the config estimate. Pulled out so the
-        peak-aware night plan (#274/C1) sizes the charge rate from real data.
+        which are the night hours — then falls back to this month's home kWh
+        over the hours SEM booked them in, then the config estimate. Pulled
+        out so the peak-aware night plan (#274/C1) sizes the charge rate from
+        real data.
+
+        (#1508) The month's kWh were divided by the days since the 1st. On a
+        month SEM began late they cover far fewer: 25 hours of a 2 kW house
+        read 120 W on the 18th. A day of hours is the least that averages a
+        night with a day.
         """
         now = dt_util.now()
         predictor = getattr(self, "_predictor", None)
@@ -852,13 +1130,13 @@ class EVControlMixin:
                     return max(0.0, sum(window) / len(window))
             except Exception:
                 pass
-        day = now.day
-        if energy is not None and day >= 7 and getattr(energy, "monthly_home", 0) > 0:
-            return max(0.0, energy.monthly_home / day / 24.0 * 1000.0)
+        hours = getattr(energy, "monthly_hours", 0.0) if energy is not None else 0.0
+        if hours >= MIN_MONTH_HOURS and getattr(energy, "monthly_home", 0) > 0:
+            return max(0.0, energy.monthly_home / hours * 1000.0)
         return max(0.0, self.config.get("daily_home_consumption_estimate", 18.0) / 24.0 * 1000.0)
 
     async def _maybe_warn_unreachable_deadline(
-        self, cid: str, charger_cfg: dict, plan: NightChargePlan,
+        self, cid: str, charger_cfg: dict[str, Any], plan: NightChargePlan,
     ) -> None:
         """Notify (once) when a charge target can't be met by its deadline (#246).
 
@@ -933,7 +1211,7 @@ class EVControlMixin:
         if sig is None or not getattr(sig, "active", False):
             return None
         try:
-            cap = float(getattr(sig, "cap_kw", None))
+            cap = float(getattr(sig, "cap_kw", None))  # type: ignore[arg-type]  # a None raises and is caught below
         except (TypeError, ValueError):
             return None
         return cap if cap > 0 else None
@@ -975,7 +1253,8 @@ class EVControlMixin:
         everything forward-looking — the night ledger's headroom AND the EV's
         peak-managed rate — sizes against this ONE number. Two copies of the
         subtraction is how the plan and the EV drifted a hysteresis band
-        apart (one-gate build, 2026-08-11).
+        apart (one-gate build, 2026-08-11). (#1559) The live slot allowance
+        now takes the same subtraction, from ``peak_guard.below_shed_trigger_w``.
 
         Semantics carried over from the ledger's inline block:
         ``math.inf`` (unlimited) passes through; 0 stays 0 (the packer's
@@ -1000,11 +1279,10 @@ class EVControlMixin:
             if cap is not None:
                 peak_w = (cap * 1000.0 if peak_w <= 0.0
                           else min(peak_w, cap * 1000.0))
-        if peak_w > 0.0 and math.isfinite(peak_w):
-            hyst_w = float(self.config.get(
-                "peak_hysteresis", DEFAULT_PEAK_HYSTERESIS) or 0.0) * 1000.0
-            peak_w = max(1.0, peak_w - hyst_w)
-        return peak_w
+        # (#1559) the one subtraction, shared with the live slot allowance
+        from .peak_guard import below_shed_trigger_w
+        return below_shed_trigger_w(peak_w, float(self.config.get(
+            "peak_hysteresis", DEFAULT_PEAK_HYSTERESIS) or 0.0))
 
     def _peak_limit_unlimited(self) -> bool:
         """True when this install declared it has no grid ceiling (#716).
@@ -1192,6 +1470,7 @@ class EVControlMixin:
         first few attempts and a re-plug starts fresh. Charger-agnostic; does
         not depend on SOC estimation.
         """
+        ev: Any
         ev = self._ev_device
         if not ev._session_active:
             return False
@@ -1205,11 +1484,13 @@ class EVControlMixin:
             if getattr(self, "_ev_charge_refused", False):
                 return False
             if self._ev_stalled_since is None:
+                self._ev_stalled_since: float | None
                 self._ev_stalled_since = dt_util.now().timestamp()
                 return False
             if dt_util.now().timestamp() - self._ev_stalled_since > 30:
                 self._ev_stalled_since = None
                 max_attempts = int(self.config.get("ev_max_reenable_attempts", 3))
+                self._ev_reenable_attempts: int
                 self._ev_reenable_attempts = getattr(self, "_ev_reenable_attempts", 0) + 1
                 if self._ev_reenable_attempts > max_attempts:
                     # (#983) Car keeps declining. Why is the car's to say —
@@ -1238,7 +1519,7 @@ class EVControlMixin:
         return False
 
     async def _police_opted_out_charger(
-        self, cid: str, ev_dev, charger_cfg: dict, power,
+        self, cid: str, ev_dev: Any, charger_cfg: dict[str, Any], power: PowerReadings,
     ) -> None:
         """Police a charger the #193 night gate is about to skip (#740).
 
@@ -1324,7 +1605,8 @@ class EVControlMixin:
         # (#1153) …and an unknown plug is not a departure the reconciler
         # parks on.
         from .ev_availability import (
-            charger_power_known, charger_state, has_plug_sensor,
+            charger_power_known, charger_power_raw_w, charger_state,
+            has_plug_sensor,
         )
         _config = getattr(self, "config", {}) or {}
         _connected = charger_state(cid, power, _config, "connected")
@@ -1335,22 +1617,30 @@ class EVControlMixin:
             charging=charger_state(cid, power, _config, "charging"),
             plug_known=_connected or has_plug_sensor(charger_cfg, _config),
             power_known=charger_power_known(cid, power),     # (#1422)
+            # (#1425) a start shows in the raw read first; (#1515) a "no
+            # draw" is kept for the dark spell only with this cycle's read
+            power_raw_w=charger_power_raw_w(cid, power),
         )
+        # (#1460) The yield goes in like on the main path: actuate() stamps
+        # it on the device every call, so a call without it erased the yield
+        # and the stop below went out to a charger another party steers.
+        _yields = getattr(self, "external_yielding", None)
         await actuate(
             decision, adapter, cp, reconciler,
             observer=self._observer_mode,
             controller=self._surplus_controller,
+            yielded=bool(callable(_yields) and _yields(f"charger:{cid}")),
         )
 
-    async def _phase_switch_tick(self, cid: str, charger_cfg: dict,
-                                 decision, cp, now: float,
+    async def _phase_switch_tick(self, cid: str, charger_cfg: dict[str, Any],
+                                 decision: Any, cp: ChargerPower, now: float,
                                  setpoint_a: int = 0,
-                                 peak_allowed_w=None,
-                                 device=None,
+                                 peak_allowed_w: Any = None,
+                                 device: Any = None,
                                  is_night: bool = False,
-                                 source_code=None,
-                                 leg_phases=None,
-                                 adapter=None):
+                                 source_code: str | None = None,
+                                 leg_phases: int | None = None,
+                                 adapter: ChargerAdapter | None = None) -> Any:
         """(#804 Phase B/C) One cycle of the phase model for this charger.
 
         ``adapter`` (#1423): this charger's adapter, asked whether it draws
@@ -1365,6 +1655,7 @@ class EVControlMixin:
         switch turns into runs behind the same observer seam as every
         actuation: observer mode logs the WOULD and touches nothing.
         """
+        entity: Any
         entity = charger_cfg.get("ev_phase_switch_entity")
         # (#1015) No entity to name, but the charger takes one current per
         # phase through a service: the same verb, written by the device.
@@ -1400,7 +1691,7 @@ class EVControlMixin:
             PhaseAutoPlanner, PhaseSwitchSequencer,
         )
         from .ev_phases import (
-            ONE_PHASE_CAR_CYCLES, ONE_PHASE_DRAW_TOLERANCE,
+            ONE_PHASE_CAR_CYCLES,
             PHASE_BELIEF_ABSENCE_S, PHASE_REST_SWITCHES_PER_DAY,
             PHASE_BELIEF_UNPLUG_S, PHASE_LEG_FLOW_W, PHASE_VALUES_STRIKES,
             active_phases, entity_bounds, estimate_active_phases,
@@ -1442,13 +1733,20 @@ class EVControlMixin:
         _capable[cid] = bool(ready)
 
         if getattr(self, "_phase_sequencers", None) is None:
+            self._phase_sequencers: dict[str, Any]
             self._phase_sequencers = {}
+            self._phase_planners: dict[str, Any]
             self._phase_planners = {}
+            self._phase_believed: dict[str, Any]
             self._phase_believed = {}
+            self._phase_conn_memo: dict[str, Any]
             self._phase_conn_memo = {}
             self._phase_switch_states = {}
         set_by_sem = _phase_state(self, "_phase_set_by_sem")
         grid_phases = _phase_state(self, "_phase_grid_phases")
+        # (#1475) a belief taken from the charger's own reading, not from a
+        # draw or a switch SEM made: it follows the reading
+        belief_read = _phase_state(self, "_phase_belief_read")
 
         # (#1412) The belief belongs to one plug-in and to a tick that looks
         # every cycle. It was never cleared: a one-phase car left, a
@@ -1480,6 +1778,7 @@ class EVControlMixin:
         # floor turned the flag off on the dark 0 W); a live power reading
         # keeps deciding as before. ``at_rest`` is a reading that says
         # nothing flows; a draw seen wins over ``blind``.
+        draws: bool | None
         draws = False
         if adapter is not None:
             from .charger_reconciler import charger_draws
@@ -1540,6 +1839,12 @@ class EVControlMixin:
                 self._phase_contradictions.pop(cid, None)
         self._phase_conn_memo[cid] = cp.connected
 
+        # (#1494) The current the charger ran on last cycle: an estimate
+        # needs the draw read at the amps it is divided by (below).
+        _offers = _phase_state(self, "_phase_offer_seen")
+        offer_before = _offers.get(cid)
+        _offers[cid] = int(setpoint_a or 0)
+
         # (#1407) Off sends nothing (#898), and a phase switch is a command
         # too: in Auto the 0 W an Off charger is offered asked for one phase,
         # and the switch went out while another system ran the box. With no
@@ -1557,7 +1862,9 @@ class EVControlMixin:
             if r.believed_phases is not None:
                 self._phase_believed[cid] = r.believed_phases
                 set_by_sem[cid] = r.believed_phases
+                belief_read.pop(cid, None)
                 if getattr(self, "_phase_contradictions", None) is None:
+                    self._phase_contradictions: dict[str, Any]
                     self._phase_contradictions = {}
                 held = self._phase_contradictions.setdefault(
                     cid, {"target": None, "count": 0, "last_asserted": None})
@@ -1594,21 +1901,63 @@ class EVControlMixin:
         # readings — live on PROD the belief drifted to 2 during the stop
         # ramp. The plan's settle-window rule applies to stopping too.
         seq_idle = getattr(self._phase_sequencers.get(cid), "_state", "idle") == "idle"
+        # (#1015) The box's own answer, where it has one: 1 or 3 it took,
+        # None when that cannot be read (then the measured draw decides).
+        readback = device.phase_readback() if by_current else None
+        # (#1475) What the charger is SET to, by its own reading: the
+        # switch's value, or the per-phase limit it reports (#1015).
+        set_to = readback if by_current else _switch_setting(
+            self, entity, v1, v3)
+        if set_to not in (1, 3):
+            set_to = None
+        # (#1494) The draw is divided by the amps it was drawn at. The
+        # power is a median of the last three reads, so after SEM changes
+        # the current it still shows the old one for two cycles: 2300 W
+        # read against a new 6 A said two phases on a box set to one, and
+        # 16 A down to 6 A said three. So the draw is divided by the
+        # setpoint the charger runs on, once it stood the cycle before too
+        # — not by this cycle's command, which a device may also clamp (an
+        # entity's range, a hardware maximum). A setpoint that just moved
+        # waits. A charger that reports no setpoint (always 0) is read
+        # against the command, as before; a 0 just after a setpoint is
+        # SEM's own stop, and waits like a change. (A reading that lags one
+        # more cycle is still misread; the tolerance and the rest rule below
+        # catch its end.)
+        _setpoint = int(setpoint_a or 0)
+        amps_moving = False
+        if amps_for_estimate:
+            amps_moving = offer_before not in (None, _setpoint)
+            if _setpoint and not amps_moving:
+                amps_for_estimate = _setpoint
+        if amps_moving:
+            amps_for_estimate = None
+        # (#1494) SEM's own switch the charger has not shown yet: its
+        # setting reads the old count (a cloud report, a select that lags)
+        # and says nothing about the phases now.
+        _pending = ((getattr(self, "_phase_contradictions", None) or {})
+                    .get(cid) or {}).get("last_asserted")
+        set_to_now = set_to if _pending in (None, set_to) else None
         est = None
         if amps_for_estimate and seq_idle:
+            # (#1412, #1494) The belief sizes the amps, so an ambiguous 2
+            # costs a charge: it reads from 5 % over nameplate, and one
+            # phase on a 245 V grid draws more than that. A charge known to
+            # run on one phase stays there while its draw fits one phase
+            # with tolerance — SEM believes one, or the charger's own
+            # setting reads one. Before, only SEM's belief counted: after a
+            # restart, or once a 2 was held, a box set to one phase read 2
+            # on every draw.
             est = estimate_active_phases(
-                cp.power_w, int(amps_for_estimate), voltage)
-            # (#1412) The belief now sizes the amps, so an ambiguous 2 costs
-            # a charge: it reads from 5 % over nameplate, and one phase on a
-            # 245 V grid draws more than that. A charge SEM believes on one
-            # phase stays there while its draw fits one phase with tolerance.
-            if (est == 2 and self._phase_believed.get(cid) == 1
-                    and float(cp.power_w or 0.0) <= (
-                        ONE_PHASE_DRAW_TOLERANCE
-                        * int(amps_for_estimate) * voltage)):
-                est = 1
+                cp.power_w, int(amps_for_estimate), voltage,
+                one_phase=(self._phase_believed.get(cid) == 1
+                           or set_to_now == 1))
             if est is not None:
                 self._phase_believed[cid] = est
+                # (#1475) a draw that says another count than the reading
+                # ends a belief read from it; one that agrees keeps it read,
+                # so a later change in the charger's app is still followed
+                if est != set_to:
+                    belief_read.pop(cid, None)
                 # The draw says another count than SEM set: the count is the
                 # car's (or the charger's own), no longer SEM's choice.
                 if set_by_sem.get(cid) not in (None, est):
@@ -1626,9 +1975,42 @@ class EVControlMixin:
             self._phase_contradictions = {}
         contra = self._phase_contradictions.setdefault(
             cid, {"target": None, "count": 0, "last_asserted": None})
-        # (#1015) The box's own answer, where it has one: 1 or 3 it took,
-        # None when that cannot be read (then the measured draw decides).
-        readback = device.phase_readback() if by_current else None
+        # (#1475) Nothing known — after a restart, an unplug, an hour unseen
+        # — took the configured count, not what the charger is set to. A
+        # one phase SEM wrote before a restart stayed on the box, SEM priced
+        # three, and the night charge ran at a third of the plan. So a
+        # charger set to another count than configured is believed on that
+        # count. One set to the configured count changes nothing: it stays
+        # unknown, and the planner's idle start (#1412) keeps its rule.
+        # A belief read this way follows the reading until a draw or a
+        # switch SEM made says more: set back to the configured count in the
+        # charger's app, it is unknown again (priced on one phase, three
+        # would draw three times the plan). An unclear reading keeps it.
+        # Never while a switch is in flight: its settle says what SEM set.
+        # The reading is no check of a switch SEM made before the belief
+        # was dropped.
+        # (#1494) …and a 2 a draw left behind gives way to a charger set to
+        # one phase once the car rests. 2 is the draw's lower bound ("more
+        # than one"), no count a charger is set to: it priced the configured
+        # three, the phase guard read three, and the night return (it needs
+        # one phase) never came. A box set to one carries one; the next draw
+        # is measured again. A 3 stays: a box that did not take its setting.
+        if (seq_idle and set_to is not None
+                and (believed is None or belief_read.get(cid)
+                     or (believed == 2 and set_to_now == 1 and at_rest))):
+            read = None if set_to == _cfg_phases else set_to
+            if read is None and believed is not None:
+                self._phase_believed.pop(cid, None)
+                belief_read.pop(cid, None)
+                # the box now reads the configured count: a switch to it
+                # that a late report called "not switched" did take
+                if contra.get("target") == _cfg_phases:
+                    contra["count"] = 0
+            elif read is not None and read != believed:
+                self._phase_believed[cid] = read
+                belief_read[cid] = True
+                contra["last_asserted"] = None
+            believed = read
         if contra["last_asserted"] is not None and believed is not None \
                 and seq_idle and believed != contra["last_asserted"]:
             # a switch completed asserting X, measurement now says != X
@@ -1643,7 +2025,10 @@ class EVControlMixin:
             # yet". And the measured draw overrules it: a car drawing on the
             # phases SEM set proves the switch, whatever a stale sensor shows.
             waited = now - float(contra.get("asserted_at") or now)
-            if est == contra["last_asserted"] or waited < SETTLE_S:
+            # (#1494) a cycle whose draw waits for steady amps measured
+            # nothing: "could not read yet", never "no proof"
+            if (amps_moving or est == contra["last_asserted"]
+                    or waited < SETTLE_S):
                 pass
             else:
                 _LOGGER.info(
@@ -1656,12 +2041,15 @@ class EVControlMixin:
                     self._phase_believed[cid] = readback
                     believed = readback
                     set_by_sem.pop(cid, None)
+                    # (#1475) a belief from the box's report: it follows the
+                    # report, so a late one that catches up is not missed
+                    belief_read[cid] = True
         mode_val = str(charger_cfg.get("phase_mode") or "auto")
-        # (#1412) One phase by SEM's own choice: set by SEM in auto on a
-        # charger configured for three, and not contradicted by the draw.
-        own_one_phase = (
-            mode_val not in ("1", "3") and _cfg_phases == 3
-            and believed == 1 and set_by_sem.get(cid) == 1)
+        # (#1412) One phase by SEM's own choice (``_one_phase_is_sems``).
+        # A one-phase car is ruled out below.
+        own_one_phase = _one_phase_is_sems(
+            mode_val, _cfg_phases, believed, set_by_sem.get(cid),
+            _set_to_for_return(contra, _cfg_phases, set_to))
         grid_pays = _grid_pays(decision, source_code)
         # (#1412) A car that charges on one phase only. SEM switched up, the
         # draw said one, and it tried once more — two writes for nothing,
@@ -1676,8 +2064,7 @@ class EVControlMixin:
         # phase at the 1-phase setting says nothing about the car.
         car_one_phase = _phase_state(self, "_phase_car_one_phase")
         one_leg_cycles = _phase_state(self, "_phase_one_leg_cycles")
-        _set_to_three = set_at_start == 3 or (
-            not by_current and _switch_reads_three(self, entity, v3))
+        _set_to_three = set_at_start == 3 or set_to == 3
         if drawing and seq_idle and leg_phases == 3:
             one_leg_cycles[cid] = 0
             if car_one_phase.pop(cid, None):
@@ -1702,6 +2089,7 @@ class EVControlMixin:
             set_by_sem.pop(cid, None)
             own_one_phase = False
         if mode_val in ("1", "3"):
+            desired: int | None
             desired = int(mode_val)
             if contra["target"] != desired:
                 contra["target"], contra["count"] = desired, 0
@@ -1901,6 +2289,7 @@ class EVControlMixin:
                 cid, "switching" if sent else "WOULD switch (withheld)",
                 r.issue_switch, device.phase_service)
         elif r.issue_switch is not None:
+            value: Any
             value = v1 if r.issue_switch == 1 else v3
             cmd = phase_switch_command(entity, value, self.hass)
             if cmd is not None:
@@ -1928,25 +2317,12 @@ class EVControlMixin:
                         "OBSERVER · WOULD switch %s to %sp via %s.%s %s "
                         "(#804)", cid, r.issue_switch, domain, service, data)
                 else:
-                    _LOGGER.info(
-                        "#804 %s: switching to %sp via %s.%s %s",
-                        cid, r.issue_switch, domain, service, data)
-                    try:
-                        # OBSERVER-GATED: the phase switch is commanded from
-                        # the control loop, which sits above the device layer
-                        # and so cannot reach `ControllableDevice.send` (#855).
-                        # The `if self._observer_mode` branch above IS this
-                        # call's seam — keep them together, and never add an
-                        # un-gated hardware call beside it.
-                        await self.hass.services.async_call(
-                            domain, service, data, blocking=False)
-                        sent = True
-                        # (#1381 D25) booked only when it really went out
-                        if sent:
-                            planner.note_switched(now, at_rest=r.at_rest)
-                        _sent = True
-                    except Exception as e:  # noqa: BLE001 — surfaced, never fatal
-                        _refused = str(e) or type(e).__name__
+                    # (#1462) No seam, no write. Every charger device carries
+                    # ``send`` (the one hardware seam: observer, yield gate,
+                    # ledger); a raw service call here would skip the yield
+                    # gate and the ledger. A device without it is refused,
+                    # never written to.
+                    _refused = "no command seam"
 
         if (r.issue_switch is not None and not _sent and _refused is None
                 and not (bool(self._observer_mode)
@@ -2008,6 +2384,7 @@ class EVControlMixin:
         elif r.believed_phases is not None:
             self._phase_believed[cid] = r.believed_phases
             set_by_sem[cid] = r.believed_phases
+            belief_read.pop(cid, None)
             contra["last_asserted"] = r.believed_phases
             contra["asserted_at"] = now
         # (#1412) The phases tonight's grid charge will run on, for the plan
@@ -2016,8 +2393,23 @@ class EVControlMixin:
         # a grid charge is running on one phase right now, which is sized on
         # what it has.
         _b = self._phase_believed.get(cid)
-        _own_now = (mode_val not in ("1", "3") and _cfg_phases == 3
-                    and _b == 1 and set_by_sem.get(cid) == 1)
+        # (#1475) Not when the return was refused for good: nothing will
+        # switch, so the night is sized on what the charger has. And while
+        # SEM's own return is in flight, the night is the configured count
+        # (the box may read three before the settle sets the belief).
+        _try_now = _tries.get(cid) or {}
+        _return_refused = (
+            (bool(_try_now.get("gave_up"))
+             and _try_now.get("target") == _cfg_phases)
+            or (contra.get("target") == _cfg_phases
+                and int(contra.get("count") or 0) >= PHASE_NOT_TAKING_AFTER))
+        _own_now = not _return_refused and (
+            _one_phase_is_sems(
+                mode_val, _cfg_phases, _b, set_by_sem.get(cid),
+                _set_to_for_return(contra, _cfg_phases, set_to),
+                car_one_phase=bool(car_one_phase.get(cid)))
+            or (mode_val not in ("1", "3")
+                and seq.pending == _cfg_phases))
         _grid_charge_now = (
             drawing and decision.intent is ChargerIntent.CHARGE_AT_AMPS
             and (is_night or grid_pays))
@@ -2072,7 +2464,7 @@ class EVControlMixin:
                 reason_code=RC.CHARGER_PHASE_SWITCH, reason_params={})
         return decision
 
-    def _this_charger_power(self, ev, power) -> float:
+    def _this_charger_power(self, ev: Any, power: PowerReadings) -> float:
         """Return the per-charger power reading in watts (#315 multi-charger fix).
 
         ``power.ev_power`` is the global SUM across all chargers in
@@ -2104,9 +2496,12 @@ class EVControlMixin:
         pcc = getattr(self, "_current_pcc", None)
         if (pcc is not None and pcc.ev_dev is ev
                 and pcc.this_power_w is not None):
-            return pcc.this_power_w
+            return cast(float, pcc.this_power_w)
         try:
-            charger_cfg = self._get_active_charger_config()
+            # (#1462) THIS device's row, not the host's active pointer: the
+            # session loop runs outside a PerChargerContext and passes each
+            # charger in turn.
+            charger_cfg = self._charger_config_for(ev)
             cps = charger_cfg.get("ev_charging_power_sensor") if charger_cfg else None
             if cps and self.hass is not None:
                 # #641 — was an exact-case ``== "kW"``, so a template/MQTT
@@ -2118,15 +2513,40 @@ class EVControlMixin:
                     return value
         except (AttributeError, ValueError, TypeError):
             pass
-        # Fallback: ``power.ev_power`` is already in watts (normalized by
-        # sensor_reader). Correct for single-charger; for multi-charger
-        # it's the sum (over-counts but only matters when no per-charger
-        # sensor is configured — rare).
-        # FLEET-READ: documented fallback when no per-charger sensor is
-        # configured; in multi-charger setups this code path is only
-        # reached when ``_get_active_charger_config`` lacks a
-        # ``ev_charging_power_sensor`` entry (rare).
-        return float(getattr(power, "ev_power", 0.0) or 0.0)
+        devices = getattr(self, "_ev_devices", None) or {}
+        if len(devices) <= 1:
+            # Fallback: ``power.ev_power`` is already in watts (normalized
+            # by sensor_reader). With one charger it IS this charger's draw.
+            # FLEET-READ: one charger — the fleet sum is this charger's draw.
+            return float(getattr(power, "ev_power", 0.0) or 0.0)
+        # (#1462) Several chargers and no row sensor for this one (a renamed
+        # or removed id, a row without the key): the fleet sum is a
+        # sibling's draw, never this charger's. Its own reading, else 0.
+        return self._own_power_or_zero(ev, power)
+
+    def _own_power_or_zero(self, ev: Any, power: PowerReadings) -> float:
+        """(#1462) A fleet member's draw without a row sensor: the reader's
+        per-charger value for its id, else its device's own power entity,
+        else 0 W — logged once per charger, never the fleet sum."""
+        cid = getattr(ev, "device_id", None)
+        per = getattr(power, "ev_power_per_charger", None) or {}
+        if cid in per:
+            return float(per[cid] or 0.0)
+        eid = getattr(ev, "power_entity_id", None)
+        if eid and self.hass is not None:
+            try:
+                value = power_state_to_watts(self.hass.states.get(eid))
+            except (AttributeError, ValueError, TypeError):
+                value = None
+            if value is not None:
+                return value
+        logged = self.__dict__.setdefault("_charger_power_fallback_logged", set())
+        if cid not in logged:
+            logged.add(cid)
+            _LOGGER.warning(
+                "Charger %s has no power reading of its own (no settings row "
+                "or sensor); its draw reads 0 W, not the fleet total", cid)
+        return 0.0
 
     def _confirm_ev_connection(self, power: PowerReadings) -> None:
         """(#638) Answer the plug question ONCE, for the whole cycle.
@@ -2150,7 +2570,9 @@ class EVControlMixin:
         from .ev_availability import confirm_connection
 
         if not hasattr(self, "_ev_conn_confirmed"):
+            self._ev_conn_confirmed: dict[str, Any]
             self._ev_conn_confirmed = {}
+            self._ev_conn_streak: dict[str, Any]
             self._ev_conn_streak = {}
         import time as _time
         _boot = getattr(self, "_boot_monotonic", None)
@@ -2178,175 +2600,31 @@ class EVControlMixin:
         power.ev_connected = fleet or any(confirmed_map.values())
 
     def _update_session_tracking(self, power: PowerReadings, power_flows: PowerFlows,
-                                 plug_known: bool = True) -> None:
-        """Track per-session energy, cost, and source attribution.
+                                 plug_known: bool = True, *, dev: Any = None,
+                                 session: Any = None, last_connected: Any = None,
+                                 connected: Any = None) -> tuple[Any, Any]:
+        """Track one charger's session: see ``_track_session``.
 
-        Runs every cycle. Detects session start (ev_power > 50W), accumulates
-        solar/grid/battery energy from power flows, calculates cost and solar
-        share. Session ends when EV disconnects (data kept for display).
-
-        Args:
-            power: Current sensor readings (ev_power, ev_connected).
-            power_flows: Instantaneous power flow distribution (solar/grid/battery to EV).
-            plug_known: (#1153) False for a charger with no plug sensor of
-                its own: its "no car" only means its draw stopped, so the
-                session is not ended on it.
+        (#1462) The per-charger loop passes THIS charger's device, session,
+        last plug state and plug answer, and stores what comes back — no
+        swap of the host's fields or of the shared ``power`` flags. Called
+        without them (a single legacy charger, the tests' doubles), it uses
+        and writes back the host's own fields, as before.
         """
-        update_interval = self.config.get("update_interval", DEFAULT_UPDATE_INTERVAL)
-        hours = update_interval / 3600.0
-
-        # Detect session end: EV was connected, now disconnected.
-        # (#753 / #638) ``power.ev_connected`` is already the CONFIRMED
-        # answer — ``_confirm_ev_connection`` debounced it at the top of the
-        # cycle (never inside the boot warm-up: PROD 2026-08-11, a restart's
-        # warm-up 'unplug' finalized a 6 kWh session and restarted it at
-        # 1.6 kWh; and only after three consecutive disconnected cycles,
-        # absorbing the KEBA UDP blip family #35/#595). Debouncing again
-        # here would cost a real unplug six cycles and split the cycle's one
-        # answer back in two, which is the bug that moved it to the source.
-        # (#1153) Unknown is not gone: a charger with no plug sensor reads
-        # "no car" three cycles after its draw stops, which is a pause, not
-        # an unplug. Its session is not ended on it.
-        if self._last_ev_connected and not power.ev_connected and plug_known:
-            # Session ended — update lifetime stats and keep data for display
-            if self._session_data.active and self._session_data.energy_kwh > 0.1:
-                if self._storage:
-                    self._storage.update_lifetime_ev_stats(
-                        session_energy=self._session_data.energy_kwh,
-                        solar_energy=self._session_data.solar_energy_kwh,
-                        grid_energy=self._session_data.grid_energy_kwh,
-                        battery_energy=self._session_data.battery_energy_kwh,
-                        cost=self._session_data.cost_chf,
-                    )
-                    _LOGGER.info(
-                        "Session ended: %.1fkWh (%.0f%% solar), lifetime: %s",
-                        self._session_data.energy_kwh,
-                        self._session_data.solar_share_pct,
-                        self._storage.get_lifetime_ev_stats(),
-                    )
-            # (#1024) The session record — ONE writer, here, where the
-            # session ends with THIS charger's data swapped in. It used to
-            # be written from ``_update_ev_intelligence`` on the fleet-wide
-            # disconnect with the primary's data, so a second charger's
-            # sessions were never recorded.
-            # Only a session that is still ACTIVE ends here. A finished
-            # session's data is kept for display, so gating on energy alone
-            # re-recorded it on every later plug + unplug without a charge —
-            # the old writer's bug, every August session stored twice.
-            if (self._session_data.active and self._session_data.energy_kwh > 0
-                    and self._storage):
-                self._storage.add_session_to_history(
-                    _finished_session_record(self))
-            self._session_data.active = False
-            self._last_ev_connected = False
-            return
-
-        self._last_ev_connected = power.ev_connected
-
-        # Detect session start: EV charging and no active session.
-        # v1.6.8: per-charger power. ``_update_session_tracking`` is called
-        # from inside the per-charger loop in ``coordinator.py:970``, after
-        # ``self._session_data`` has been swapped to this charger's
-        # ``SessionData`` instance — so the start-detection threshold must
-        # also key off THIS charger's draw, not the fleet sum.
-        this_power_w = self._this_charger_power(self._ev_device, power)
-        if this_power_w > 50 and not self._session_data.active:
-            self._session_data = SessionData(
-                active=True,
-                start_time=dt_util.now().isoformat(),
-            )
-
-        if not self._session_data.active:
-            return
-
-        # (#1024) The flows say how this cycle's draw SPLITS. They do not
-        # say how much it was: on PROD they covered 69–90 % of KEBA's own
-        # session meter. The total comes from the charger's meter
-        # (session_energy.step); the split is scaled up to it.
-        solar_increment = power_flows.solar_to_ev * hours / 1000.0
-        grid_increment = power_flows.grid_to_ev * hours / 1000.0
-        battery_increment = power_flows.battery_to_ev * hours / 1000.0
-
-        # Cost: direct grid at the current import rate, battery-sourced at
-        # what its stored energy cost to put in — the provenance pool's rate,
-        # the same one the battery savings price from. (#793: this increment
-        # was priced at ZERO, so a car charged off a grid-filled battery
-        # looked free while the grid purchase sat in the import cost.)
-        # (#1417) "The current import rate" is THIS charger's: its own
-        # tariff when it has one, else the house's.
-        import_rate = _charger_grid_rate(self)
-        cost_increment = (
-            grid_increment * import_rate
-            + battery_increment * self._energy_calculator.ev_battery_cost_rate()
-        )
-
-        from .session_energy import seed_from_legacy, step as _session_step
-        sd = self._session_data
-        if not isinstance(getattr(sd, "meter", None), dict):
-            sd.meter = {}
-        if not sd.meter and sd.energy_kwh > 0:
-            seed_from_legacy(sd.meter, sd.energy_kwh, sd.solar_energy_kwh,
-                             sd.grid_energy_kwh, sd.battery_energy_kwh, sd.cost_chf)
-        session_kwh, lifetime_kwh = _charger_meter_readings(self)
-        # (#1101) …less a lifetime step this cycle that no box drew, and
-        # without a rise the step check has not seen yet.
-        lifetime_entity = _charger_meter_entity(self, "ev_total_energy_sensor")
-        not_drawn = getattr(self._energy_calculator,
-                            "ev_counter_step_not_drawn", None)
-        lifetime_skip = not_drawn(lifetime_entity) if not_drawn else None
-        judged = getattr(self._energy_calculator, "ev_counter_judged_kwh", None)
-        held = judged(lifetime_entity, lifetime_kwh) if judged else None
-        if isinstance(held, (int, float)) and not isinstance(held, bool):
-            lifetime_kwh = held
-        totals = _session_step(
-            sd.meter,
-            solar_kwh=solar_increment, grid_kwh=grid_increment,
-            battery_kwh=battery_increment, cost=cost_increment,
-            power_w=this_power_w, hours=hours,
-            session_meter_kwh=session_kwh, lifetime_meter_kwh=lifetime_kwh,
-            import_rate=import_rate, lifetime_skip=lifetime_skip,
-        )
-        sd.energy_kwh = totals.energy_kwh
-        sd.solar_energy_kwh = totals.solar_kwh
-        sd.grid_energy_kwh = totals.grid_kwh
-        sd.battery_energy_kwh = totals.battery_kwh
-        sd.cost_chf = totals.cost
-        sd.energy_source = totals.source
-        # (#1088) CO2 of the car's grid energy: this cycle's grid kWh at the
-        # grid's intensity now (the live reading when the CO2 soak flag is
-        # on, else the fixed average — the same rule as the CO2-avoided
-        # books). Energy-weighted: the session's grid kWh times the mean
-        # intensity over the kWh it drew, so a meter-corrected total keeps
-        # the right weight.
-        try:
-            kg_now = self._energy_calculator.grid_co2_kg_now()
-            if grid_increment > 0:
-                sd.meter["flow_co2_kg"] = sd.meter.get("flow_co2_kg", 0.0) + grid_increment * kg_now
-                sd.meter["flow_co2_grid_kwh"] = sd.meter.get("flow_co2_grid_kwh", 0.0) + grid_increment
-            g = sd.meter.get("flow_co2_grid_kwh", 0.0)
-            mean_kg = (sd.meter.get("flow_co2_kg", 0.0) / g) if g > 0 else kg_now
-            sd.co2_kg = round(max(0.0, float(sd.grid_energy_kwh or 0.0)) * mean_kg, 3)
-        except Exception:  # noqa: BLE001 — CO2 is reporting; never costs a session
-            pass
-
-        # Solar share
-        if self._session_data.energy_kwh > 0:
-            self._session_data.solar_share_pct = round(
-                self._session_data.solar_energy_kwh / self._session_data.energy_kwh * 100, 1
-            )
-
-        # Duration and average power
-        try:
-            from datetime import datetime
-            start = datetime.fromisoformat(self._session_data.start_time)
-            now = dt_util.now()
-            self._session_data.duration_minutes = round(
-                (now - start).total_seconds() / 60.0, 1
-            )
-        except (ValueError, TypeError):
-            pass
-
-        if self._session_data.duration_minutes > 0:
-            self._session_data.avg_power_w = round(
-                self._session_data.energy_kwh * 60000.0 / self._session_data.duration_minutes, 0
-            )
+        explicit = session is not None
+        if dev is None:
+            dev = getattr(self, "_ev_device", None)
+        if session is None:
+            session = self._session_data
+        if last_connected is None:
+            last_connected = self._last_ev_connected
+        if connected is None:
+            connected = power.ev_connected
+        session, last_connected = _track_session(
+            self, power, power_flows, plug_known,
+            dev=dev, session=session, last_connected=last_connected,
+            connected=bool(connected))
+        if not explicit:
+            self._session_data = session
+            self._last_ev_connected = last_connected
+        return session, last_connected

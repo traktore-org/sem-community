@@ -49,7 +49,6 @@ def _mock(**kw):
     d.status = MagicMock()
     d.control_mode = kw.get("control_mode", DeviceControlMode.SURPLUS)
     d._sem_owned = kw.get("sem_owned", True)
-    d.is_deadline_approaching = False
     d._offpeak_forced = False
     d._offpeak_forced_date = None
     d._batt_overnight_forced = kw.get("_batt_overnight_forced", False)

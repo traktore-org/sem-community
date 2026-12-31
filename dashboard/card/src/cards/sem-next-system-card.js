@@ -31,7 +31,7 @@ import { runsNotStartedBySem, switchStateOf, runningNow } from '../util/next-dev
 import { groups, applyPlan, pendingKey, navTarget, slotText, sentenceText, rowText, setupItems, loadSources, unavailableCount,
          reserveIds, pvStrings, chargerSkeleton, FILTER_CLASSES } from '../util/next-settings.js';
 import { isPowerEntity, isCo2IntensityEntity, isOutdoorTemperatureCandidate } from '../util/detect-rows.js';
-import { batterySize } from '../util/battery-size.js';
+import { batterySize, sizeFromEnergy } from '../util/battery-size.js';
 
 const HA_SETTINGS = '/config/integrations/integration/solar_energy_management';
 const ENTITY_FILTERS = { power: isPowerEntity, co2_intensity: isCo2IntensityEntity, outdoor_temperature: isOutdoorTemperatureCandidate };
@@ -50,14 +50,16 @@ const SETTING_IDS = ['number.sem_electricity_import_rate', 'number.sem_electrici
                      'switch.sem_export_guard_enabled', 'number.sem_export_guard_engage_s', 'number.sem_export_guard_release_s',
                      'switch.sem_export_guard_override_external',
                      'number.sem_battery_priority_soc', 'number.sem_battery_buffer_soc', 'number.sem_battery_auto_start_soc',
-                     'switch.sem_forecast_spending_enabled', 'switch.sem_battery_charge_pacing_enabled',
+                     'switch.sem_forecast_spending_enabled',
                      'switch.sem_battery_may_export',
                      'number.sem_battery_max_discharge_power', 'number.sem_battery_morning_drain_floor_soc',
-                     'switch.sem_battery_house_sink_enabled', 'number.sem_battery_assist_max_power',
+                     'switch.sem_battery_house_sink_enabled', 'switch.sem_battery_keep_full_to_cheap_end',
+                     'switch.sem_battery_day_cheap_charge',
+                     'number.sem_battery_assist_max_power',
                      'number.sem_battery_assist_min_surplus', 'number.sem_ev_enable_delay_seconds',
                      'number.sem_ev_disable_delay_seconds', 'number.sem_heat_pump_boost_offset',
                      'number.sem_hot_water_solar_target', 'number.sem_legionella_target_temp',
-                     'number.sem_legionella_interval_hours', 'number.sem_system_size_kwp', 'select.sem_hints',
+                     'number.sem_legionella_interval_hours', 'number.sem_system_size_kwp',
                      'number.sem_update_interval', 'switch.sem_ev_morning_window_enabled',
                      'number.sem_ev_morning_window_hours', 'number.sem_night_start_offset_min',
                      'number.sem_night_latest_end', 'switch.sem_vacation_mode', 'switch.sem_simulation_tab',
@@ -272,8 +274,10 @@ class SEMNextSystemCard extends SEMNextBase {
     /** (#1321) "15.0 kWh battery", with the measured usable size when it differs (one helper for every screen). */
     _batteryText(cap) {
         const { usable } = batterySize(this._hass.states);
-        return usable !== null ? this._tf('next_batt_cap_usable', { kwh: this._fmt(cap, 1), usable: this._fmt(usable, 1) })
+        const text = usable !== null ? this._tf('next_batt_cap_usable', { kwh: this._fmt(cap, 1), usable: this._fmt(usable, 1) })
             : this._tf('next_batt_cap', { kwh: this._fmt(cap, 1) });
+        // (#1518) the size is Home Assistant's: the row says where it comes from
+        return sizeFromEnergy(this._hass.states) ? text + ', ' + this._t('next_batt_from_ha') : text;
     }
 
     _hardwareRow() {
@@ -465,7 +469,8 @@ class SEMNextSystemCard extends SEMNextBase {
         if (slot.peak) {
             return this._setRow({ ...base, toggle: { on: value === 'limit', onChange: (on) => this._stage(slot, on ? 'limit' : 'none') } });
         }
-        return this._setRow({ ...base, value: slotText(slot, t, value, this._hass), onTap: () => this._openEdit(slot, r.label, value, r.help) });
+        // (#1455) a staged value shows as typed, also the one an unset row already held
+        return this._setRow({ ...base, value: slotText(pend ? { ...slot, unset: false } : slot, t, value, this._hass), onTap: () => this._openEdit(slot, r.label, value, r.help) });
     }
 
     /** The edit dialog for a slot: its kind picks the control, the commit stages the change. */
@@ -483,7 +488,8 @@ class SEMNextSystemCard extends SEMNextBase {
             return { ...base, kind: 'select', options };
         }
         if (slot.kind === 'number') {
-            return { ...base, kind: 'number', min: slot.min, max: slot.max, step: slot.step || 1, unit: slot.unit };
+            // (#1455) an unset row stages the shown number on OK: the owner confirms it
+            return { ...base, kind: 'number', min: slot.min, max: slot.max, step: slot.step || 1, unit: slot.unit, saveSame: !!slot.unset };
         }
         return { ...base, kind: 'text', placeholder: slot.placeholder };
     }
@@ -498,7 +504,8 @@ class SEMNextSystemCard extends SEMNextBase {
         let v = raw;
         if (slot.kind === 'number') { v = Number(raw); if (raw === '' || !Number.isFinite(v)) return; }
         if (slot.kind === 'switch') v = !!raw;
-        const same = slot.kind === 'number' ? Number(slot.value) === v : String(slot.value) === String(v);
+        // (#1455) an unset slot's own number is a change: saved, it becomes the owner's
+        const same = !slot.unset && (slot.kind === 'number' ? Number(slot.value) === v : String(slot.value) === String(v));
         const p = { ...this._pending };
         if (same) delete p[key]; else p[key] = { slot, value: v };
         this._pending = p;

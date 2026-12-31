@@ -28,7 +28,165 @@ to SEM-specific entity names:
 """
 from __future__ import annotations
 
-from typing import Callable, Optional
+from typing import Callable, Optional, Any, cast
+from collections.abc import Iterable
+
+
+class HeldDirection:
+    """(#1525) Which way did the energy of a counter's step run?
+
+    A counter moves in steps, so a step may hold energy that flowed long
+    before the power read now: a night of 40 W export, then a 10 s import.
+    So the power is added up between two steps of the same counter, and a
+    step counts in one of three cases:
+
+    * the power was strong and ran one way in every cycle of it;
+    * at least ``SHARE`` of the energy ran one way, and what is left of it
+      after the other way fits the step. Between two steps a counter's own
+      flow is the step. Had it been the smaller part, the net energy would
+      be three steps or more: a wrong way round cannot fit;
+    * the energy of one way is the step (``MATCH``) and that of the other
+      clearly is not (``OFF``): a small battery that fills and empties once
+      per step of a 1 kWh counter has no clear way, but only one match.
+
+    The first step after a start also holds what flowed before it, which is
+    not known. It counts by the second case only, and weighs ``STRONG_W`` at
+    most, so it never outweighs the whole steps after it.
+    """
+
+    STRONG_W = 100.0
+    SHARE = 0.8
+    FIT = (0.5, 2.0)            # net energy as a share of the step
+    MATCH, OFF = 0.15, 0.4      # how far a way's energy is from the step
+    GAP_S = 900.0               # no reading for longer: nothing is known
+
+    def __init__(self) -> None:
+        # per counter: one strong way (None nothing seen yet, 0 mixed), and
+        # [kWh +, kWh -, hours, a whole step?] since its last step, or None:
+        # not known
+        self._since: list[Any] = [None, None]
+        self._kwh: list[Any] = [[0.0, 0.0, 0.0, False], [0.0, 0.0, 0.0, False]]
+        self._last: Optional[tuple[float, float]] = None
+
+    def step(self, deltas: Optional[Iterable[float]], power: float, now: float = 0.0) -> float:
+        """One cycle. The watts, signed, that the counters' move stands for;
+        0.0 when it says nothing. ``deltas`` None: a counter was reset."""
+        hours = watts = 0.0
+        if self._last is not None:
+            hours = (now - self._last[0]) / 3600.0
+            watts = (power + self._last[1]) / 2.0
+        self._last = (now, power)
+        if deltas is None or not 0 <= hours * 3600.0 <= self.GAP_S:
+            self._since, self._kwh = [0, 0], [None, None]
+            if deltas is None:
+                return 0.0
+        way = 0 if abs(power) < self.STRONG_W else (1 if power > 0 else -1)
+        said: list[float] = []
+        for i, delta in enumerate(deltas):
+            sums = self._kwh[i]
+            if sums is not None:
+                sums[0 if watts > 0 else 1] += abs(watts) * hours / 1000.0
+                sums[2] += hours
+            if delta > 0.001:
+                held = way != 0 and self._since[i] in (None, way)
+                said.append(power if held else self._fits(sums, delta))
+                self._since[i], self._kwh[i] = way, [0.0, 0.0, 0.0, True]
+            elif self._since[i] is None:
+                self._since[i] = way
+            elif self._since[i] != way:
+                self._since[i] = 0
+        return said[0] if len(said) == 1 else 0.0
+
+    def _fits(self, sums: Optional[list[Any]], delta: float) -> float:
+        if sums is None or sums[2] <= 0:
+            return 0.0
+        one, other, hours, whole = sums
+        net = one - other
+        if (max(one, other) >= self.SHARE * (one + other)
+                and self.FIT[0] <= abs(net) / delta <= self.FIT[1]):
+            watts = net * 1000.0 / hours
+            return cast(float, watts if whole else max(-self.STRONG_W, min(self.STRONG_W, watts)))
+        off = [abs(kwh / delta - 1.0) for kwh in (one, other)]
+        if whole and min(off) <= self.MATCH and max(off) >= self.OFF:
+            return cast(float, (one if off[0] < off[1] else -other) * 1000.0 / hours)
+        return 0.0
+
+
+class LastingVerdict:
+    """(#1525) What the counters say over hours, for a Repair.
+
+    Each half hour with evidence gives one answer: at least three quarters
+    of its power agreed, or disagreed. Four in a row the same way (two hours
+    or more) make the verdict; it changes only by four the other way, so a
+    Repair does not come and go. It is never made by a sample that says the
+    opposite: that is the moment the cause has gone.
+
+    What a restart brings back is old. ``said`` stays None until two of the
+    first ``FRESH`` samples of this run say the same; if two say the
+    opposite, the saved evidence is dropped."""
+
+    SLOT_S = 1800.0
+    SLOTS = 4
+    SHARE = 0.75
+    FRESH = 3
+
+    def __init__(self) -> None:
+        self.verdict: Optional[str] = None      # "agrees" / "contradicts"
+        self._slot: Optional[int] = None
+        self._sum = [0.0, 0.0]                  # agreed, disagreed
+        self._way: Optional[str] = None
+        self._run = 0
+        self._fresh: Optional[list[Any]] = None      # samples to come, None: enough
+
+    @property
+    def said(self) -> Optional[str]:
+        return self.verdict if self._fresh is None else None
+
+    def add(self, now: float, against: bool, weight: float) -> None:
+        says = "contradicts" if against else "agrees"
+        if self._fresh is not None:
+            self._fresh.append(says)
+            if len(self._fresh) >= self.FRESH:
+                most = max(set(self._fresh), key=self._fresh.count)
+                if most != (self.verdict or self._way):
+                    self.verdict = self._way = None
+                    self._run, self._sum = 0, [0.0, 0.0]
+                self._fresh = None
+        slot = int(now // self.SLOT_S)
+        if slot != self._slot:
+            self._close()
+            self._slot, self._sum = slot, [0.0, 0.0]
+        self._sum[1 if against else 0] += weight
+        if self._way == says and self._run >= self.SLOTS:
+            self.verdict = says
+
+    def _close(self) -> None:
+        total = sum(self._sum)
+        if total <= 0:
+            return
+        share = self._sum[1] / total
+        way = ("contradicts" if share >= self.SHARE
+               else "agrees" if share <= 1 - self.SHARE else None)
+        self._run = self._run + 1 if way == self._way else 1
+        self._way = way
+
+    def save(self) -> list[Any]:
+        """The evidence too, so a restart every hour still ends in an answer."""
+        return [self.verdict, self._way, self._run, self._slot, *self._sum]
+
+    @classmethod
+    def load(cls, saved: Any) -> "LastingVerdict":
+        """From ``save``; anything else is a fresh one."""
+        new = cls()
+        if (isinstance(saved, (list, tuple)) and len(saved) == 6
+                and all(v in (None, "agrees", "contradicts") for v in saved[:2])
+                and isinstance(saved[2], int)
+                and isinstance(saved[3], (int, type(None)))
+                and all(isinstance(v, (int, float)) for v in saved[4:])):
+            new.verdict, new._way, new._run, new._slot = saved[:4]
+            new._sum = [float(saved[4]), float(saved[5])]
+            new._fresh = []
+        return new
 
 
 class CounterCorrelationAudit:
@@ -50,6 +208,9 @@ class CounterCorrelationAudit:
         self.votes: int = 0
         self.flagged: bool = False
         self.warned: bool = False
+        # (#1525) only trusted samples, and what they say over hours
+        self.held = HeldDirection()
+        self.lasting = LastingVerdict()
 
     # ------------------------------------------------------------------
     # Core update — called once per coordinator cycle
@@ -66,6 +227,8 @@ class CounterCorrelationAudit:
             [Optional[float], Optional[float], float, float],
             Optional[tuple[float, float]],
         ],
+        power: Optional[float] = None,
+        now: float = 0.0,
     ) -> Optional[str]:
         """Run one cycle of the correlation check.
 
@@ -84,6 +247,11 @@ class CounterCorrelationAudit:
         counter_deltas_fn:
             The shared ``_counter_deltas`` helper (passed in to avoid
             coupling the class to ``SensorReader``).
+        power, now:
+            (#1525) The watts of this cycle, weak ones too, and the wall
+            clock. With them a sample counts only when the energy of the
+            counter's step ran clearly one way (``HeldDirection``), and that
+            way is the one compared.
 
         Returns
         -------
@@ -102,7 +270,10 @@ class CounterCorrelationAudit:
         self.baseline_a = val_a
         self.baseline_b = val_b
 
-        if deltas is None:
+        if power is not None:
+            power = self.held.step(deltas, power, now)
+            power_positive = power > 0
+        if deltas is None or power == 0.0:
             return None
 
         delta_a, delta_b = deltas
@@ -119,6 +290,9 @@ class CounterCorrelationAudit:
         power_says_a_rising = (
             power_positive if positive_power_means_a else not power_positive
         )
+        if power is not None:
+            self.lasting.add(
+                now, power_says_a_rising != counter_says_a_rising, abs(power))
         if power_says_a_rising != counter_says_a_rising:
             # Step 5 — contradiction: increment votes.
             self.votes += 1

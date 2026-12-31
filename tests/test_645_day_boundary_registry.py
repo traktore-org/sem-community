@@ -125,6 +125,11 @@ DECLARED_AUTHORITIES = {
         ("calendar", "no, by design — the watch only counts kWh inside one "
                      "calendar day; a restart starts a fresh watch, so a "
                      "lost day delays the Repair, never raises it wrongly"),
+    ("coordinator/sensor_reader.py", "solar dark minutes day (#1569)"):
+        ("calendar", "no, by design — the minutes live in memory and the "
+                     "reading names their date; a restart starts the day's "
+                     "count at 0, and a day the ledger already marked dark "
+                     "keeps its saved mark (#1022)"),
     ("coordinator/sensor_reader.py", "half-pair watch day (#1238)"):
         ("calendar", "no, by design — the watch only counts export gain "
                      "inside one calendar day; a restart starts a fresh "
@@ -141,12 +146,6 @@ DECLARED_AUTHORITIES = {
     ("analytics/energy_assistant.py", "_record_daily_stats"):
         ("calendar", "n/a — keys an in-memory trend list; a lost day costs "
                      "one trend point, nothing accumulates wrong"),
-    ("analytics/pv_performance.py", "month-to-date divisor"):
-        ("calendar", "n/a — read once per calculation"),
-    ("devices/appliance_scheduler.py", "completed today"):
-        ("calendar", "n/a — filters a history list for display"),
-    ("devices/appliance_scheduler.py", "missed today"):
-        ("calendar", "n/a — filters a history list for display"),
 }
 
 

@@ -51,7 +51,7 @@ _CORE = {
 def _entry(hass, chargers, **flat):
     """The wizard's layout: the FIRST charger's wiring in the flat keys,
     beside the charger list given (the removed one may be gone already)."""
-    from pytest_homeassistant_custom_component.common import MockConfigEntry
+    from custom_components.solar_energy_management.tests.ha_plugin import MockConfigEntry
 
     from custom_components.solar_energy_management.const import DOMAIN
     from .test_services_real import _seed_sem_input_sensors

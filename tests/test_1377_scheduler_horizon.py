@@ -166,7 +166,7 @@ def _coord(now, forecast_today=6.0, forecast_tomorrow=30.0):
                    forecast_tomorrow_kwh=forecast_tomorrow,
                    last_update=now - timedelta(hours=1))
     coord._forecast_reader = MagicMock()
-    coord._forecast_reader.read_forecast.return_value = fc
+    coord._forecast_reader.forecast_data = fc  # (arch audit) one forecast read
     coord._forecast_tracker = MagicMock(correction_factor=1.0)
     coord._predictor = _Predictor()
     prov = MagicMock()

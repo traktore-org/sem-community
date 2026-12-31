@@ -31,9 +31,18 @@ def _calc():
 
 
 def test_the_seed_never_awaits_the_recorder_function_itself():
-    fn = EnergyCalculator.seed_yearly_from_statistics
-    assert not ast_contracts.calls(fn, "statistics_during_period")
-    assert ast_contracts.calls(fn, "_recorder_stats")
+    # (#1486) the energy half moved to ``_seed_yearly_energy``; the entry
+    # point and the month reader still never call the recorder themselves
+    for fn in (EnergyCalculator.seed_yearly_from_statistics,
+               EnergyCalculator._seed_yearly_energy,
+               EnergyCalculator._read_year_months):
+        assert not ast_contracts.calls(fn, "statistics_during_period")
+    assert ast_contracts.calls(EnergyCalculator.seed_yearly_from_statistics,
+                               "_seed_yearly_energy")
+    assert ast_contracts.calls(EnergyCalculator._seed_yearly_energy,
+                               "_recorder_stats")
+    assert ast_contracts.calls(EnergyCalculator._read_year_months,
+                               "_recorder_stats")
 
 
 @pytest.mark.asyncio

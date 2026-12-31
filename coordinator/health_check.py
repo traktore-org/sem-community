@@ -25,14 +25,17 @@ nothing. What is NOT by construction is a cross-producer invariant — e.g. the
 per-string sensors versus the inverter total — and that's what remains here.
 """
 import logging
-from typing import Iterable, Mapping, Optional
+from typing import Iterable, Mapping, Optional, Any
+from collections.abc import Callable
 
-from .types import CostData, EnergyFlows, EnergyTotals, PowerFlows, PowerReadings
+from .types import (
+    CostData, EnergyFlows, EnergyTotals, PowerFlows, PowerReadings, shown_w,
+)
 
 _LOGGER = logging.getLogger(__name__)
 
 
-def sem_ev_chargers(coordinator) -> list:
+def sem_ev_chargers(coordinator: Any) -> list[Any]:
     """(#1044) SEM's own EV chargers — both discovery shapes, deduped by
     identity.
 
@@ -49,7 +52,7 @@ def sem_ev_chargers(coordinator) -> list:
     return devs
 
 
-def chargers_outside_home(chargers, power) -> list:
+def chargers_outside_home(chargers: list[Any], power: PowerReadings) -> list[Any]:
     """(#1044) The chargers whose draw this cycle's ``ev_power`` holds.
 
     ``home`` takes ``ev_power`` out, so these are already out of it. A
@@ -67,7 +70,7 @@ def chargers_outside_home(chargers, power) -> list:
             if c is not None and getattr(c, "power_entity_id", None) in read]
 
 
-def home_members(devices, chargers) -> list:
+def home_members(devices: Any, chargers: list[Any]) -> list[Any]:
     """(#1044) The devices whose draw is INSIDE the home row.
 
     The one answer for every reader that adds devices up against ``home``:
@@ -91,7 +94,7 @@ def home_members(devices, chargers) -> list:
     return [d for d in (devices or ()) if id(d) not in outside]
 
 
-def home_member_totals(devices, chargers, day_rows) -> dict:
+def home_member_totals(devices: Any, chargers: list[Any], day_rows: dict[str, float]) -> dict[str, Any]:
     """(#872) The controlled loads that are genuinely members of the HOME row.
 
     EV chargers are not — see ``home_members``, which decides it. Counting a
@@ -127,7 +130,7 @@ def home_member_totals(devices, chargers, day_rows) -> dict:
     return out
 
 
-def home_member_evidence(devices) -> dict:
+def home_member_evidence(devices: Any) -> dict[str, Any]:
     """(#979) For each home member, WHERE its daily number came from.
 
     ``home_member_totals`` answers "how much"; when the reconciler below says
@@ -167,7 +170,7 @@ def home_member_evidence(devices) -> dict:
     return out
 
 
-def power_terms(power) -> str:
+def power_terms(power: PowerReadings) -> str:
     """(#979) The six readings the home residual is computed FROM.
 
     ``PowerReadings.calculate_derived`` builds the residual out of these and
@@ -189,7 +192,7 @@ def power_terms(power) -> str:
     )
 
 
-def largest_demand_term(power) -> str:
+def largest_demand_term(power: PowerReadings) -> str:
     """(#979) The demand term to suspect first when the residual goes negative.
 
     A negative residual means the demand side outweighs everything coming in,
@@ -208,7 +211,7 @@ def largest_demand_term(power) -> str:
     return f"{name}={value:.0f}W"
 
 
-def balance_tolerance_w(power) -> float:
+def balance_tolerance_w(power: PowerReadings) -> float:
     """(#1234) Two meters never agree to the watt: 50 W, or 2 % of the largest
     demand term when that is more. A real sign error is thousands of watts."""
     # FLEET-READ: fleet demand terms sized against the whole-house balance.
@@ -235,11 +238,29 @@ class HealthCheck:
     # short enough that a wrong formula is reported the same session.
     _CLAMP_CYCLES = 30
 
+    # (#1468) The PV strings must read over the inverter total for this many
+    # readings IN A ROW before ``check_flows`` reports it. The two sides are
+    # separate sensors, and one reading of the compare proves nothing: on
+    # PROD (05.12.2026) the inverter total read 26 W, 196 W and 0 W for one
+    # poll each — one or two SEM cycles — while the strings of that same poll
+    # read far more. A string counted twice reads double on every reading
+    # while the sun is up, so 30 readings (5 min at the default 10 s update
+    # interval, 30 min at 60 s) still report it the same day.
+    _STRING_OVERCOUNT_CYCLES = 30
+
     # (#771) Tolerance for a per-device breakdown against the fleet row it
     # decomposes. See ``_reconcile_partition`` for why both numbers are what
     # they are — and why only the over-count direction is checked at all.
     _PARTITION_REL_TOL = 0.10
     _PARTITION_ABS_FLOOR_KWH = 0.5
+
+    # (#1362) A pack that gives power under the reserve set in SEM: how far
+    # under (the reserve number moves in steps of 5), how much power counts
+    # as giving, and for how many readings in a row. One low reading while
+    # the inverter settles at its floor is not a pack that runs on.
+    _RESERVE_MARGIN_PCT = 5.0
+    _RESERVE_GIVING_W = 200.0
+    _RESERVE_CYCLES = 30
 
     def __init__(self) -> None:
         self._violation_count: int = 0
@@ -247,6 +268,10 @@ class HealthCheck:
         self._violation_streak: int = 0
         # (#660) clamp name → consecutive cycles it has been engaged.
         self._clamp_streaks: dict[str, int] = {}
+        # (#1468) consecutive readings the strings read over the total.
+        self._string_overcount_streak: int = 0
+        # (#1362) consecutive readings a pack gave power under its reserve.
+        self._reserve_passed_streak: int = 0
 
     def check_power_balance(
         self, power: PowerReadings, home_hold_active: bool = False,
@@ -267,15 +292,10 @@ class HealthCheck:
         """
         violations: list[str] = []
 
-        supply = power.solar_power + power.grid_import_power + power.battery_discharge_power
-        demand = (
-            power.home_consumption_power
-            # FLEET-READ: whole-house energy balance check — needs the
-            # fleet EV total to validate supply ≈ demand.
-            + power.ev_power
-            + power.grid_export_power
-            + power.battery_charge_power
-        )
+        # (arch audit) the one balance formula, on PowerReadings
+        from .types import balance_terms
+        supply, _out = balance_terms(power)
+        demand = power.home_consumption_power + _out
         imbalance = abs(supply - demand)
         tolerance = balance_tolerance_w(power)
 
@@ -407,47 +427,76 @@ class HealthCheck:
         # ``discover_pv_strings_from_registry`` caps discovery at 4 slots, so
         # an install with 5+ strings/inverters legitimately sums to LESS than
         # the total and an under-count check would fire forever on correct
-        # hardware. An over-count has no benign reading — it means a string
-        # entity is being double-counted, or the total is only one inverter
-        # of several.
-        if flows.solar_per_string:
-            per_string = sum(
-                float(v or 0.0) for v in flows.solar_per_string.values()
+        # hardware. An over-count that LASTS has no benign reading — it means
+        # a string entity is being double-counted, or the total is only one
+        # inverter of several. (#1468) One reading of it does: the inverter
+        # total dips for a poll while the strings hold.
+        strings = flows.solar_per_string or {}
+        if not strings:
+            self._string_overcount_streak = 0
+            return violations
+        # (#1468) A total with no number — every read of it dark — is no
+        # reading: its 0.0 is the reader's fallback, and strings against it
+        # always look over (class 58). The count neither moves nor starts
+        # again; a dark spell says nothing about a double count either way.
+        if getattr(power, "solar_power_unavailable", False):
+            return violations
+        # The total as SEM shows it: a unit held through a short outage
+        # (#1186) keeps its last watts, while its strings still read.
+        total = float(shown_w(power, "solar_power") or 0.0)
+        per_string = sum(float(v or 0.0) for v in strings.values())
+        # 10 % or 100 W, whichever is larger. That looks slack until you
+        # note WHICH side is being compared: the per-string values are
+        # frequently DC (``sensor_reader._read_pv_string`` synthesises
+        # V×I when the inverter exposes no per-string power entity, which
+        # is the Huawei case on HA-PROD), while ``solar_power`` is the AC
+        # total. Inverter efficiency alone puts the DC sum 2–5 % above the
+        # AC total on a healthy system. A 2 % band false-fires on correct
+        # hardware every sunny afternoon.
+        #
+        # The fault this exists to catch is not subtle: a string entity
+        # counted twice (+100 %) or a total that covers one inverter of
+        # several (+100 % and up). 10 % separates those from physics with
+        # room to spare.
+        tolerance = max(100.0, 0.10 * total)
+        if per_string <= total + tolerance:
+            # (#1468) A dark string adds the reader's 0.0, so its sum is only
+            # a floor: inside the band it cannot say "no double count". The
+            # count stays where it is, as for a dark total. Over the band the
+            # floor is already over, so that reading counts below.
+            read = getattr(power, "solar_power_per_string_read", None) or {}
+            if not any(read.get(sid) is False for sid in strings):
+                self._string_overcount_streak = 0
+            return violations
+        # (#1468) …and it holds on every reading while the sun is up. The
+        # two sides are read at different instants, so one reading over the
+        # band is a sample, not a fault (``_STRING_OVERCOUNT_CYCLES``).
+        self._string_overcount_streak += 1
+        streak = self._string_overcount_streak
+        if streak < self._STRING_OVERCOUNT_CYCLES:
+            _LOGGER.debug(
+                "PV strings %.0fW over the inverter total %.0fW, reading "
+                "%d of %d — not reported until it lasts",
+                per_string, total, streak, self._STRING_OVERCOUNT_CYCLES,
             )
-            # 10 % or 100 W, whichever is larger. That looks slack until you
-            # note WHICH side is being compared: the per-string values are
-            # frequently DC (``sensor_reader._read_pv_string`` synthesises
-            # V×I when the inverter exposes no per-string power entity, which
-            # is the Huawei case on HA-PROD), while ``solar_power`` is the AC
-            # total. Inverter efficiency alone puts the DC sum 2–5 % above the
-            # AC total on a healthy system, and the two sides are sampled at
-            # different instants on a moving cloud edge. A 2 % band false-fires
-            # on correct hardware every sunny afternoon.
-            #
-            # The fault this exists to catch is not subtle: a string entity
-            # counted twice (+100 %) or a total that covers one inverter of
-            # several (+100 % and up). 10 % separates those from physics with
-            # room to spare.
-            tolerance = max(100.0, 0.10 * float(power.solar_power))
-            if per_string > float(power.solar_power) + tolerance:
-                # (#979) Name the strings. "The sum is too big" leaves the
-                # owner to open four entities and add them up by hand; the
-                # duplicate is usually obvious the moment the members are
-                # listed (two slots reading the same watts), and the map is
-                # right here.
-                listed = ", ".join(
-                    f"{sid}={float(v or 0.0):.0f}W"
-                    for sid, v in sorted(
-                        flows.solar_per_string.items(),
-                        key=lambda kv: -float(kv[1] or 0.0),
-                    )
-                )
-                violations.append(
-                    f"PV strings sum to {per_string:.0f}W but the inverter "
-                    f"total reads {power.solar_power:.0f}W — a string is "
-                    f"double-counted, or the total covers fewer inverters "
-                    f"than the strings do. Strings: {listed}"
-                )
+            return violations
+        # (#979) Name the strings. "The sum is too big" leaves the
+        # owner to open four entities and add them up by hand; the
+        # duplicate is usually obvious the moment the members are
+        # listed (two slots reading the same watts), and the map is
+        # right here.
+        listed = ", ".join(
+            f"{sid}={float(v or 0.0):.0f}W"
+            for sid, v in sorted(
+                strings.items(), key=lambda kv: -float(kv[1] or 0.0),
+            )
+        )
+        violations.append(
+            f"PV strings sum to {per_string:.0f}W but the inverter "
+            f"total reads {total:.0f}W, for {streak} readings in a row "
+            f"— a string is double-counted, or the total covers fewer "
+            f"inverters than the strings do. Strings: {listed}"
+        )
 
         return violations
 
@@ -657,7 +706,7 @@ class HealthCheck:
     _BASELOAD_EST_TOL_KWH = 0.5
 
     def check_baseload_drift(
-        self, history: list, charger_ids: Iterable[str] = (),
+        self, history: list[Any], charger_ids: Iterable[str] | None = (),
     ) -> list[str]:
         """(#773) Does the leftover behave like a house?
 
@@ -690,7 +739,7 @@ class HealthCheck:
             return []
         chargers = {str(c) for c in (charger_ids or ())}
 
-        def _usable(r) -> bool:
+        def _usable(r: Any) -> bool:
             if not isinstance(r, dict) or r.get("baseload_kwh") is None:
                 return False
             if chargers and not r.get("home_members_only"):
@@ -724,7 +773,7 @@ class HealthCheck:
         # over the reference days. ``home`` is a term like any device — a
         # step that arrives through the home row means a METERED row (or
         # the balance) moved, not a device.
-        def _term_median(rows, key_fn) -> float:
+        def _term_median(rows: list[Any], key_fn: Callable[[Any], float]) -> float:
             vals = sorted(key_fn(r) for r in rows)
             return vals[len(vals) // 2]
 
@@ -747,7 +796,7 @@ class HealthCheck:
             movers[did] = float(
                 (latest.get("devices") or {}).get(did, 0.0) or 0.0
             ) - _term_median(
-                same, lambda r, d=did: float(
+                same, lambda r, d=did: float(  # type: ignore[misc]  # the default binds the loop's value
                     (r.get("devices") or {}).get(d, 0.0) or 0.0)
             )
         suspect, moved = max(movers.items(), key=lambda kv: abs(kv[1]))
@@ -791,6 +840,70 @@ class HealthCheck:
                 )
         return violations
 
+    def check_reserve_holds(
+        self, power: PowerReadings, set_reserve: float | None,
+    ) -> list[str]:
+        """(#1362) Does the battery stop at the reserve set in SEM?
+
+        SEM does not hold the reserve while the house runs on the battery: it
+        takes the number as the level the inverter stops at, and the plan, the
+        charge sizes and the night record all count the rest as empty. A pack
+        that keeps giving power well under it says the inverter stops lower.
+        Then the plan shows "battery empty, house buys" while the battery
+        feeds the house (reporter, 07.12.2026: reserve 35 %, packs at 5.5 %).
+
+        Only a reserve the user set is judged (``set_reserve`` is ``None``
+        otherwise), and only on a level and a power that were read.
+        """
+        if set_reserve is None:
+            self._reserve_passed_streak = 0
+            return []
+        under = float(set_reserve) - self._RESERVE_MARGIN_PCT
+        found = None
+        for soc, giving in self._pack_levels(power):
+            if soc < under and giving >= self._RESERVE_GIVING_W:
+                found = (soc, giving)
+                break
+        if found is None:
+            self._reserve_passed_streak = 0
+            return []
+        self._reserve_passed_streak += 1
+        if self._reserve_passed_streak < self._RESERVE_CYCLES:
+            return []
+        soc, giving = found
+        return [
+            f"The battery gives {giving:.0f} W at {soc:.0f}%, under the "
+            f"{float(set_reserve):.0f}% reserve set in SEM. SEM does not hold "
+            f"the reserve; it takes it as the level the inverter stops at, so "
+            f"the plan shows the battery empty too early. Set the reserve to "
+            f"the level your inverter stops at"
+        ]
+
+    @staticmethod
+    def _pack_levels(power: PowerReadings) -> list[tuple[float, float]]:
+        """(#1362) ``(level %, watts given)`` per pack that was read.
+
+        Each pack by its own pair: one pack empty and at rest beside one that
+        gives from a full level reads as a low fleet level that gives. The
+        fleet pair only where no pack was read on its own, and only when both
+        the level and the power were."""
+        packs = getattr(power, "batteries", None) or {}
+        if packs:
+            out = []
+            for b in packs.values():
+                soc = getattr(b, "soc_pct", None)
+                w = getattr(b, "power_w", None)
+                if soc is None or w is None:
+                    continue
+                out.append((float(soc), max(0.0, -float(w))))
+            return out
+        if (not getattr(power, "battery_soc_known", True)
+                or getattr(power, "battery_soc_unavailable", False)
+                or getattr(power, "battery_power_unavailable", False)):
+            return []
+        return [(float(power.battery_soc or 0.0),
+                 float(power.battery_discharge_power or 0.0))]
+
     def check_costs(self, costs: CostData) -> list[str]:
         """Verify cost values that can actually be negative.
 
@@ -821,8 +934,9 @@ class HealthCheck:
         live_charger_ids: Iterable[str] | None = None,
         per_device_daily: Mapping[str, float] | None = None,
         per_device_evidence: Mapping[str, str] | None = None,
-        baseload_history: list | None = None,
+        baseload_history: list[Any] | None = None,
         charger_ids: Iterable[str] | None = None,
+        set_reserve: float | None = None,
     ) -> list[str]:
         """Run all health checks and return violations list.
 
@@ -841,6 +955,7 @@ class HealthCheck:
         if flows is not None:
             violations += self.check_flows(power, flows)
         violations += self.check_clamps(clamp_engagement or {})
+        violations += self.check_reserve_holds(power, set_reserve)
         if costs is not None:
             violations += self.check_costs(costs)
         if energy is not None:

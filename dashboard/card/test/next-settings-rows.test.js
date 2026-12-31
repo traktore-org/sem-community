@@ -124,7 +124,6 @@ function states() {
         'number.sem_charger_keba_ev_phases': numE(3, 1, 3, 1, ''),
         'number.sem_update_interval': numE(30, 10, 300, 5, 's'),
         'number.sem_night_start_offset_min': numE(30, 0, 180, 5, 'min'),
-        'select.sem_hints': S('weekly', { options: ['off', 'weekly', 'all'] }),
         'switch.sem_vacation_mode': S('off'),
         'sensor.pv': S(0, { friendly_name: 'Inverter input' }),
         'sensor.sem_diag_ed_config': S('ok', { energy_dashboard: { solar: { power: 'sensor.pv' }, grid: { power: 'sensor.meter' } } }),
@@ -132,7 +131,7 @@ function states() {
 }
 const OPTS = { tariff_mode: 'static', import_vat_percent: 8.1, target_peak_limit: 5, warning_peak_level: 4.5, emergency_peak_level: 6,
     ev_chargers: [{ id: 'keba', ev_target_type: 'kwh', finish_by_departure: false, external_control_mode: 'none' }],
-    status_retention_days: 0, vpp_enabled: true, battery_charge_scheduler_enabled: true, load_management_enabled: true,
+    status_retention_days: 0, battery_charge_scheduler_enabled: true, load_management_enabled: true,
     shed_signal_entity: 'binary_sensor.relay', battery_external_control_mode: 'yield' };
 
 function sys(calls = [], opts = OPTS) {
@@ -443,7 +442,9 @@ const DEV = { ...BASE,
     'number.sem_battery_priority_soc': numE(30, 0, 100, 1, '%'), 'number.sem_battery_buffer_soc': numE(70, 0, 100, 1, '%'),
     'number.sem_battery_auto_start_soc': numE(85, 0, 100, 1, '%'), 'switch.sem_battery_may_assist_ev': S('on'),
     'number.sem_battery_assist_max_power': numE(3000, 0, 10000, 100, 'W'), 'number.sem_battery_assist_min_surplus': numE(500, 0, 5000, 50, 'W'),
-    'select.sem_battery_mode': S('auto', { options: ['auto', 'off'] }) };
+    'select.sem_battery_mode': S('auto', { options: ['auto', 'off'] }),
+    // (#1510) a home with a charger: the car-help rows show only there
+    'sensor.sem_charger_keba_power': S(0) };
 test('Devices: the battery levels are rows; a tap opens a number dialog that writes the entity', () => {
     const calls = [];
     const el = mk('sem-next-devices-card', DEV, { callService: async (d, s, data) => { calls.push([d, s, data]); } });
@@ -508,4 +509,16 @@ test('(#1321) dialog buttons are in the content, never in a slot HA 2026.11 drop
         assert.doesNotMatch(String(el.innerHTML), /slot="(primary|secondary)Action"/);
         assert.match(String(el.innerHTML), /class="dlg-actions"/);
     }
+});
+
+test('(#1420) a charger another app runs gets the "lower before the stop" switch; others do not', () => {
+    const keyOf = (r) => r.slot && r.slot.key;
+    const none = rowsOfAll(sys()).filter((r) => keyOf(r) === 'phase_guard_lower_first');
+    assert.equal(none.length, 0, 'not for a charger SEM runs');
+    const yielded = { ...OPTS, ev_chargers: [{ ...OPTS.ev_chargers[0], external_control_mode: 'yield', phase_guard_lower_first: true }] };
+    const rows = rowsOfAll(sys([], yielded)).filter((r) => keyOf(r) === 'phase_guard_lower_first');
+    assert.equal(rows.length, 1);
+    assert.equal(rows[0].slot.kind, 'switch');
+    assert.equal(rows[0].slot.value, true);
+    assert.match(rows[0].label, /lower the current/i);
 });

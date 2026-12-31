@@ -27,7 +27,7 @@ from pathlib import Path
 from unittest.mock import AsyncMock
 
 import pytest
-from pytest_homeassistant_custom_component.common import MockConfigEntry
+from custom_components.solar_energy_management.tests.ha_plugin import MockConfigEntry
 
 import custom_components.helios_forecast.coordinator as coordinator_mod
 from homeassistant.util import dt as dt_util

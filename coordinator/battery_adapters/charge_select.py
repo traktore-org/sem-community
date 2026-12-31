@@ -38,9 +38,43 @@ AWAY_FOR_S = 15 * 60.0
 #: the one re-send, and as long again before the start is given up: the hold
 #: select's rule (``hold_select.SHOW_WITHIN_S``), for the same cloud selects
 SHOW_WITHIN_S = 60.0
+#: (#1362) the longest wait between two tries of a refused put-back
+PUT_BACK_MAX_WAIT_S = 15 * 60.0
 
 
-def select_setup(config: dict) -> Optional[tuple]:
+class PutBackWait:
+    """(#1496) A put-back after a restart that raised waits before the next
+    try: ``SHOW_WITHIN_S``, doubled per try, up to ``PUT_BACK_MAX_WAIT_S``
+    (the #1362 rule). Before, the next cycle sent it again, every 10 s, to a
+    cloud that kept saying no. Never gives up: it gives the battery back."""
+
+    def __init__(self) -> None:
+        self.tries = 0
+        self._at: Optional[float] = None
+        #: (#1362) what the last "no" said, for the cycles that wait
+        self.why = ""
+        # set by the adapter that starts the wait, not here
+        self.late_by: Any
+        self.taken_at: Any
+        self.owner: Any
+
+    def due(self, now: float) -> bool:
+        return self._at is None or now >= self._at
+
+    def failed(self, now: float) -> float:
+        """Count a "no"; returns the wait before the next try."""
+        self.tries += 1
+        wait = min(SHOW_WITHIN_S * 2 ** min(self.tries - 1, 10),
+                   PUT_BACK_MAX_WAIT_S)
+        self._at = now + wait
+        return wait
+
+    def said(self) -> bool:
+        """Say it on tries 1, 2, 4, 8 …, not on every try."""
+        return self.tries > 0 and self.tries & (self.tries - 1) == 0
+
+
+def select_setup(config: dict[str, Any]) -> Optional[tuple[Any, ...]]:
     """``(select entity, charge option)`` when the select path is set up:
     both settings given. Else None."""
     config = config or {}
@@ -51,7 +85,7 @@ def select_setup(config: dict) -> Optional[tuple]:
     return entity, option
 
 
-def permit_switch(config: dict) -> str:
+def permit_switch(config: dict[str, Any]) -> str:
     """(#1377) The switch that must be ON for the select's option to charge
     from the grid, or "". Only beside a select pair: alone it is the start."""
     if select_setup(config) is None:
@@ -59,7 +93,7 @@ def permit_switch(config: dict) -> str:
     return str((config or {}).get("battery_force_charge_switch") or "").strip()
 
 
-def read_select(hass: Any, entity: str) -> tuple:
+def read_select(hass: Any, entity: str) -> tuple[Any, ...]:
     """``(state, options)``. ``state`` is None when the select cannot be
     read (not loaded, unknown, unavailable): could-not-ask, never a guess."""
     try:

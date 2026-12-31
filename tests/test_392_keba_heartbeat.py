@@ -86,12 +86,6 @@ def test_non_keba_uses_generic_default(mock_hass):
     assert wb.watchdog_refresh_interval_s == WRITE_HEARTBEAT_INTERVAL_S
 
 
-def test_watchdog_override_wins(device):
-    """An explicit per-device override beats the brand default."""
-    device._watchdog_refresh_override_s = 22.0
-    assert device.watchdog_refresh_interval_s == 22.0
-
-
 @pytest.mark.asyncio
 async def test_same_value_within_window_skips_write(device, monkeypatch):
     """First write goes through; a second same-value write within the

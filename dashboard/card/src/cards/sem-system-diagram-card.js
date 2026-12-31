@@ -31,6 +31,7 @@ import { nightArcPos } from '../util/night-arc.js';
 import { formatTemperatureLabel } from '../util/temperature.js';
 import { MISSING, allOut, fmtValue, isMissing, pairOut, readNumber, socDisplay } from '../util/missing-value.js';
 import { chargerIdsFrom, evNodeSoc, evNodeSocLabel, socFromState } from '../util/ev-node-soc.js';
+import { EnergyFeed } from '../util/ha-energy.js';
 
 const DEFAULT_PREFIX = 'sensor.sem_';
 
@@ -45,6 +46,14 @@ const WATCHED_SUFFIXES = [
     'daily_ev_energy', 'daily_home_energy', 'daily_grid_import_energy', 'daily_grid_export_energy',
     'forecast_today_kwh', 'controllable_devices_count',
 ];
+// (#1527) Today's kWh by the name in util/ha-energy.js: with SEM's own
+// sensors (the default) they come from Home Assistant's counters; a card
+// with the user's own entities reads those. The car's kWh stays SEM's.
+const DAY_TOTALS = {
+    daily_solar_energy: 'solar', daily_home_energy: 'house', daily_battery_charge_energy: 'battIn',
+    daily_battery_discharge_energy: 'battOut', daily_grid_import_energy: 'gridIn', daily_grid_export_energy: 'gridOut',
+};
+const DAY_SOURCE = { solar: 'solar', battIn: 'battIn', battOut: 'battOut', gridIn: 'gridIn', gridOut: 'gridOut' };
 
 // Synodic month + a known new-moon epoch, used only when sensor.moon isn't
 // present. Accurate to a few hours — far beyond what a ~40px disc resolves
@@ -320,8 +329,15 @@ class SEMSystemDiagramCard extends SEMLitBase {
             return;
         }
 
+        // (#1527) today's kWh from Home Assistant's counters: one load per open, the running hour live
+        if (this._mode !== 'entities' && hass) {
+            if (!this._feed) this._feed = new EnergyFeed(() => { this._lastDiagKey = ''; this.requestUpdate(); });
+            this._feed.want(hass, { span: 'day', expect: { solar: !!hass.states[this._prefix + 'solar_power'], battery: !!hass.states[this._prefix + 'battery_power'] } });
+        }
+
         // Build the dirty-check key across everything the diagram reads.
         const stateOf = (suffix) => {
+            if (this._mode !== 'entities' && DAY_TOTALS[suffix]) return String(this._dayKwh(suffix) ?? '');
             const eid = this._eid(suffix);
             return eid ? (hass?.states[eid]?.state || '') : '';
         };
@@ -363,13 +379,16 @@ class SEMSystemDiagramCard extends SEMLitBase {
         const { gridImport, gridExport } = this._flowGridPair();
         const ev = this._flowEv();
         const home = this._flowHome(solar, gridImport, gridExport, battCharge, battDischarge, ev);
+        // (#1564) which way, not a glyph: render draws the arrow from the
+        // grid path, so it runs the way the grid's dots run.
+        const gridWay = this._gridWay(gridImport, gridExport);
         this._targets = {
             solar,
             batt: Math.abs(battery),
             home,
             ev,
-            grid: gridExport > 10 ? gridExport : (gridImport > 10 ? gridImport : 0),
-            gridMode: gridExport > 10 ? '↑' : (gridImport > 10 ? '↓' : null),
+            grid: gridWay === 'export' ? gridExport : (gridWay === 'import' ? gridImport : 0),
+            gridMode: gridWay,
         };
         this._startTickIfIdle();
 
@@ -385,6 +404,23 @@ class SEMSystemDiagramCard extends SEMLitBase {
     _val(suffix, fallback = null) {
         const eid = this._eid(suffix);
         return eid ? this._state(eid, fallback) : fallback;
+    }
+
+    /** (#1527) Today's kWh of a source: Home Assistant's counters, or the user's own entity when the card maps entities. */
+    _dayKwh(suffix) {
+        if (this._mode === 'entities') return this._val(suffix);
+        const v = this._feed ? this._feed.view('day') : null;
+        const x = v ? v.total[DAY_TOTALS[suffix]] : null;
+        return x === null || x === undefined || !Number.isFinite(x) ? null : x;
+    }
+
+    /** (#1527) A tap on a day figure opens the counter Home Assistant holds for it (the user's entity when mapped). */
+    _showDayInfo(suffix) {
+        if (this._mode === 'entities') return this._showMoreInfo(suffix);
+        const kind = DAY_SOURCE[DAY_TOTALS[suffix]];
+        const entityId = kind ? this._feed?.data?.sources?.[kind]?.[0] : `${this._prefix}home_consumption_power`;
+        if (!entityId || !this._hass?.states?.[entityId]) return undefined;
+        return this.dispatchEvent(new CustomEvent('hass-more-info', { bubbles: true, composed: true, detail: { entityId } }));
     }
 
     // (#1200) The state as the sensor gives it, or "—" when it gives none.
@@ -770,9 +806,10 @@ class SEMSystemDiagramCard extends SEMLitBase {
 
         // Colors / state texts
         const gridColor = gridExport > gridImport ? '#8353d1' : '#488fc2';
-        const gridStateText = (gridExport > 10 && gridExport > gridImport) ? this._t('exporting')
-                            : gridImport > 10 ? this._t('importing') : '';
-        const gridStateFill = (gridExport > 10 && gridExport > gridImport) ? '#8353d1' : '#488fc2';
+        const gridWay = this._gridWay(gridImport, gridExport);
+        const gridStateText = gridWay === 'export' ? this._t('exporting')
+                            : gridWay === 'import' ? this._t('importing') : '';
+        const gridStateFill = gridWay === 'export' ? '#8353d1' : '#488fc2';
         const battColor = battCharge > 10 ? '#f06292' : '#4db6ac';
         const battStateText = battCharge > 10 ? this._t('charging')
                             : battDischarge > 10 ? this._t('discharging') : '';
@@ -796,7 +833,7 @@ class SEMSystemDiagramCard extends SEMLitBase {
 
         // Daily kWh chips
         const todayLbl = this._t('today');
-        const solarKwh   = `${todayLbl} ${this._rawOrMissing('daily_solar_energy')} kWh`;
+        const solarKwh   = `${todayLbl} ${this._mode === 'entities' ? this._rawOrMissing('daily_solar_energy') : fmtValue(this._dayKwh('daily_solar_energy'), 2)} kWh`;
         // #568 — the Home glance uses the raw provider full-day forecast
         // (forecast_today_kwh), matching every sibling card (solar / summary /
         // system / schedule). It previously read the performance-corrected
@@ -805,9 +842,12 @@ class SEMSystemDiagramCard extends SEMLitBase {
         const forecast   = this._val('forecast_today_kwh');
         const solarFcst  = forecast > 0 ? `☀ ${forecast.toFixed(1)} kWh ${this._t('forecast') || 'Forecast'}` : '';
         const evKwh      = `${todayLbl} ${this._rawOrMissing('daily_ev_energy')} kWh`;
-        const homeKwh    = `${todayLbl} ${fmtValue(this._val('daily_home_energy'), 1)} kWh`;
-        const battKwh    = `+${fmtValue(this._val('daily_battery_charge_energy'), 1)} / -${fmtValue(this._val('daily_battery_discharge_energy'), 1)} kWh`;
-        const gridKwh    = `↓${fmtValue(this._val('daily_grid_import_energy'), 1)} / ↑${fmtValue(this._val('daily_grid_export_energy'), 1)} kWh`;
+        const homeKwh    = `${todayLbl} ${fmtValue(this._dayKwh('daily_home_energy'), 1)} kWh`;
+        const battKwh    = `+${fmtValue(this._dayKwh('daily_battery_charge_energy'), 1)} / -${fmtValue(this._dayKwh('daily_battery_discharge_energy'), 1)} kWh`;
+        // (#1564) import runs the grid path backwards, export forwards (the
+        // dots below): ↓ import on the wide layout, ↑ on the phone layout,
+        // where the grid sits below the inverter.
+        const gridKwh    = `${this._flowArrow(L.paths.grid, true)}${fmtValue(this._dayKwh('daily_grid_import_energy'), 1)} / ${this._flowArrow(L.paths.grid, false)}${fmtValue(this._dayKwh('daily_grid_export_energy'), 1)} kWh`;
 
         // Inverter status. #564 — this is the INVERTER node, so show the
         // inverter's own temperature (sensor.sem_inverter_temperature). It
@@ -865,15 +905,22 @@ class SEMSystemDiagramCard extends SEMLitBase {
 
         // Animated display strings
         const dispSolar = semFormatPower(solarOut ? null : (this._solarDisp ?? 0));
-        const battArrow = battCharge > 10 ? '↑ ' : battDischarge > 10 ? '↓ ' : '';
-        const dispBatt  = battArrow + semFormatPower(this._battDisp ?? 0);
+        // (#1564) An arrow by a figure points the way that node's dots move
+        // on screen: it reads the same path and the same direction as the
+        // dots below. It said ↑ while charging dots ran down into the battery.
+        const withArrow = (arrow, value) => (arrow ? `${arrow} ${value}` : value);
+        const flowBattReverse = battery < 0;
+        const dispBatt  = withArrow(Math.abs(battery) > 10
+            ? this._flowArrow(L.paths.battery, flowBattReverse) : '',
+            semFormatPower(this._battDisp ?? 0));
         const dispHome  = semFormatPower(homeOut ? null : (this._homeDisp ?? 0));
         const dispEv    = semFormatPower(evOut ? null : (this._evDisp ?? 0));
         const dispGrid  = gridOut ? semFormatPower(null)
             : this._gridDispMode
-            ? `${this._gridDispMode} ${semFormatPower(this._gridDisp ?? 0)}`
+            ? withArrow(this._flowArrow(L.paths.grid, this._gridDispMode === 'import'),
+                semFormatPower(this._gridDisp ?? 0))
             : semFormatPower(0);
-        const gridSingleFill = this._gridDispMode === '↑' ? '#8353d1' : '#488fc2';
+        const gridSingleFill = this._gridDispMode === 'export' ? '#8353d1' : '#488fc2';
 
         // PV strings sub-card row
         const pvStrings = semDiscoverPVStrings(this._hass, this._prefix);
@@ -881,10 +928,9 @@ class SEMSystemDiagramCard extends SEMLitBase {
         // Flow predicates
         const flowSolarActive = solar > 10;
         const flowBattActive  = Math.abs(battery) > 10;
-        const flowBattReverse = battery < 0;
         const flowBattColor   = battCharge > 10 ? '#f06292' : '#4db6ac';
         const flowGridActive  = gridImport > 10 || gridExport > 10;
-        const flowGridReverse = gridImport > gridExport;
+        const flowGridReverse = gridWay === 'import';
         const flowGridColor   = gridExport > gridImport ? '#8353d1' : '#488fc2';
         const flowHomeActive  = home > 10;
         const flowEvActive    = ev > 10;
@@ -1085,7 +1131,7 @@ class SEMSystemDiagramCard extends SEMLitBase {
                           text-anchor="middle" font-family="${F}" font-size="${fv}"
                           font-weight="800" fill="#ff9800">${dispSolar}</text>
                     <text x="${L.S.cx}" y="${L.S.labelY + fv * 1.1 + fs + 3}" class="clickable"
-                          @click=${() => this._showMoreInfo('daily_solar_energy')}
+                          @click=${() => this._showDayInfo('daily_solar_energy')}
                           text-anchor="middle" font-family="${F}" font-size="${fs + 1}"
                           fill="#ff9800" opacity="0.6" font-weight="600">${solarKwh}</text>
                     <text x="${L.S.cx}" y="${L.S.labelY + fv * 1.1 + (fs + 3) * 2}" class="clickable"
@@ -1132,7 +1178,7 @@ class SEMSystemDiagramCard extends SEMLitBase {
                           text-anchor="middle" font-family="${F}" font-size="${fl}"
                           fill="${battStateFill}" opacity="0.6">${battSensorStale ? this._t('sensor_unavailable') : battStateText}</text>
                     <text x="${L.B.cx}" y="${L.B.labelY + fv * 1.0 + fl + fs + 2}" class="clickable"
-                          @click=${() => this._showMoreInfo('daily_battery_charge_energy')}
+                          @click=${() => this._showDayInfo('daily_battery_charge_energy')}
                           text-anchor="middle" font-family="${F}" font-size="${fs + 1}"
                           fill="#4db6ac" opacity="0.6" font-weight="600">${battKwh}</text>` : nothing}
 
@@ -1151,7 +1197,7 @@ class SEMSystemDiagramCard extends SEMLitBase {
                           text-anchor="middle" font-family="${F}" font-size="${fl}"
                           fill="${gridStateFill}" opacity="0.6">${gridStateText}</text>
                     <text x="${L.G.cx}" y="${L.G.labelY + fv + fl + fs + 4}" class="clickable"
-                          @click=${() => this._showMoreInfo('daily_grid_import_energy')}
+                          @click=${() => this._showDayInfo('daily_grid_import_energy')}
                           text-anchor="middle" font-family="${F}" font-size="${fs + 1}"
                           fill="#488fc2" opacity="0.6" font-weight="600">${gridKwh}</text>
 
@@ -1167,7 +1213,7 @@ class SEMSystemDiagramCard extends SEMLitBase {
                           text-anchor="middle" font-family="${F}" font-size="${fv}"
                           font-weight="800" fill="#5BC8D8">${dispHome}</text>
                     <text x="${L.H.cx}" y="${L.H.labelY + fv * 1.1 + fs + 3}" class="clickable"
-                          @click=${() => this._showMoreInfo('daily_home_energy')}
+                          @click=${() => this._showDayInfo('daily_home_energy')}
                           text-anchor="middle" font-family="${F}" font-size="${fs + 1}"
                           fill="#5BC8D8" opacity="0.6" font-weight="600">${homeKwh}</text>
 
@@ -1840,6 +1886,27 @@ class SEMSystemDiagramCard extends SEMLitBase {
                       font-weight="700" fill="${color}" opacity="${isOn ? 0.95 : 0.75}">${semFormatPower(dev.power)}</text>
             `;
         });
+    }
+
+    // (#1564) One rule for which way the grid runs: the figure's arrow and
+    // number, its word and its dots all read it. With separate import and
+    // export sensors both can read above 10 W at once.
+    _gridWay(gridImport, gridExport) {
+        if (gridExport > 10 && gridExport > gridImport) return 'export';
+        if (gridImport > 10) return 'import';
+        return null;
+    }
+
+    // (#1564) Which way the dots on a flow path move on screen: '↓' or '↑'.
+    // _renderFlow runs them from the path's first point to its last, or back
+    // when reverse is set. SVG y grows downward. '' for a flat path.
+    _flowArrow(pathD, reverse) {
+        const nums = String(pathD || '').match(/-?\d+(?:\.\d+)?/g) || [];
+        if (nums.length < 4) return '';
+        const startY = Number(nums[1]);
+        const endY = Number(nums[nums.length - 1]);
+        if (endY === startY) return '';
+        return (endY > startY) !== Boolean(reverse) ? '↓' : '↑';
     }
 
     _glowFilter(id, color, blur) {

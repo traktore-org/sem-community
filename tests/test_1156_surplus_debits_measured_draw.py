@@ -40,7 +40,6 @@ def _load(*, active, rated=2000.0, measured=None):
     d.daily_max_runtime_reached = False
     d.stop_condition_met = False
     d.runs_without_surplus = False
-    d.is_deadline_approaching = False
     d.daily_targets_met = False
     d.has_runtime_deficit = False
     d.battery_eligible_overnight = False

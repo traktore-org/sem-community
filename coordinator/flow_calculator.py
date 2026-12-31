@@ -19,6 +19,7 @@ from typing import Any, Dict, Optional
 
 from homeassistant.util import dt as dt_util
 
+from ..consts.core import DEFAULT_MAX_CHARGING_CURRENT
 from .types import (
     ChargerEnergyFlows,
     ChargerFlows,
@@ -61,7 +62,7 @@ def hold_published_flows(flows: EnergyFlows, published: Optional[Dict[str, Any]]
     """
     day = None if day is None else str(day)
     same_day = isinstance(published, dict) and published.get("day") == day
-    held = dict(published.get("cells") or {}) if same_day else {}
+    held = dict(published.get("cells") or {}) if same_day else {}  # type: ignore[union-attr]  # same_day says published is a record
     cells: Dict[str, float] = {}
     lifted: Dict[str, float] = {}
     for attr in _FLOW_CELLS.values():
@@ -206,6 +207,21 @@ class EVBudgetStrategy:
     expected and intentional."""
 
 
+def _own_max_a(max_current_a: Optional[float]) -> float:
+    """The charger's maximum current for the budget amps (#1477).
+
+    A missing, unreadable or non-positive value reads the one default,
+    ``DEFAULT_MAX_CHARGING_CURRENT`` (class 46: no second literal here).
+    """
+    try:
+        val = float(max_current_a) if max_current_a is not None else 0.0
+    except (TypeError, ValueError):
+        val = 0.0
+    if not math.isfinite(val) or val <= 0:
+        return float(DEFAULT_MAX_CHARGING_CURRENT)
+    return val
+
+
 @dataclass
 class EVBudget:
     """Single source of truth for what the EV is allowed to draw right now.
@@ -241,7 +257,8 @@ class EVBudget:
             under the budget — round-to-nearest was the source of the
             0.5 A grid-leak boundary issue, fixed in
             ``calculate_charging_current`` and preserved here. Clamped
-            to ``[0, 16]`` (16 A is the SEM-supported per-phase limit).
+            to ``[0, max_current_a]``, the charger's own maximum (#1477:
+            a fixed 16 A showed a 32 A charger's budget as 16 A).
     """
 
     strategy: str
@@ -251,7 +268,7 @@ class EVBudget:
     net_w: float
     current_a: int
 
-    def __post_init__(self):
+    def __post_init__(self) -> None:
         # Defensive: protect downstream from negative leaks.
         if self.net_w < 0:
             self.net_w = 0.0
@@ -322,7 +339,7 @@ def battery_redirect_w(
         return 0
 
 
-def _effective_assist_floor(buffer_soc: float, dynamic_floor_soc) -> float:
+def _effective_assist_floor(buffer_soc: float, dynamic_floor_soc: float | None) -> float:
     """(#878) The deeper of the two floors, fail-closed.
 
     ``dynamic_floor_soc`` is the level tonight's own measured need says the
@@ -352,7 +369,7 @@ def battery_assist_potential_w(
     battery_buffer_soc: float,
     battery_auto_start_soc: float,
     battery_assist_max_power_w: float,
-    dynamic_floor_soc=None,
+    dynamic_floor_soc: float | None = None,
 ) -> float:
     """SOC-based POTENTIAL battery-assist power for the EV (#501).
 
@@ -410,7 +427,7 @@ def battery_assist_potential_w(
 class FlowCalculator:
     """Calculates power and energy flows using proportional allocation."""
 
-    def __init__(self):
+    def __init__(self) -> None:
         """Initialize flow calculator."""
         # Accumulators for energy flows (reset daily)
         self._flow_accumulators: Dict[str, float] = {}
@@ -598,10 +615,10 @@ class FlowCalculator:
         # equal fraction).
         if power.ev_power_per_charger:
             # Sort chargers by priority (lower = higher priority).
-            # Falls back to dict-insertion order if priority dict
-            # not provided — preserves v1.6.9 behaviour on single-
+            # Falls back to charger-id order when the coordinator gave
+            # no priority — preserves v1.6.9 behaviour on single-
             # charger setups.
-            priorities = getattr(power, "ev_priority_per_charger", None) or {}
+            priorities = power.ev_priority_per_charger or {}
             sorted_cids = sorted(
                 power.ev_power_per_charger.keys(),
                 key=lambda c: (priorities.get(c, 999), c),
@@ -774,7 +791,7 @@ class FlowCalculator:
 
         return flows
 
-    def get_flow_accumulator_state(self) -> dict:
+    def get_flow_accumulator_state(self) -> dict[str, Any]:
         """Snapshot for persistence (#282). Keys + date so restore can
         detect a stale snapshot from a previous day.
 
@@ -798,7 +815,7 @@ class FlowCalculator:
             }
         return snap
 
-    def restore_flow_accumulator_state(self, state: dict) -> None:
+    def restore_flow_accumulator_state(self, state: Any) -> None:
         """Restore on coordinator startup so an HA restart mid-day doesn't
         reset the daily flow counters back to 0 (#282)."""
         if not isinstance(state, dict):
@@ -901,13 +918,14 @@ class FlowCalculator:
         battery_auto_start_soc: float = 90.0,
         battery_buffer_soc: float = 70.0,
         #: (#878) None = no budget computed -> buffer alone. Never 0.0.
-        dynamic_floor_pct=None,
+        dynamic_floor_pct: float | None = None,
         battery_assist_max_power_w: float = 4500.0,
         battery_assist_min_surplus_w: float = 1200.0,
         min_power_floor_w: float = 0.0,
         override_max_w: Optional[float] = None,
         voltage: float = 230.0,
         phases: int = 3,
+        max_current_a: Optional[float] = None,
     ) -> EVBudget:
         """The one method. Strategy-aware. Replaces the three legacy paths.
 
@@ -938,6 +956,11 @@ class FlowCalculator:
             voltage, phases: Charger electrical parameters for the
                 amps conversion. Defaults match a 3-phase EU charger
                 at 230 V — KEBA, Wallbox, etc.
+            max_current_a: The charger's own maximum current (#1477).
+                ``current_a`` is clamped to it, and the ``NOW`` budget
+                without an override is this × phases × voltage. None
+                (or not a positive number) reads
+                ``DEFAULT_MAX_CHARGING_CURRENT``, the one default.
 
         Returns:
             :class:`EVBudget` with all components filled in.
@@ -948,6 +971,11 @@ class FlowCalculator:
                 strategy must be mapped explicitly — silent fallthrough
                 was exactly the #282 disagreement mode.
         """
+        # (#1477) The charger's own maximum, not a fixed 16 A: on a 32 A
+        # charger the budget amps stopped at 16 while the budget allowed
+        # more (on one phase from 3.7 kW).
+        max_a = _own_max_a(max_current_a)
+
         # Always compute the building blocks. Strategies that don't
         # consume a particular block get it set to 0 in the dataclass —
         # makes the diagnostic sensors honest about the decomposition.
@@ -973,7 +1001,7 @@ class FlowCalculator:
         # User-asked override. Grid backfill is intentional in this mode.
         if strategy == EVBudgetStrategy.NOW:
             net_w = override_max_w if override_max_w is not None else (
-                16.0 * phases * voltage  # SEM upper bound
+                max_a * phases * voltage  # the charger's own maximum
             )
             net_w = max(0.0, net_w)
             return EVBudget(
@@ -982,7 +1010,7 @@ class FlowCalculator:
                 battery_redirect=0.0,
                 battery_assist=0.0,
                 net_w=round(net_w, 0),
-                current_a=self._watts_to_amps(net_w, voltage, phases),
+                current_a=self._watts_to_amps(net_w, voltage, phases, max_a),
             )
 
         # ─── SELF_CONSUMPTION (Zone 2) ──────────────────────────────
@@ -1006,7 +1034,7 @@ class FlowCalculator:
                 battery_redirect=0.0,
                 battery_assist=0.0,
                 net_w=round(surplus, 0),
-                current_a=self._watts_to_amps(surplus, voltage, phases),
+                current_a=self._watts_to_amps(surplus, voltage, phases, max_a),
             )
 
         # ─── SOLAR_ONLY (Zone 3) ────────────────────────────────────
@@ -1023,7 +1051,7 @@ class FlowCalculator:
                 battery_redirect=round(redirect, 0),
                 battery_assist=0.0,
                 net_w=round(net_w, 0),
-                current_a=self._watts_to_amps(net_w, voltage, phases),
+                current_a=self._watts_to_amps(net_w, voltage, phases, max_a),
             )
 
         # ─── BATTERY_ASSIST ─────────────────────────────────────────
@@ -1052,7 +1080,8 @@ class FlowCalculator:
             # configured surplus threshold (default 1200 W) the battery
             # is off-limits to the EV — a sunless evening/overnight
             # session must never drain the home battery into the car.
-            if raw_surplus < battery_assist_min_surplus_w:
+            from .charger_types import assist_gate_open
+            if not assist_gate_open(raw_surplus, battery_assist_min_surplus_w):
                 assist = 0.0
             net_w = raw_surplus + redirect + assist
             return EVBudget(
@@ -1061,7 +1090,7 @@ class FlowCalculator:
                 battery_redirect=round(redirect, 0),
                 battery_assist=round(assist, 0),
                 net_w=round(net_w, 0),
-                current_a=self._watts_to_amps(net_w, voltage, phases),
+                current_a=self._watts_to_amps(net_w, voltage, phases, max_a),
             )
 
         # ─── MIN_PV ─────────────────────────────────────────────────
@@ -1080,7 +1109,7 @@ class FlowCalculator:
                 battery_redirect=round(redirect, 0),
                 battery_assist=0.0,
                 net_w=round(net_w, 0),
-                current_a=self._watts_to_amps(net_w, voltage, phases),
+                current_a=self._watts_to_amps(net_w, voltage, phases, max_a),
             )
 
         # Unknown strategy — refuse to silently fall through. Silent
@@ -1091,17 +1120,22 @@ class FlowCalculator:
             f"Map your legacy strategy to one of EVBudgetStrategy.* explicitly."
         )
 
-    def _watts_to_amps(self, watts: float, voltage: float, phases: int) -> int:
-        """Floor watts → integer amps, clamped to [0, 16].
+    def _watts_to_amps(self, watts: float, voltage: float, phases: int,
+                       max_a: float) -> int:
+        """Floor watts → integer amps, clamped to [0, max_a].
 
         Floor (not round-to-nearest) because the actuator must stay
         strictly under the budget — round-to-nearest can push +0.5 A
         over the surplus floor and silently leak grid (#282 / Scenario 0).
+
+        ``max_a`` is the charger's own maximum, and it has no default
+        (#1477): a fixed 16 here held every budget at 16 A, so a 32 A
+        charger's budget amps never passed 16.
         """
         if watts <= 0:
             return 0
         amps = math.floor(watts / (voltage * phases))
-        return max(0, min(16, amps))
+        return max(0, min(math.floor(max_a), amps))
 
     def _calculate_battery_assist_w(
         self,
@@ -1110,7 +1144,7 @@ class FlowCalculator:
         battery_auto_start_soc: float,
         battery_buffer_soc: float,
         battery_assist_max_power_w: float,
-        dynamic_floor_pct=None,
+        dynamic_floor_pct: float | None = None,
     ) -> float:
         """How much battery power to attribute to EV in battery_assist mode.
 

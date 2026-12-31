@@ -8,7 +8,6 @@ the joint plan uses (``night_charge_end`` is the one helper for both).
 from __future__ import annotations
 
 from datetime import datetime, timedelta
-from pathlib import Path
 from zoneinfo import ZoneInfo
 
 from custom_components.solar_energy_management.coordinator.ev_tariff_planner import (
@@ -16,6 +15,7 @@ from custom_components.solar_energy_management.coordinator.ev_tariff_planner imp
     plan_night_charge,
     window_charge_end,
 )
+from custom_components.solar_energy_management.tests._coordinator_source import coordinator_source  # (#1463)
 
 AMS = ZoneInfo("Europe/Amsterdam")
 NOW = datetime(2026, 11, 4, 22, 0, tzinfo=AMS)
@@ -63,10 +63,9 @@ def test_joint_plan_uses_the_same_helper():
 
     from .ast_contracts import call_sites
 
-    assert any(path.endswith("coordinator.py")
+    assert any(path.endswith(("coordinator.py", "energy_plan_assembly.py"))  # (#1463)
                for path, _line, _kw in call_sites("night_charge_end"))
-    tree = ast.parse((Path(__file__).resolve().parent.parent
-                      / "coordinator" / "coordinator.py").read_text(encoding="utf-8"))
+    tree = ast.parse(coordinator_source())
     own_min = [n.lineno for n in ast.walk(tree)
                if isinstance(n, ast.Call) and getattr(n.func, "id", "") == "min"
                and [getattr(a, "id", "") for a in n.args] == ["deadline", "night_end"]]

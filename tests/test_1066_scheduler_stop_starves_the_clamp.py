@@ -70,6 +70,7 @@ from custom_components.solar_energy_management.coordinator.decide_battery import
 from custom_components.solar_energy_management.coordinator.sink_verdicts import (
     HELD, SinkVerdict,
 )
+from ._coordinator_source import coordinator_source
 
 ROOT = Path(__file__).resolve().parents[1]
 NO_LIMIT = BatteryControlAdapter.NO_DISCHARGE_LIMIT_ERROR
@@ -343,7 +344,7 @@ class TestForcedOps:
     def test_the_coordinator_hands_both_to_the_view(self):
         """One producer of BatteryView; it passes the adapter's answer, and
         under observer — which commands nothing — the armed steady state."""
-        src = (ROOT / "coordinator/coordinator.py").read_text(encoding="utf-8")
+        src = coordinator_source()
         tree = ast.parse(src)
         sites = [n for n in ast.walk(tree) if isinstance(n, ast.Call)
                  and getattr(n.func, "id", None) == "BatteryView"]

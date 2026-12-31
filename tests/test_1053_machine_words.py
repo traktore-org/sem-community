@@ -25,6 +25,7 @@ from types import SimpleNamespace
 import pytest
 
 from .test_638_shadow_mode import freeze_targets  # noqa: F401 — fixture by name
+from custom_components.solar_energy_management.tests._coordinator_source import coordinator_source  # (#1463)
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 CARD_SRC = ROOT / "dashboard" / "card" / "src"
@@ -351,11 +352,12 @@ def test_the_coordinator_publishes_the_review_with_names():
 def test_every_plan_row_and_the_review_go_through_the_names():
     from .ast_contracts import call_sites
     rows = [(f, n) for f, n, _ in call_sites("ev_not_scheduled")]
-    assert len(rows) == 2 and all(f.endswith("coordinator.py") for f, _ in rows)
+    assert len(rows) == 2 and all(
+        f.endswith(("coordinator.py", "energy_plan_assembly.py")) for f, _ in rows)  # (#1463)
     published = [f for f, _, _ in call_sites("_published_review")]
     assert published == [str(pathlib.Path("coordinator") / "coordinator.py")]
     # No not-scheduled row is built by hand without a name any more.
-    tree = ast.parse((ROOT / "coordinator" / "coordinator.py").read_text())
+    tree = ast.parse(coordinator_source())
     for n in ast.walk(tree):
         if isinstance(n, ast.Dict):
             keys = {k.value for k in n.keys if isinstance(k, ast.Constant)}

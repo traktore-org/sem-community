@@ -59,6 +59,7 @@ from custom_components.solar_energy_management.sensor import (
     period_start_key,
 )
 from custom_components.solar_energy_management.utils.time_manager import TimeManager
+from custom_components.solar_energy_management.tests._coordinator_source import coordinator_source  # (#1463)
 
 SENSOR_PY = Path(__file__).resolve().parents[1] / "sensor.py"
 HP = "heat_pump"
@@ -385,7 +386,7 @@ def test_a_bad_kept_row_is_dropped_not_raised():
 
 def test_the_coordinator_hands_the_starts_to_the_sensor_data():
     """The three starts reach ``HeatPumpSensorData`` from the view."""
-    src = (SENSOR_PY.parent / "coordinator" / "coordinator.py").read_text()
+    src = coordinator_source()
     for node in ast.walk(ast.parse(src)):
         if (isinstance(node, ast.Call)
                 and getattr(node.func, "id", None) == "HeatPumpSensorData"):
@@ -478,7 +479,8 @@ def test_the_guard_reads_the_sensors_it_should():
     keys = _total_keys()
     assert {"heat_pump_energy_today", "daily_home_energy",
             "charger_{cid}_session_energy", "daily_tariff_cost_{did}"} <= keys
-    assert len(keys) > 80
+    # (#1522, #1527) most of the 49 removed sensors were TOTAL ones
+    assert len(keys) > 40
 
 
 def test_every_total_sensor_says_when_it_resets():

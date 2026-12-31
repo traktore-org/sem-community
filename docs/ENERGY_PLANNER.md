@@ -39,15 +39,16 @@ before it left.
 
 | Need | Source | Rule |
 |---|---|---|
-| Battery pre-charge | Grid | Cheapest priced hours. Asks only for the room the pack has left. A block with no cheaper hour left says "No cheaper hour left". |
+| Battery pre-charge | Grid | Cheapest priced hours, and only hours cheap enough to pay: below the break-even (tomorrow's daytime rate less wear, times the round-trip efficiency; for a charge in cheap day hours, the dearest rate after them). What those hours cannot hold is left out, not bought at the peak price. Asks only for the room the pack has left. A block with no cheaper hour left says "No cheaper hour left". |
 | Car by its **Charge by** time | Grid | Cheapest hours before the time. Never from the home battery. |
 | Load with an **At least** goal | Grid | Only hours with a cheap price level |
 | Load finished overnight from the battery | Battery | Earliest hours. Uses only the battery energy above the floor, after the house. |
 | Comfort run | Free or cheap hours | Never paid at the normal price |
 
 The **floor** is the battery energy kept for the morning: the battery
-reserve, or the battery scheduler's target if higher. The plan never uses
-it tonight.
+reserve, or the battery scheduler's target if higher. With two batteries
+that each have their own reserve, the highest one counts; a battery with
+none set counts as 20 %. The plan never uses it tonight.
 
 A device in **Off** or **Peak only** mode is not planned.
 
@@ -72,8 +73,8 @@ A device in **Off** or **Peak only** mode is not planned.
 - A new plan replaces the old one only when the answer changes. The field
   `computed_at` shows when the current answer was made.
 - A plan older than 24 hours does not steer devices.
-- You can make a new plan at once with the `solar_energy_management.replan`
-  service.
+- You can make a new plan with the action
+  `solar_energy_management.replan`, or with **Replan** on the Plan screen.
 
 ## Read the plan
 
@@ -135,6 +136,8 @@ The plan does not turn off the safety rules. These stay active:
 - The peak limit: a peak shed wins over any planned window.
 - Minimum run and pause times.
 
-The plan is trusted only when all of these are true: the plan is new, the
-switch is on, the current time is inside the plan's night, and the need
-has the verdict `fits`. Otherwise the device uses its own rules.
+The plan is trusted only when all of these are true: the plan is at most 24
+hours old, the switch is on, the current time is inside the hours the plan
+covers, and the need has the status `fits`. A battery charge may also run in
+its block when only part of it fits (`partial`). Otherwise the device uses its
+own rules.

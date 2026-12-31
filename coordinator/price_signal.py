@@ -39,7 +39,7 @@ Pure: no hass, no clock of its own, no I/O. Give it a provider.
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Any, Optional
+from typing import Any, Optional, cast
 
 from ..tariff.tariff_provider import (
     CHEAP_LEVELS, EXPENSIVE_LEVELS, LEVEL_FLAT, LEVEL_NO_PRICES, PriceLevel,
@@ -92,7 +92,7 @@ def _name(level: Any) -> str:
 MIN_HORIZON_POINTS: int = 4
 
 
-def _horizon(provider: Any) -> Optional[tuple]:
+def _horizon(provider: Any) -> Optional[tuple[Any, ...]]:
     """``(low, high, mean)`` over the horizon the LEVEL was judged against.
 
     (#994, second review) This used ``today_min_price``/``today_max_price``
@@ -149,7 +149,7 @@ def spread(provider: Any) -> Optional[float]:
     h = _horizon(provider)
     if h is None:
         return None
-    return abs(h[1] - h[0])
+    return cast("Optional[float]", abs(h[1] - h[0]))
 
 
 def variation_known(provider: Any) -> bool:

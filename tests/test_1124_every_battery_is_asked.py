@@ -498,7 +498,7 @@ class TestTheRateNoteOfASecondDeye:
 #: must pass (a write read-back, a Repair, a note about one brand) does not
 #: belong here: it loops over ``_battery_adapters``.
 PRIMARY_ONLY_CALLERS = {
-    "coordinator/coordinator.py::SEMCoordinator._run_battery_pipeline":
+    "coordinator/battery_cycle.py::BatteryCycleMixin._run_battery_pipeline":
         "the #845 mode watch reads ONE install-wide entity "
         "(battery_operating_mode_entity); taking its expected modes from the "
         "first battery's brand is class 84 left open (3), a decision",

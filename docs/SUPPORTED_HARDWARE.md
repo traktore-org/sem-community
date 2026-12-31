@@ -31,6 +31,7 @@
 | GivEnergy | `givenergy_local` | ED | — | 🧩 implemented | — |
 | Kostal Plenticore | `kostal_plenticore` | B | yes | 🧩 implemented | — |
 | KSTAR | `ha-solarman (KSTAR YAML profiles)` | ED | declared, unconfirmed | 🧩 implemented | #1158 (Mikail701) KKT Kolbe HKW10NVP3, stock kstar_hybrid profile — the entity list, no live write yet |
+| Marstek Venus | `marstek_modbus` | ED | declared, unconfirmed | 🧩 implemented | #1544 (ViperRNMC) Venus E on marstek_modbus: read and limited through the generic adapter; the hold over a night is not confirmed yet |
 | RCT Power | `rct_power` | ED | — | 🧩 implemented | — |
 | Senec | `senec` | ED | — | 🧩 implemented | — |
 | Sofar | `ha-solarman` | ED | yes | 🧩 implemented | — |
@@ -38,7 +39,7 @@
 | Sungrow | `sungrow` | A | yes | 🧩 implemented | — |
 | Tesla Powerwall | `powerwall` | B | yes | 🧩 implemented | SEM reads SOC and power. A grid charge needs the 2.3 setup (SETUP_GUIDE, operating-mode section); #1377 (fburgod, open): the charge did not start |
 | Victron | `victron / venus` | A | yes | 🧩 implemented | #621/#622 load-management fixes confirmed by a Victron GX owner, but no Victron entity ever traced; BESS ask in #809 |
-| DESS Monitor / Daxtromon | `none yet` | - | — | 📥 requested | #1346 asks for it. Grid charge through a select shipped in 2.3 (fields fixed in #1362); no DESS install confirmed. SEM cannot limit discharge through the select |
+| DESS Monitor / Daxtromon | `none yet` | - | — | 📥 requested | #1346 asks for it. Grid charge through a select shipped in 2.3 (fields fixed in #1362); no DESS install confirmed. SEM cannot set a discharge limit in watts, but it can hold the battery through the mode select (2.3) |
 | EG4 / Flexboss | `eg4 (tbd)` | - | — | 📥 requested | #810 native EG4 Web Monitor; #689/#727 (Azlinon) a FlexBOSS 21 + 2 Wallmount pair already runs via Solar Assistant MQTT — its battery-temp misread was fixed live |
 | Victron Multiplus II BESS | `victron (tbd)` | - | — | 📥 requested | #809 |
 
@@ -126,9 +127,9 @@ looks for these roles:
 - **A companion device** — an installation or site device next to a
   charger belongs to it and is not reported as unknown hardware.
 
-What SEM finds shows in the hardware report (Diagnose). For now it is a
-report only: nothing is set up by itself, and you add the charger by hand
-with the entities the report names.
+What SEM finds shows under **System › Hardware**. When SEM knows the
+current control, press **Add this charger**; it fills the fields. Check
+them after.
 
 
 ## Upgrading a row to *tested live*

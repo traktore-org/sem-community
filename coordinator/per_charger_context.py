@@ -112,10 +112,9 @@ class PerChargerContext:
                     controller=coord._surplus_controller,
                 )
 
-    The ``__enter__`` hook swaps the coordinator's primary-charger
-    attributes (``_ev_device``, ``_ev_stalled_since``, etc.) to this
-    charger's values; ``__exit__`` persists any updates back into the
-    per-charger storage dicts and restores the primary's fleet view.
+    While the context is open it is the coordinator's current one, and the
+    old names (``_ev_device``, ``_ev_stalled_since``, ...) read this
+    charger's values from it. Nothing is swapped or put back (#589).
 
     Fields populated incrementally across v1.6.7 — v1.6.14:
 
@@ -140,7 +139,7 @@ class PerChargerContext:
     ev_dev: Any
     """The ``EVDevice`` (KEBA, Wallbox, …) instance for this charger."""
 
-    charger_cfg: dict
+    charger_cfg: dict[str, Any]
     """The per-charger config dict from ``ev_chargers`` (or ``{}``)."""
 
     # ------------------------------------------------------------------
@@ -245,7 +244,7 @@ class PerChargerContext:
         coordinator: "SEMCoordinator",
         cid: str,
         ev_dev: Any,
-        chargers_by_id: Optional[dict] = None,
+        chargers_by_id: Optional[dict[str, Any]] = None,
         power: Any = None,
     ) -> "PerChargerContext":
         """Build a per-charger context.
@@ -355,7 +354,7 @@ class PerChargerContext:
 
         return self
 
-    def __exit__(self, exc_type, exc, tb) -> bool:
+    def __exit__(self, exc_type: Any, exc: Any, tb: Any) -> bool:  # type: ignore[exit-return]  # the callers read the answer as a plain bool
         """Persist the effective state and unbind the context pointer.
 
         Always runs (including on exceptions raised by

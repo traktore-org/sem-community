@@ -241,12 +241,16 @@ class TestTheStampPrecedesTheDecisions:
         import inspect
         src = inspect.getsource(SEMCoordinator._async_update_data)
         tick = src.index("_energy_plan_tick(")
-        ev_chain = src.index("Step 4.5")
-        assert tick < ev_chain, (
-            "_energy_plan_tick must run before the EV session/decision "
-            "chain — deciding a fresh connect against the stale plan is the "
+        decisions = src.index("_build_charging_context(")
+        assert tick < decisions, (
+            "_energy_plan_tick must run before the EV decision chain — "
+            "deciding a fresh connect against the stale plan is the "
             "night-3 blip (one cycle of enable-then-revoke on hardware)"
         )
+        # (#1509 round 3) …and after the steps that take in the car's new
+        # level, plug and kWh, so plan and decision read the same car
+        for step in ("_track_charger_sessions(", "_update_ev_intelligence("):
+            assert src.index(step) < tick, step
 
     def test_the_inline_trigger_block_is_gone(self):
         import inspect

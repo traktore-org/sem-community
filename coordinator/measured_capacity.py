@@ -38,7 +38,7 @@ The gates exist because of how the inputs really behave:
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Iterable, Optional
+from typing import Iterable, Optional, Any
 
 #: A span below this cannot be measured through integer-resolution SOC.
 MIN_SOC_SPAN_PCT: float = 15.0
@@ -77,7 +77,7 @@ class MeasuredCapacity:
     samples: int
     reason: str
 
-    def drift_vs(self, nameplate_kwh) -> Optional[float]:
+    def drift_vs(self, nameplate_kwh: float) -> Optional[float]:
         """Fractional difference from the configured capacity.
 
         Negative means the pack delivers less than its nameplate — the case
@@ -92,7 +92,7 @@ class MeasuredCapacity:
         return (self.usable_kwh - nameplate) / nameplate
 
 
-def _f(value) -> Optional[float]:
+def _f(value: Any) -> Optional[float]:
     if value is None or isinstance(value, bool):
         return None
     try:
@@ -102,7 +102,7 @@ def _f(value) -> Optional[float]:
     return f if f == f else None
 
 
-def _qualifying_ratios(records: Optional[Iterable[dict]]) -> list:
+def _qualifying_ratios(records: Optional[Iterable[dict[str, Any]]]) -> list[Any]:
     """kWh-per-percent of every night that passes the quality gates —
     trainable, ≥ ``MIN_SOC_SPAN_PCT`` of SOC span, energy out of the pack,
     little charge back in — one record per date. The verdict and the progress
@@ -149,13 +149,13 @@ def _qualifying_ratios(records: Optional[Iterable[dict]]) -> list:
     return ratios
 
 
-def capacity_progress(records: Optional[Iterable[dict]]) -> int:
+def capacity_progress(records: Optional[Iterable[dict[str, Any]]]) -> int:
     """How many nights already qualify toward the verdict — the honest
     "N / MIN_SAMPLES" a person watches while the evidence accrues."""
     return len(_qualifying_ratios(records))
 
 
-def measured_capacity(records: Optional[Iterable[dict]]) -> Optional[MeasuredCapacity]:
+def measured_capacity(records: Optional[Iterable[dict[str, Any]]]) -> Optional[MeasuredCapacity]:
     """kWh per SOC-percent, from #800's sealed night records.
 
     Returns ``None`` while the evidence is thin — deliberately, so a caller
@@ -182,7 +182,7 @@ def measured_capacity(records: Optional[Iterable[dict]]) -> Optional[MeasuredCap
     )
 
 
-def distinct_nights(records: Optional[Iterable[dict]]) -> list:
+def distinct_nights(records: Optional[Iterable[Any]]) -> list[Any]:
     """One record per night — the most complete one.
 
     The seal path can emit more than one record for a date: a restart
@@ -202,8 +202,8 @@ def distinct_nights(records: Optional[Iterable[dict]]) -> list:
     """
     if not records:
         return []
-    best: dict = {}
-    undated: list = []
+    best: dict[str, Any] = {}
+    undated: list[Any] = []
     for rec in records:
         if not isinstance(rec, dict):
             continue
@@ -218,7 +218,7 @@ def distinct_nights(records: Optional[Iterable[dict]]) -> list:
     return [entry[1] for entry in best.values()] + undated
 
 
-def usable_nights(records: Optional[Iterable[dict]]) -> int:
+def usable_nights(records: Optional[Iterable[dict[str, Any]]]) -> int:
     """How many nights the envelope can actually learn from.
 
     The number a card shows as progress. It must count exactly what
@@ -257,7 +257,7 @@ NEED_PERCENTILE: float = 0.85
 
 
 def expected_overnight_need(
-    records: Optional[Iterable[dict]],
+    records: Optional[Iterable[dict[str, Any]]],
 ) -> Optional[float]:
     """kWh the house has actually drawn from the pack overnight, high-percentile.
 

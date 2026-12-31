@@ -95,7 +95,7 @@ class TestTheHoldHasANeverReadState:
     def test_no_soc_sensor_at_all_is_nothing_measured(self):
         """An install with no SOC sensor configured. The Energy-Dashboard
         path already reported that as unavailable; the explicit-sensor path
-        published 0.0 as a measurement — Zone 1 forever, the VPP and the
+        published 0.0 as a measurement — Zone 1 forever, the
         night recorder fed an empty pack that does not exist."""
         hass = MagicMock()
         hass.states.get = lambda eid: None

@@ -39,6 +39,8 @@ CHARGER_DEADLINE = "charger_deadline"
 CHARGER_TOP_UP = "charger_top_up"
 #: (#1411) a thin sun hour: the spare sun plus the grid for the rest
 CHARGER_SUN_PLUS_GRID = "charger_sun_plus_grid"
+#: (#1469) by day, no hour before the deadline is cheaper: charge now
+CHARGER_NO_CHEAPER_HOUR = "charger_no_cheaper_hour"
 # (#1440) the thin-sun rule said no in a planned sun + grid block: why
 CHARGER_THIN_SUN_BATTERY = "charger_thin_sun_battery"
 CHARGER_THIN_SUN_BATTERY_PAYS = "charger_thin_sun_battery_pays"
@@ -59,7 +61,6 @@ CHARGER_WAIT_STEADY = "charger_wait_steady"
 CHARGER_DIP_HOLD = "charger_dip_hold"
 CHARGER_DIP_STOP = "charger_dip_stop"
 CHARGER_PHASE_SWITCH = "charger_phase_switch"
-CHARGER_GRID_EVENT = "charger_grid_event"
 CHARGER_STOP_NOW = "charger_stop_now"
 CHARGER_RAMP = "charger_ramp"
 CHARGER_HOLD_STEADY = "charger_hold_steady"
@@ -85,7 +86,15 @@ BATTERY_CHARGE_STOP = "battery_charge_stop"
 BATTERY_FEEDS_CAR = "battery_feeds_car"
 BATTERY_HOUSE_HELD = "battery_house_held"
 BATTERY_HOUSE_HELD_PEAK = "battery_house_held_peak"
+# (#1362) kept through a one-price day (a weekend under a two-rate tariff)
+# for the next dear hour
+BATTERY_KEPT_FOR_DEAR = "battery_kept_for_dear"
+# (#1506) saved for dearer hours: the battery cannot cover every hour until
+# the sun refills it, so it waits in this one
+BATTERY_SAVED_FOR_DEARER = "battery_saved_for_dearer"
 BATTERY_HOUSE_BLIND = "battery_house_blind"
+# (#1439) kept full until the cheap hours end: little sun is coming
+BATTERY_KEEP_FULL = "battery_keep_full"
 BATTERY_PEAK_HOLD = "battery_peak_hold"
 BATTERY_PEAK_HOLD_COVER = "battery_peak_hold_cover"
 BATTERY_CAR_NOT_ALLOWED = "battery_car_not_allowed"
@@ -109,6 +118,15 @@ BATTERY_SELL_NOT_STARTED = "battery_sell_not_started"
 # (#1427) a limit was asked and this battery has no way to cap it: the
 # row says SEM cannot, never that it limits
 BATTERY_NO_LIMIT = "battery_no_limit"
+# (#1569) a forced sale or grid charge was asked and this battery has no
+# way to take it: the row says SEM cannot, never that it sells or charges
+BATTERY_NO_SALE = "battery_no_sale"
+BATTERY_NO_CHARGE = "battery_no_charge"
+# (#1571) …because the sign setting makes the setpoint a number the sale
+# power entity's range does not take: the row names the setting to change
+BATTERY_SALE_NO_MINUS = "battery_sale_no_minus"
+BATTERY_SALE_NO_PLUS = "battery_sale_no_plus"
+BATTERY_CHARGE_SIGN = "battery_charge_sign"
 
 # ── loads ────────────────────────────────────────────────────────────
 # The first values predate the catalogue (#1084) and keep their spelling:
@@ -130,10 +148,14 @@ LOAD_PHASE_GUARD = "phase_guard"
 LOAD_PHASE_SHED = "phase_shed"
 LOAD_PEAK_SHED = "peak_shed"
 LOAD_PEAK_RESTORE = "peak_restore"
-LOAD_DEADLINE = "deadline"
 LOAD_PLAN_WINDOW = "plan_window"
 LOAD_VACATION = "vacation"
 LOAD_MODE_OFF = "mode_off"
+# (#1536) the user set goals (Keep at, run time, step-down, stop) that this
+# Mode does not use. Published on the device row only: the registry adds
+# them to the payload, no LoadIntent ever carries one.
+LOAD_MODE_OFF_GOALS = "mode_off_goals"
+LOAD_PEAK_ONLY_GOALS = "peak_only_goals"
 LOAD_PLAN_CLOSED = "plan_closed"
 LOAD_DAILY_MAX = "daily_max"
 LOAD_STOP_CONDITION = "stop_condition"

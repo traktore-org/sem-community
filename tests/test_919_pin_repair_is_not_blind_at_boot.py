@@ -22,6 +22,7 @@ import pytest
 from custom_components.solar_energy_management.coordinator.coordinator import (
     SEMCoordinator,
 )
+from ._coordinator_source import coordinator_source
 
 RI = ("custom_components.solar_energy_management.coordinator.repair_issues"
       ".{}_battery_platform_pinned_generic")
@@ -72,9 +73,7 @@ class TestThePinRepairIsAskedEveryCycle:
         """The whole point: the check must NOT live inside the branch that
         builds the adapter, because that branch runs once and early."""
         # the call site sits beside the cache lookup, not inside the build
-        from pathlib import Path
-        body = (Path(__file__).resolve().parent.parent
-                / "coordinator" / "coordinator.py").read_text()
+        body = coordinator_source()
         i = body.index("self._check_battery_platform_pin(battery_id")
         j = body.index("adapter = self._battery_adapters.get(battery_id)")
         assert i < j, "the pin check must run before/beside the cache lookup"

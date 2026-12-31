@@ -309,8 +309,8 @@ MEASURED_SUCCESSORS = {
         "no live measurement (taper detector could derive one)",
         "KEEP until measured"),
     "battery_max_charge_power_w": (
-        "#820 pacing measures the needed cap dynamically",
-        "REVISIT after #820 soaks — scheduler still needs the nameplate"),
+        "no live measurement",
+        "KEEP — the scheduler needs the nameplate"),
     "ev_phases": (
         "estimate_active_phases belief (#804 B4d feeds the guard)",
         "KEEP — nameplate stays the fallback when belief is absent"),

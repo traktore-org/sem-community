@@ -110,7 +110,6 @@ def _running(rows=None):
         "lifetime_grid_import": 12000.0, f"lifetime_{SALE}": 5.0})
     c._accumulated_self_consumed_kwh = 6000.0
     c._accumulated_export_kwh = 4000.0
-    c._accumulated_grid_import_kwh = 3000.0
     c._accumulated_savings = 900.0
     if rows:
         for store, values in rows.items():
@@ -148,7 +147,7 @@ class TestTheRunningInstall:
         assert q["ids"] == {SALE_ENTITY} and q["period"] == "month"
         assert q["types"] == {"sum"} and q["start"].year <= 2000
 
-    async def test_the_year_and_lifetime_co2_count_the_old_sales(self, env):
+    async def test_the_years_co2_counts_the_old_sales(self, env):
         c = _running()
         before = _costs(c)
         await c.read_sale_history(MagicMock(), _ed())
@@ -156,8 +155,6 @@ class TestTheRunningInstall:
         # 165 kWh of this year's sale left solar's export
         assert after.yearly_co2_avoided_kg - before.yearly_co2_avoided_kg == \
             pytest.approx(165.0 * GRID_CO2_KG_PER_KWH, abs=0.1)
-        assert after.lifetime_co2_avoided_kg - before.lifetime_co2_avoided_kg == \
-            pytest.approx(225.0 * GRID_CO2_KG_PER_KWH, abs=0.1)
         # twin: the old rows read solar's export as the whole export bar 5 kWh
         assert before.yearly_co2_avoided_kg == pytest.approx(
             (5000.0 - (2500.0 - 5.0)) * GRID_CO2_KG_PER_KWH, abs=0.1)
@@ -472,7 +469,7 @@ async def test_a_real_recorder_hands_the_month_end_sums(recorder_mock, hass):
     )
     from homeassistant.helpers import entity_registry as er
     from homeassistant.util import dt as dt_util
-    from pytest_homeassistant_custom_component.components.recorder.common import (
+    from custom_components.solar_energy_management.tests.ha_plugin import (
         async_wait_recording_done,
     )
 
@@ -485,7 +482,8 @@ async def test_a_real_recorder_hands_the_month_end_sums(recorder_mock, hass):
     rows = [(last_year, 40.0), (last_year + timedelta(days=5), 50.0),
             (hour.replace(day=1, hour=1), 80.0), (hour - timedelta(hours=2), 95.0)]
     async_import_statistics(hass, {
-        "has_mean": False, "has_sum": True, "name": None, "source": "recorder",
+        "has_mean": False, "has_sum": True, "mean_type": 0, "unit_class": "energy",  # (#1313) 2026.12 asks for both
+        "name": None, "source": "recorder",
         "statistic_id": entry.entity_id, "unit_of_measurement": "kWh"},
         [{"start": dt_util.as_utc(start), "state": s, "sum": s}
          for start, s in rows])
@@ -516,7 +514,7 @@ async def test_a_real_recorder_in_wh_reads_kwh(recorder_mock, hass):
     )
     from homeassistant.helpers import entity_registry as er
     from homeassistant.util import dt as dt_util
-    from pytest_homeassistant_custom_component.components.recorder.common import (
+    from custom_components.solar_energy_management.tests.ha_plugin import (
         async_wait_recording_done,
     )
 
@@ -529,7 +527,8 @@ async def test_a_real_recorder_in_wh_reads_kwh(recorder_mock, hass):
     now = dt_util.now()
     hour = now.replace(minute=0, second=0, microsecond=0)
     async_import_statistics(hass, {
-        "has_mean": False, "has_sum": True, "name": None, "source": "recorder",
+        "has_mean": False, "has_sum": True, "mean_type": 0, "unit_class": "energy",  # (#1313) 2026.12 asks for both
+        "name": None, "source": "recorder",
         "statistic_id": entry.entity_id, "unit_of_measurement": "kWh"},
         [{"start": dt_util.as_utc(hour - timedelta(hours=h)), "state": s, "sum": s}
          for h, s in ((3, 0.0), (2, 12.0))])

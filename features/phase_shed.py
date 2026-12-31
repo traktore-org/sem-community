@@ -35,7 +35,7 @@ EV_DRAWING_W = 100.0
 CHARGERS_FIRST_CYCLES = 2
 
 
-def _over_readings(snapshot: Mapping[str, Any]):
+def _over_readings(snapshot: object) -> Any:
     """Yield ``(phase, current_a, limit_a)`` for each fresh reading over its
     limit, both lanes."""
     if not isinstance(snapshot, Mapping):
@@ -70,7 +70,7 @@ def over_phases(snapshot: Mapping[str, Any]) -> Dict[str, float]:
     return out
 
 
-def worst_over(snapshot: Mapping[str, Any]):
+def worst_over(snapshot: Mapping[str, Any]) -> Any | None:
     """``("L2", 31.2, 25.0)`` for the phase furthest over, or ``None``."""
     rows = list(_over_readings(snapshot))
     if not rows:

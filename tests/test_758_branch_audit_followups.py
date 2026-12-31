@@ -16,6 +16,7 @@ from unittest.mock import AsyncMock, MagicMock, Mock
 from custom_components.solar_energy_management.coordinator.demand_outcome import (
     battery_draw,
 )
+from ._coordinator_source import coordinator_source
 
 
 # ── 3. A dead sensor is not a measurement of zero ────────────────────────────
@@ -147,7 +148,7 @@ class TestNoOrphanPlannerEntry:
             "class-body walk alone is what let plan_overnight survive"
         )
         # The class-method half must keep working alongside it.
-        assert "update_schedules" in guard._public_methods()
+        assert "detect_export_limit_entity" in guard._public_methods()
         # And the merged verdict must not now flag a live function as dead.
         assert "plan_gate" not in guard._orphans()
 
@@ -157,11 +158,7 @@ class TestNoOrphanPlannerEntry:
 class TestArbitrageHonoursTheKillSwitch:
 
     def test_sell_gate_is_asked_only_when_actuation_is_on(self) -> None:
-        import inspect
-        from custom_components.solar_energy_management.coordinator import (
-            coordinator as coord_mod,
-        )
-        src = inspect.getsource(coord_mod)
+        src = coordinator_source()
         idx = src.find("arbitrage_sell_gate(")
         assert idx > 0
         # The 400 characters before the call must contain the gate.

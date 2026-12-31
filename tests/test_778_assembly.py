@@ -83,7 +83,8 @@ def evidence(*, soc, nameplate=NAMEPLATE, forecast_tomorrow=60.0,
         # with 0.0 and keep 408 tests green.
         coord.config["ev_chargers"] = ev_chargers
     recs = _sealed() if records is None else records
-    coord._battery_night = SimpleNamespace(sealed=lambda: recs)
+    coord._battery_night = SimpleNamespace(
+        sealed=lambda: recs, capacity_records=lambda: recs)
 
     SEMCoordinator._record_forecast_horizons(
         coord,

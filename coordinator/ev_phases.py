@@ -24,9 +24,10 @@ from __future__ import annotations
 
 import math as _math
 
-from typing import Callable, Optional, Tuple
+from typing import Callable, Optional, Tuple, Any
 
 from ..utils.select_option import listed_option
+
 
 # Below this draw the reading is ramp-up or trickle, not a measurement —
 # same floor the W/A EMA uses (#638).
@@ -43,15 +44,30 @@ PHASE_SWITCH_DOMAINS = ("select", "number", "switch",
                         "input_select", "input_number", "input_boolean")
 
 
+#: (#1412) A charge known to run on one phase stays "one phase" while its
+#: draw is within this factor of what one phase carries at the offer.
+#: The estimate reads 2 from 5 % over nameplate, and a 1-phase car on a
+#: 245 V grid draws 6.5 % over 230 V nameplate. 1.2 covers 253 V plus 5 %
+#: metering, and a draw inside it exceeds the sized amps by 20 % at most —
+#: three phases at the same offer read 3.0.
+ONE_PHASE_DRAW_TOLERANCE = 1.2
+
+
 def estimate_active_phases(
     watts: Optional[float],
     amps: Optional[int],
     voltage: float,
+    one_phase: bool = False,
 ) -> Optional[int]:
     """Active phases from measured draw, or None when not measurable.
 
     Clamped to 1..3: a wrong amps reading must not invent a five-phase
     charger, and efficiency losses must not read as zero phases.
+
+    ``one_phase`` (#1412, #1494): the charger is known to run on one phase
+    — SEM believes one, or the charger's own setting reads one. A draw
+    within ``ONE_PHASE_DRAW_TOLERANCE`` of one phase then reads 1, not the
+    2 a grid above 230 V gives. A draw past it still reads 2 or 3.
     """
     if watts is None or amps is None:
         return None
@@ -72,16 +88,11 @@ def estimate_active_phases(
     # fundamentally under-determined from watts+offer alone — the bound
     # is the most the physics can honestly say.
     floor = _math.ceil(ratio * 0.95)
-    return max(1, min(3, max(round(ratio), floor)))
+    est = max(1, min(3, max(round(ratio), floor)))
+    if est == 2 and one_phase and ratio <= ONE_PHASE_DRAW_TOLERANCE:
+        return 1
+    return est
 
-
-#: (#1412) A charge SEM believes runs on one phase stays "one phase" while
-#: its draw is within this factor of what one phase carries at the offer.
-#: The estimate reads 2 from 5 % over nameplate, and a 1-phase car on a
-#: 245 V grid draws 6.5 % over 230 V nameplate. 1.2 covers 253 V plus 5 %
-#: metering, and a draw inside it exceeds the sized amps by 20 % at most —
-#: three phases at the same offer read 3.0.
-ONE_PHASE_DRAW_TOLERANCE = 1.2
 
 #: (#1407) A phase carries the charge from this current up — the same 1 A
 #: evcc counts a phase as active from. An idle phase reads a few hundredths
@@ -94,7 +105,7 @@ PHASE_LEG_FLOW_W = 50.0
 
 
 def phases_from_leg_currents(
-    currents, power_w=None,
+    currents: Any, power_w: float | None = None,
 ) -> Tuple[Optional[float], Optional[int]]:
     """(#1407) (amps, phases) from the charger's own current on each phase.
 
@@ -143,7 +154,7 @@ _SWITCH_VALUE_DEFAULTS = {
 }
 
 
-def resolve_switch_values(entity_id: str, cfg: dict):
+def resolve_switch_values(entity_id: str, cfg: dict[str, Any]) -> tuple[Any | str | None, Any | str | None, bool]:
     """The (value_1p, value_3p, ready) triple for the named entity.
 
     Explicit ``ev_phase_switch_value_1p``/``_3p`` config wins (go-e's
@@ -185,7 +196,7 @@ PHASE_BELIEF_UNPLUG_S = 30.0
 PHASE_BELIEF_ABSENCE_S = 3600.0
 
 
-def active_phases(charger_cfg, believed, capable: bool = True) -> Optional[int]:
+def active_phases(charger_cfg: dict[str, Any], believed: Any, capable: bool = True) -> Optional[int]:
     """(#1412) The phase count a charger runs on NOW, or None.
 
     A charger that changes phases has no fixed count: what SEM set, or
@@ -205,7 +216,57 @@ def active_phases(charger_cfg, believed, capable: bool = True) -> Optional[int]:
     return int(believed) if believed in (1, 3) else None
 
 
-def changed_switch_values_problem(states_get, before, after):
+def _own_charger_cfg(coord: Any, cid: str, cfg: dict[str, Any] | None = None) -> dict[str, Any]:
+    """This charger's config row: the one given, else its row in
+    ``ev_chargers``, else {} (an older single-charger install)."""
+    if isinstance(cfg, dict):
+        return cfg
+    reader = getattr(coord, "_ev_charger_cfg", None)
+    if callable(reader):
+        try:
+            got = reader(cid)
+        except Exception:  # noqa: BLE001 — a reading, never fatal
+            got = None
+        if isinstance(got, dict):
+            return got
+    for row in (getattr(coord, "config", None) or {}).get("ev_chargers") or []:
+        if isinstance(row, dict) and str(row.get("id")) == str(cid):
+            return row
+    return {}
+
+
+def active_phases_of(coord: Any, cid: str, cfg: dict[str, Any] | None = None) -> Optional[int]:
+    """(#1412) ``active_phases`` for one charger of a coordinator: the
+    tick's belief and its word that the switch is there. A module function
+    so trace stubs that bind single coordinator methods can call it."""
+    cfg = _own_charger_cfg(coord, cid, cfg)
+    believed = (getattr(coord, "_phase_believed", None) or {}).get(cid)
+    capable = bool((getattr(coord, "_phase_capable", None) or {}).get(cid, False))
+    return active_phases(cfg, believed, capable)
+
+
+def running_phases(coord: Any, cid: str, cfg: dict[str, Any] | None = None) -> int:
+    """(#1476) The phase count this charger's amps run on now: what SEM set
+    or measured for a charger that changes phases, else its configured
+    count (its own row, then the flat key, then 3).
+
+    The one reader for the watts a charger's amps buy. ``decide()`` prices
+    on this count (``build_charger_view(active_phases=…)``); a check that
+    took the configured count instead asked a charger on one phase for
+    three phases' power — 4140 W to start a 1380 W charge."""
+    cfg = _own_charger_cfg(coord, cid, cfg)
+    now = active_phases_of(coord, cid, cfg)
+    if now:
+        return now
+    flat = getattr(coord, "config", None) or {}
+    try:
+        count = int(cfg.get("ev_phases") or flat.get("ev_phases") or 3)
+    except (TypeError, ValueError):
+        count = 3
+    return count if count > 0 else 3
+
+
+def changed_switch_values_problem(states_get: Callable[..., Any], before: dict[str, Any], after: dict[str, Any]) -> str | None:
     """(#1412) Why a 1-phase or 3-phase value that is being SAVED does not
     fit its number entity, or None. The one check for every place the two
     values are written: the add and edit forms and ``set_option`` (the
@@ -237,7 +298,7 @@ def changed_switch_values_problem(states_get, before, after):
         typed["ev_phase_switch_value_3p"], entity_bounds(state))
 
 
-def switch_values_problem(entity_id: str, value_1p, value_3p, bounds):
+def switch_values_problem(entity_id: str, value_1p: Any, value_3p: Any, bounds: tuple[float, float] | None) -> str | None:
     """(#1412) Why the entity cannot take these values, or None.
 
     A number takes values inside its own range only. An install had 1000
@@ -269,7 +330,7 @@ def switch_values_problem(entity_id: str, value_1p, value_3p, bounds):
     return None
 
 
-def entity_bounds(state):
+def entity_bounds(state: Any) -> tuple[float, float] | None:
     """(#1412) ``(min, max)`` of a number entity's state, or None.
 
     None unless the entity reports a REAL range: two finite numbers with
@@ -291,7 +352,7 @@ def entity_bounds(state):
     return low, high
 
 
-def phase_switch_command(entity_id: str, value: str, hass):
+def phase_switch_command(entity_id: str, value: str, hass: Any) -> tuple[Any, ...] | None:
     """The one service call a phase switch turns into, or None.
 
     (domain, service, service_data) — the caller owns the actual call,
@@ -355,7 +416,7 @@ def phase_currents(amps: float, phases: int) -> Optional[Tuple[int, int, int]]:
     return (a, a, a) if phases == 3 else (a, 0, 0)
 
 
-def phases_from_readback(attributes, endings=("p1", "p2", "p3")) -> Optional[int]:
+def phases_from_readback(attributes: Any, endings: tuple[Any, ...] = ("p1", "p2", "p3")) -> Optional[int]:
     """Phases the box says it took, from a per-phase read-back's attributes.
 
     1 or 3 when it can be read; None when it cannot (no attributes, a value

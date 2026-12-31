@@ -1,22 +1,36 @@
-# SEM Integration Quality Scale Compliance
-# Tracked against: https://developers.home-assistant.io/docs/core/integration-quality-scale/
-# Last audited: 2026-05-10 (v1.5.0)
+# SEM against Home Assistant's Integration Quality Scale.
+#
+# Home Assistant grades Core integrations only, so this file is SEM's own
+# yardstick. Checked rule by rule on 2026-12-22 against the 54 rules that
+# ship with Home Assistant 2026.12.2 (#1523). SEM reaches NO tier yet:
+# Bronze needs every rule below it done or exempt.
+#
+# `todo` = not met or met only in part; the comment says what is missing.
+# Keep this file true: a rule is `done` when the code says so, not before.
 
 rules:
-  # ============================================================
-  # Bronze (19 rules)
-  # ============================================================
+  # ── Bronze ────────────────────────────────────────────────────────────
   action-setup: done
   appropriate-polling: done
   brands: done
   common-modules: done
-  config-flow-test-coverage: done
+  config-flow-test-coverage:
+    status: done
+    comment: Every page runs through the flow manager, with each error it can raise. Two tests are expected failures - a number entity saved as a charger's service target blocks the save (only the set_option action can store one).
   config-flow: done
-  dependency-transparency: done
+  dependency-transparency:
+    status: exempt
+    comment: No third-party requirements.
   docs-actions: done
+  docs-conditions:
+    status: exempt
+    comment: SEM has no conditions.
   docs-high-level-description: done
   docs-installation-instructions: done
   docs-removal-instructions: done
+  docs-triggers:
+    status: exempt
+    comment: SEM has no triggers.
   entity-event-setup: done
   entity-unique-id: done
   has-entity-name: done
@@ -25,31 +39,33 @@ rules:
   test-before-setup: done
   unique-config-entry: done
 
-  # ============================================================
-  # Silver (10 rules)
-  # ============================================================
+  # ── Silver ────────────────────────────────────────────────────────────
   action-exceptions: done
   config-entry-unloading: done
   docs-configuration-parameters: done
   docs-installation-parameters: done
-  entity-unavailable: done
+  entity-unavailable:
+    status: todo
+    comment: Open on purpose. SEM's own entities go unavailable when SEM's update fails (a test pins it). But a lost source reads as 0, so the house number never reads "unknown" - a project rule.
   integration-owner: done
   log-when-unavailable: done
   parallel-updates: done
   reauthentication-flow:
     status: exempt
-    comment: |
-      Local polling integration (iot_class: local_polling) with no
-      authentication credentials. No re-auth flow needed.
-  test-coverage: done
+    comment: SEM has no login or token.
+  test-coverage:
+    status: todo
+    comment: 91.95 % on 2026-12-23; the rule asks for above 95 %. CI fails below 91 %. Least covered modules in docs/internal/COVERAGE.md.
 
-  # ============================================================
-  # Gold (22 rules)
-  # ============================================================
+  # ── Gold ──────────────────────────────────────────────────────────────
   devices: done
   diagnostics: done
-  discovery-update-info: done
-  discovery: done
+  discovery:
+    status: exempt
+    comment: SEM has no device to find on the network.
+  discovery-update-info:
+    status: exempt
+    comment: SEM has no device address to update.
   docs-data-update: done
   docs-examples: done
   docs-known-limitations: done
@@ -57,32 +73,30 @@ rules:
   docs-supported-functions: done
   docs-troubleshooting: done
   docs-use-cases: done
-  dynamic-devices: done
+  dynamic-devices:
+    status: exempt
+    comment: One fixed device; adding a charger or battery reloads the entry.
   entity-category: done
-  entity-device-class: done
-  entity-disabled-by-default: done
+  entity-device-class:
+    status: done
+    comment: Three kWh sensors keep none (two forecasts, the night's shortfall); "energy" allows no measurement.
+  entity-disabled-by-default:
+    status: done
+    comment: A diagnostic sensor starts on only when a SEM card, doc or code reads it, or SEM labels it primary.
   entity-translations: done
   exception-translations: done
   icon-translations: done
   reconfiguration-flow: done
   repair-issues: done
-  stale-devices: done
+  stale-devices:
+    status: exempt
+    comment: One fixed device, so none goes stale.
 
-  # ============================================================
-  # Platinum (3 rules)
-  # ============================================================
+  # ── Platinum ──────────────────────────────────────────────────────────
   async-dependency:
-    status: done
-    comment: |
-      No third-party requirements. All file I/O wrapped in
-      hass.async_add_executor_job(). No blocking calls in async context.
+    status: exempt
+    comment: No library. File I/O runs in the executor; a test guards it.
   inject-websession:
     status: exempt
-    comment: |
-      Integration makes no outbound HTTP requests. Forecast data is read
-      from HA entity states (Solcast/Forecast.Solar provide their own sensors).
-  strict-typing:
-    status: done
-    comment: |
-      py.typed marker present. SEMConfigEntry type alias used in all platform
-      files. from __future__ import annotations in all modules.
+    comment: SEM makes no HTTP requests.
+  strict-typing: done

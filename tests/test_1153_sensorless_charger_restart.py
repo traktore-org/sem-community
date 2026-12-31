@@ -229,7 +229,7 @@ class TestAChargerThatCanSayIsUnchanged:
         out = [loop.tick(0.0) for _ in range(10)]
         assert out[-1][0].power.plug_known is True
         assert out[-1][0].power.car_absent is True
-        assert "disconnected" in out[-1][1].reason
+        assert out[-1][1].reason_code == "charger_no_car"  # (#1471) the code, not the words
         assert ActionKind.PARK_OFF in [k for o in out for k in o[3]]
 
     def test_the_legacy_flat_plug_sensor_counts(self):
@@ -295,7 +295,7 @@ class TestTheSessionIsNotEndedOnAnUnknown:
 
     def test_the_coordinator_passes_the_plug_test(self):
         from .ast_contracts import call_kwargs, calls
-        loop = SEMCoordinator._async_update_data
+        loop = SEMCoordinator._track_charger_sessions   # (#1462) the session loop
         assert calls(loop, "has_plug_sensor")
         per_charger = [kw for kw in call_kwargs(loop, "_update_session_tracking") if kw]
         assert per_charger and all("plug_known" in kw for kw in per_charger)

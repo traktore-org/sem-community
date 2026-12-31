@@ -65,8 +65,19 @@ def lm(mock_hass):
     c.seen_at_write = []
     mock_hass.states.get = MagicMock(side_effect=lambda e: c.states.get(e))
 
+    # (#1460) A legacy row's shed goes out through the load manager's
+    # ``_send``, the one seam, so it reaches this service call too. Its
+    # turn_off is kept apart in ``c.sheds`` (with the disk as it was just
+    # before the write): ``c.calls`` stays what these tests ask about, the
+    # writes that put a load back.
+    c.sheds = []
+
     async def call(domain, service, data, blocking=False):
-        c.calls.append((domain, service, data["entity_id"]))
+        if service == "turn_off":
+            c.seen_at_write.append(copy.deepcopy(c.disk.data))  # disk BEFORE the write
+            c.sheds.append((domain, service, data["entity_id"]))
+        else:
+            c.calls.append((domain, service, data["entity_id"]))
         c.states[data["entity_id"]] = _state("on" if service == "turn_on" else "off")
     mock_hass.services.async_call = AsyncMock(side_effect=call)
 
@@ -163,7 +174,7 @@ async def test_observer_records_and_writes_nothing(lm):
     lm._device_discovery.turn_off_device = AsyncMock(return_value=True)
     await lm._shed_device("fridge", "EMERGENCY")
     assert lm._ledger.records == {} and lm.disk.data is None
-    assert lm.calls == []
+    assert lm.calls == [] and lm.sheds == []
 
 
 @pytest.mark.asyncio
@@ -223,11 +234,16 @@ async def test_a_hung_device_does_not_hold_the_rest(lm):
     lm._devices_shed.clear()
     lm._WRITE_TIMEOUT_S = 0.05
 
+    answer = asyncio.Event()
+
     async def hang(*a, **k):
-        await asyncio.sleep(5)
+        await answer.wait()
     lm.hass.services.async_call = AsyncMock(side_effect=hang)
     await lm.async_recover_pass()               # returns; record kept
     assert "fridge" in lm._ledger.records
+    # (#1362) the wait ended, not the write: it lands when the device answers
+    answer.set()
+    await asyncio.sleep(0.01)
 
 
 @pytest.mark.asyncio
@@ -263,7 +279,7 @@ async def test_a_live_shed_is_left_to_the_running_manager(lm):
 
 @pytest.mark.asyncio
 async def test_failed_shed_leaves_no_record(lm):
-    lm._device_discovery.turn_off_device = AsyncMock(return_value=False)
+    lm.hass.services.async_call = AsyncMock(side_effect=RuntimeError("switch down"))
     assert await lm._shed_device("fridge", "EMERGENCY") is False
     assert lm._ledger.records == {}
 
@@ -374,15 +390,13 @@ async def test_unload_restores_shed_loads_before_batteries_and_chargers():
         order.append("batteries")
         return {}
     hass = MagicMock()
-    hass.data = {"solar_energy_management": {"e1": coord}}
+    hass.data = {}
     hass.config_entries.async_unload_platforms = AsyncMock(return_value=True)
-    entry = MagicMock(entry_id="e1", disabled_by=None)
+    entry = MagicMock(entry_id="e1", disabled_by=None, runtime_data=coord)
     base = "custom_components.solar_energy_management"
     with patch(f"{base}.coordinator.battery_adapters.base.async_release_batteries_on_unload",
                batteries), patch(f"{base}._async_end_store", AsyncMock()), \
-            patch(f"{base}._async_say_the_park_is_unpaid", AsyncMock()), \
-            patch(f"{base}.async_pending_pacing_release", AsyncMock(return_value=None),
-                  create=True):
+            patch(f"{base}._async_say_the_park_is_unpaid", AsyncMock()):
         try:
             await async_unload_entry(hass, entry)
         except Exception:  # noqa: BLE001 — only the order matters here

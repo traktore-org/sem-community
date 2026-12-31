@@ -192,14 +192,15 @@ class TestCoordinatorWiring:
     def _host(self, observer=False, cfg=None):
         from types import SimpleNamespace
         from unittest.mock import AsyncMock, MagicMock
-        from custom_components.solar_energy_management.coordinator import (
-            ev_control,
-        )
         h = SimpleNamespace()
-        h._phase_switch_tick = ev_control.EVControlMixin._phase_switch_tick.__get__(h)
+        from ._phase_seam import bind_tick  # (#1462) the device's one seam
+        bind_tick(h)
         h._observer_mode = observer
         h._surplus_controller = None
         sun = MagicMock()
+        # (#1475) a real state is text: the phase switch reads its 3-phase
+        # value (a bare MagicMock's float() is 1.0 — "set to one phase")
+        sun.state = "3"
         h.hass = SimpleNamespace(
             states=SimpleNamespace(get=lambda eid: sun),
             services=SimpleNamespace(async_call=AsyncMock()),

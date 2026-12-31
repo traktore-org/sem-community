@@ -131,14 +131,17 @@ test('per-battery rows read sensor.sem_battery_<slug>_soc/_power/_status as the 
     assert.equal(u[1].soc, 40); assert.equal(u[1].powerW, 800);
 });
 
-test('average price paid: read from the period\'s cost sensor, only when the engine sends it', async () => {
+test('average price paid: from Home Assistant\'s cost and kWh, only where the price moves', async () => {
     const { avgPriceFor } = await import('../src/util/plan-why.js');
-    const st = (a) => ({ state: '1', attributes: a });
-    const states = { 'sensor.sem_monthly_costs': st({ avg_price_paid: 0.1, avg_price_hours: 0.25 }),
-                     'sensor.sem_daily_costs': st({}) };
-    assert.deepEqual(avgPriceFor(states, 'month'), { paid: 0.1, hours: 0.25, entity: 'sensor.sem_monthly_costs' });
-    assert.equal(avgPriceFor(states, 'day'), null, 'a fixed tariff sends nothing');
-    assert.equal(avgPriceFor(states, 'week'), null, 'no cost sensor for a week');
-    assert.equal(avgPriceFor({}, 'year'), null);
-    assert.equal(avgPriceFor(states, 'month').entity, 'sensor.sem_monthly_costs');
+    // (#1527) both figures from Home Assistant's data: the period's view of util/ha-energy.js
+    const PRICE = 'sensor.sem_tariff_current_import_rate';
+    const dynamic = { [PRICE]: { state: '0.2', attributes: { is_dynamic: true } } };
+    const fixed = { [PRICE]: { state: '0.2', attributes: { is_dynamic: false } } };
+    const view = { avgPaid: 0.1, avgHours: 0.25 };
+    assert.deepEqual(avgPriceFor(dynamic, 'month', view), { paid: 0.1, hours: 0.25, entity: PRICE });
+    assert.equal(avgPriceFor(fixed, 'day', view), null, 'on one fixed rate the two say nothing');
+    assert.equal(avgPriceFor(dynamic, 'week', view), null, 'the row is for a day, a month and a year');
+    assert.equal(avgPriceFor(dynamic, 'year', null), null, 'still loading');
+    assert.equal(avgPriceFor(dynamic, 'year', { avgPaid: null, avgHours: 0.2 }), null, 'nothing bought, nothing paid');
+    assert.deepEqual(avgPriceFor(dynamic, 'day', { avgPaid: 0.3, avgHours: null }), { paid: 0.3, hours: null, entity: PRICE });
 });

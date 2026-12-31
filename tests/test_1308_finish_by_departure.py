@@ -44,6 +44,7 @@ from custom_components.solar_energy_management.coordinator.ev_tariff_planner imp
 )
 
 from .ast_contracts import call_kwargs
+from ._coordinator_source import coordinator_source
 
 AMS = ZoneInfo("Europe/Amsterdam")
 WPA_1P = 230.0
@@ -311,9 +312,8 @@ def test_nothing_owed_means_no_floor():
 def test_every_charger_view_the_coordinator_builds_carries_the_flag():
     """Three sites build a view (primary, per-charger, preview); a site
     without the flag would stop the car at the night end again."""
-    from custom_components.solar_energy_management.coordinator import coordinator
 
-    tree = ast.parse(inspect.getsource(coordinator))
+    tree = ast.parse(coordinator_source())
     calls = [
         n for n in ast.walk(tree)
         if isinstance(n, ast.Call)

@@ -42,6 +42,8 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
+from ._coordinator_source import coordinator_source
+
 from custom_components.solar_energy_management.coordinator.flow_calculator import (
     FlowCalculator,
 )
@@ -198,12 +200,7 @@ class TestL1_BatterySessionUsesWallClockInterval:
             battery_discharge_power=0,
             battery_power=5000,
         )
-        flows = MagicMock(
-            solar_to_battery=0.0139, grid_to_battery=0.0,
-            battery_to_home=0.0, battery_to_ev=0.0,
-        )
-
-        SEMCoordinator._update_battery_session_tracking(coord, power, flows)
+        SEMCoordinator._update_battery_session_tracking(coord, power)
 
         kwh = coord._battery_session.energy_kwh
         # If wall-clock is used: ~0.041–0.042 kWh after a single
@@ -503,9 +500,7 @@ class TestM9_CycleSocCapturedBeforeRemainingNeedCalls:
     """
 
     def test_calls_pass_local_not_self_attr(self) -> None:
-        from pathlib import Path
-        coord = (Path(__file__).parent.parent / "coordinator"
-                 / "coordinator.py").read_text()
+        coord = coordinator_source()
 
         # Count the number of times the call still passes self._cycle_vehicle_soc.
         bad_pattern = (
@@ -542,10 +537,7 @@ class TestM7_PerChargerPlugFallbackForSessionEnd:
     """
 
     def test_per_charger_loop_falls_back_to_per_charger_field(self) -> None:
-        from pathlib import Path
-        coord_path = (Path(__file__).parent.parent / "coordinator"
-                      / "coordinator.py")
-        body = coord_path.read_text()
+        body = coordinator_source()
 
         # Anchor the fix: the per-charger loop sets power.ev_connected
         # from ev_connected_per_charger when pc_conn_sensor is absent.
@@ -578,10 +570,7 @@ class TestM4_PerChargerStatesSurfaced:
     """
 
     def test_coordinator_emits_per_charger_state_keys(self) -> None:
-        from pathlib import Path
-        coord_path = (Path(__file__).parent.parent / "coordinator"
-                      / "coordinator.py")
-        body = coord_path.read_text()
+        body = coordinator_source()
         assert 'result[f"charger_{cid}_charging_state"]' in body, (
             "M4 anchor — per-charger charging_state result key missing. "
             "Fleet ``charging_state`` will continue to hide per-charger "

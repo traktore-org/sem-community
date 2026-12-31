@@ -17,7 +17,7 @@ from __future__ import annotations
 
 import logging
 import time
-from typing import Callable, Dict, Any, Mapping, Optional
+from typing import Callable, Dict, Any, Mapping, Optional, cast
 
 from homeassistant.core import CoreState, HomeAssistant
 
@@ -26,8 +26,8 @@ from .dual_phase_guard import NO_READING_YET
 from ..const import (
     DOMAIN,
     ChargingState,
-    DEFAULT_DAILY_EV_TARGET,
 )
+from ..consts.ev_charge_modes import at_least_kwh
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -46,21 +46,6 @@ _FLAP_STABILITY_SECONDS = 60  # state must be stable this long before notifying
 _CHANNEL_CHARGING = "sem_charging"
 _CHANNEL_ALERTS = "sem_alerts"
 _CHANNEL_SUMMARY = "sem_summary"
-_CHANNEL_HINTS = "sem_hints"      # (#1019)
-
-# (#1019) English fallbacks; the translated texts live in
-# dashboard/translations.json under the same keys.
-_HINT_DEFAULTS = {
-    "hint_msg_silent_input": "{name} stopped sending {minutes} min ago.",
-    "hint_msg_silent_input_back": "{name} is sending again.",
-    "hint_msg_night_load": "The house used {watts} W all night, usually {usual} W.",
-    "hint_msg_grid_rise": "Grid use rose to {kwh} kWh (usually {usual}) with the same sun.",
-    "hint_msg_cheap_now": "Power is cheap now. {cars}: plugged in and not charging.",
-    "hint_msg_weekly_summary": (
-        "This week: {solar} kWh solar · {self_use} % self-use · {grid} kWh from the grid"
-        " · {ev} kWh into the car · {cost:.2f} {currency}."),
-    "hint_msg_weekly_co2": "Your solar avoided {co2} kg of CO₂ this week.",
-}
 
 
 # Charger display services SEM finds by name, in the order it tries them.
@@ -83,7 +68,7 @@ def _display_token(service: str) -> Optional[str]:
 
 
 def display_owner(service: str,
-                  identities: Mapping[str, frozenset]) -> Optional[str]:
+                  identities: Mapping[str, frozenset[str]]) -> Optional[str]:
     """(#1404) The one charger a display service belongs to, or None.
 
     ``identities`` maps each charger id to the names of its integrations
@@ -111,11 +96,11 @@ _GUARD_LANES = ("grid", "inverter")
 _GUARD_PHASES = ("l1", "l2", "l3")
 
 
-def _reason_parts(reason: str) -> list:
+def _reason_parts(reason: str) -> list[Any]:
     return [piece.strip() for piece in reason.split(",")]
 
 
-def _over_limit_parts(snapshot: Dict[str, Any], reason: str) -> list:
+def _over_limit_parts(snapshot: Dict[str, Any], reason: str) -> list[Any]:
     """(#1315) ``lane:phase:over_limit`` for every phase measured over its
     limit. Read from the phase entries, which the enforcer never rewrites,
     and from the stop reason."""
@@ -152,7 +137,7 @@ def _no_reading_yet(reason: str) -> bool:
 class NotificationManager:
     """Manages notifications for charging events."""
 
-    def __init__(self, hass: HomeAssistant, config: Dict[str, Any]):
+    def __init__(self, hass: HomeAssistant, config: Dict[str, Any]) -> None:
         """Initialize notification manager."""
         self.hass = hass
         self.config = config
@@ -174,17 +159,17 @@ class NotificationManager:
         self._pending_state_since_per_charger: Dict[str, float] = {}
         self._last_mobile_time: float = -(2 * _MOBILE_COOLDOWN_SECONDS)
         self._daily_summary_sent: Optional[str] = None
-        self._notified_flags: set = set()
+        self._notified_flags: set[str] = set()
         # Service validation caching (#47)
         self._charger_notify_checked: bool = False
         self._charger_notify_available: bool = True
         self._charger_notify_service: str = ""
-        self._charger_notify_services: list = []
+        self._charger_notify_services: list[Any] = []
         # (#1404) Each charger's integration names, from the coordinator,
         # which knows the chargers. Empty: no charger list to tie a display
         # to, so the first display found takes every notice (as before).
-        self.charger_identities: Callable[[], Mapping[str, frozenset]] = dict
-        self._display_unowned_logged: set = set()
+        self.charger_identities: Callable[[], Mapping[str, frozenset[str]]] = dict
+        self._display_unowned_logged: set[str] = set()
         self._mobile_service_checked: bool = False
         self._mobile_service_available: bool = True
         self._mobile_service_name: str = ""
@@ -278,9 +263,7 @@ class NotificationManager:
         self._pending_state_per_charger.pop(key, None)
         self._last_notified_state_per_charger[key] = new_state
 
-        # Accept enable_charger_notifications (new) or enable_keba_notifications (legacy)
-        keba_enabled = self.config.get("enable_charger_notifications",
-                                       self.config.get("enable_keba_notifications", True))
+        keba_enabled = self._charger_notifications_on()
         mobile_enabled = self.config.get("enable_mobile_notifications", False)
 
         if not (keba_enabled or mobile_enabled):
@@ -350,7 +333,7 @@ class NotificationManager:
         if service is None:
             # Once per charger at INFO: a display that goes quiet says why.
             if charger_id not in self._display_unowned_logged:
-                self._display_unowned_logged.add(charger_id)
+                self._display_unowned_logged.add(charger_id)  # type: ignore[arg-type]  # a set of names, None among them
                 _LOGGER.info(
                     "Charger %s has no display of its own among %s; its "
                     "notices are not shown on a display (#1404)",
@@ -359,7 +342,7 @@ class NotificationManager:
             return
 
         try:
-            service_data: dict = {"message": message}
+            service_data: dict[str, Any] = {"message": message}
             # KEBA-specific: display timing parameters
             if "keba" in service:
                 service_data["data"] = {"min_time": 3, "max_time": 10}
@@ -371,7 +354,12 @@ class NotificationManager:
         except Exception as e:
             _LOGGER.warning("Failed to send charger notification: %s", e)
 
-    def _display_services(self) -> list:
+    def _charger_notifications_on(self) -> Any:
+        """(#1528) THE read of the charger-notification switch. One name;
+        an old saved name is moved to it by the 18.3 entry migration."""
+        return self.config.get("enable_charger_notifications", True)
+
+    def _display_services(self) -> list[Any]:
         """Every charger display service found, checked once per session."""
         if not self._charger_notify_checked:
             self._charger_notify_checked = True
@@ -397,7 +385,7 @@ class NotificationManager:
             return list(self._charger_notify_services)
         return [self._charger_notify_service] if self._charger_notify_service else []
 
-    def _display_for(self, services: list, charger_id: Optional[str]) -> Optional[str]:
+    def _display_for(self, services: list[Any], charger_id: Optional[str]) -> Optional[str]:
         """(#1404) The display a notice about ``charger_id`` goes to."""
         try:
             identities = dict(self.charger_identities() or {})
@@ -405,14 +393,14 @@ class NotificationManager:
             _LOGGER.debug("charger identities unreadable", exc_info=True)
             identities = {}
         if not identities:
-            return services[0]
+            return cast("Optional[str]", services[0])
         if charger_id is None:
             # A notice about no charger: only a home with one charger can
             # say whose display it is.
             return services[0] if len(identities) == 1 else None
         for service in services:
             if display_owner(service, identities) == charger_id:
-                return service
+                return cast("Optional[str]", service)
         return None
 
     def _auto_detect_charger_notify_service(self) -> str:
@@ -424,9 +412,9 @@ class NotificationManager:
         found = self._detect_charger_notify_services()
         return found[0] if found else ""
 
-    def _detect_charger_notify_services(self) -> list:
+    def _detect_charger_notify_services(self) -> list[Any]:
         """Every notify service named like a charger display, in pattern order."""
-        out: list = []
+        out: list[Any] = []
         try:
             services = self.hass.services.async_services().get("notify", {})
             for pattern in _DISPLAY_PATTERNS:
@@ -442,7 +430,7 @@ class NotificationManager:
         message: str,
         channel: str = _CHANNEL_CHARGING,
         group: str = "sem",
-        actions: Optional[list] = None,
+        actions: Optional[list[Any]] = None,
     ) -> None:
         """Send mobile notification with channel and optional action buttons (#47).
 
@@ -515,10 +503,10 @@ class NotificationManager:
             _LOGGER.debug("Failed to send notification: %s", e)
 
     @staticmethod
-    def _without_soc(_t, key: str, default: str) -> str:
+    def _without_soc(_t: Callable[..., Any], key: str, default: str) -> str:
         """The text with no percent: an unread level is not 0 % (#1288)."""
         template = _t(key, default)
-        return template.replace(" {soc}%", "").replace("{soc}%", "").strip()
+        return cast(str, template.replace(" {soc}%", "").replace("{soc}%", "").strip())
 
     def _get_notification_messages(
         self,
@@ -534,7 +522,9 @@ class NotificationManager:
         available_power = data.get("available_power", 0)
         ev_session_energy = data.get("ev_session_energy", 0)
         daily_ev_energy = data.get("daily_ev_energy", 0)
-        daily_ev_target = self.config.get("daily_ev_target", DEFAULT_DAILY_EV_TARGET)
+        # (#1539) the first charger's, as before
+        daily_ev_target = at_least_kwh(
+            self.config, next(iter(self.config.get("ev_chargers") or []), None))
         # (#631) Prefer the live per-charger night-target map — the SAME value
         # the night decision consumed — over the config snapshot, which goes
         # stale the moment the user edits the target entity (live: notification
@@ -549,6 +539,7 @@ class NotificationManager:
             remaining_needed = max(0, daily_ev_target - daily_ev_energy)
 
         from ..utils.translate import get_text
+        _t: Callable[..., str]
         _t = lambda key, default, **kw: get_text(self.hass, key, default, **kw)
 
         if state == ChargingState.SOLAR_CHARGING_ACTIVE:
@@ -632,7 +623,7 @@ class NotificationManager:
         return messages
 
     async def notify_phase_guard_transition(
-        self, snapshot: Dict[str, Any], *, enabled: bool = True,
+        self, snapshot: Any, *, enabled: bool = True,
         now: Optional[float] = None,
     ) -> None:
         """Alert once on a phase-guard incident and once after safe re-arming."""
@@ -960,26 +951,6 @@ class NotificationManager:
             group="sem_summary",
         )
 
-    async def notify_hint(self, hint) -> None:
-        """(#1019) One short sentence. The bus event fires always, so an
-        automation can act without a phone; the phone gets it on its own
-        channel when mobile notifications are on. The engine already made
-        sure this key fires once."""
-        from ..utils.translate import get_text
-        message = get_text(self.hass, hint.text_key, _HINT_DEFAULTS.get(hint.text_key, ""),
-                           **hint.params)
-        self.hass.bus.async_fire(f"{DOMAIN}_notification", {
-            "category": "hint",
-            "hint": hint.category,
-            "event": hint.key,
-            "message": message,
-            **{k: v for k, v in hint.params.items() if k not in ("category", "event")},
-        })
-        if not self.config.get("enable_mobile_notifications", False):
-            return
-        await self._send_mobile_notification(
-            message, channel=_CHANNEL_HINTS, group="sem_hints")
-
     async def notify_forecast_alert(self, tomorrow_kwh: float) -> None:
         """Send alert for unusually low solar forecast."""
         if tomorrow_kwh > 10:
@@ -1192,8 +1163,7 @@ class NotificationManager:
             "power_w": round(power_w),
             "minutes": round(minutes),
         })
-        if not self.config.get("enable_charger_notifications",
-                               self.config.get("enable_keba_notifications", True)):
+        if not self._charger_notifications_on():
             return
         from ..utils.translate import get_text
         await self._send_charger_notification(

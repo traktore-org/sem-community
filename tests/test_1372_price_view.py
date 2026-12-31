@@ -138,7 +138,6 @@ def test_the_live_rule_about_a_later_hour_is_what_the_gate_read(name):
     view = PriceView(prov)
     got = [view.cheap_seen_from_now(t) for t in _hours()]
     assert got == [ps.is_cheap(prov, t) for t in _hours()]
-    assert view.cheap_now() == ps.is_cheap(prov)
 
 
 @pytest.mark.parametrize("name", list(_tariffs()))
@@ -165,14 +164,14 @@ def test_the_parity_is_not_vacuous():
 def test_a_provider_that_raises_is_not_cheap_on_both_rules():
     bad = _Fake(PriceLevel.CHEAP, raises=True)
     view = PriceView(bad)
-    assert view.cheap_at(FRI) is False and view.cheap_now() is False
+    assert view.cheap_at(FRI) is False
     assert view.cheap_seen_from_now(FRI) is False
     assert view.at(FRI).state is PriceState.UNKNOWN
 
 
 def test_no_provider_is_not_cheap():
     v = PriceView(None)
-    assert v.cheap_at(FRI) is False and v.cheap_now() is False
+    assert v.cheap_at(FRI) is False
     assert v.at(FRI).state is PriceState.UNKNOWN
     assert v.now().state is PriceState.UNKNOWN
     assert v.rate_cheap_fn() is None
@@ -211,7 +210,6 @@ def test_the_two_questions_differ_where_they_should():
     flat_but_cheap = _Fake(PriceLevel.CHEAP, lo=0.3, hi=0.3)
     view = PriceView(flat_but_cheap)
     assert view.cheap_at(FRI) is True and view.at(FRI).is_cheap
-    assert view.cheap_now() is False
     assert view.now().state is PriceState.ONE_PRICE
     assert view.cheap_seen_from_now(FRI) is False
 
@@ -233,7 +231,7 @@ def test_unknown_is_never_cheap():
     v = PriceView(_Fake(None))
     assert v.at(FRI).state is PriceState.UNKNOWN
     assert v.now().state is PriceState.UNKNOWN
-    assert not v.at(FRI).is_cheap and v.cheap_at(FRI) is False and v.cheap_now() is False
+    assert not v.at(FRI).is_cheap and v.cheap_at(FRI) is False
 
 
 def test_now_is_the_live_level():

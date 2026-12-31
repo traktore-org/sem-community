@@ -518,7 +518,7 @@ def _dutch_day_cut(threshold=0.05, rate=0.012):
         upcoming=[], export_rate=rate, export_rate_known=True,
         export_guard_enabled=True, house_sink_enabled=False,
         morning_window_enabled=False, departure=None, morning_hours=2.0,
-        forecast_refills_pack=False, pacing_horizon_end=None,
+        forecast_refills_pack=False,
         export_threshold=threshold)["grid_export"]
     guard = ExportGuard(engage_hold_s=0.0, release_hold_s=0.0)
 
@@ -627,7 +627,7 @@ class TestAReleaseSaysWhyItReleased:
                     export_rate_known=True, export_guard_enabled=True,
                     house_sink_enabled=False, morning_window_enabled=False,
                     departure=None, morning_hours=2.0, forecast_refills_pack=False,
-                    pacing_horizon_end=None, export_threshold=0.05)
+                    export_threshold=0.05)
         base.update(kw)
         return sink_verdicts(**base)["grid_export"]
 

@@ -10,6 +10,15 @@ import { batterySize } from './battery-size.js';
 const SPEND = 'sensor.sem_battery_spendable_kwh';
 const RESERVE = 'number.sem_battery_reserve_soc';
 
+/**
+ * (#1510) Does the home have a charger? The cards find chargers by their power
+ * sensor (`sensor.sem_charger_<id>_power`, not the flow ones). A home with none
+ * gets the battery sentence without the car: there is no car to help.
+ */
+export function hasCharger(states) {
+    return Object.keys(states || {}).some((eid) => !eid.includes('_flow_') && /^sensor\.sem_charger_.+_power$/.test(eid));
+}
+
 const numOf = (states, id) => {
     const v = states?.[id]?.state;
     return v === undefined || v === null || v === '' || !Number.isFinite(Number(v)) ? null : Number(v);
@@ -26,6 +35,7 @@ export function batteryFactsFrom(states) {
         soc: numOf(states, 'sensor.sem_battery_soc'),
         avail: aboveReserve(states),
         now: aboveReserve(states, numOf(states, 'sensor.sem_battery_soc')),
+        car: hasCharger(states),
     };
 }
 
@@ -54,7 +64,7 @@ export function batterySentence(states, t) {
 
 /** All stays for the house. Names the full battery's share when even that is short, else what is above the reserve now. */
 function allText(tf, t, f, need) {
-    if (need === null) return t('next_batt_holds_house');
+    if (need === null) return t(f.car === false ? 'next_batt_holds_house_plain' : 'next_batt_holds_house');
     const avail = Number.isFinite(f.avail) ? f.avail : null;
     const one = (v) => (Math.round(v * 10) / 10).toFixed(1);
     // even a full battery is short: say what a full one gives, not what is in it now (#1321)
@@ -68,6 +78,7 @@ function allText(tf, t, f, need) {
  * batteryNeedText(tf, t, facts) → text or ''.
  * Holding, or a floor at 100 %: all of it stays for the house. Else the car
  * may use what is above the floor. Without the need only the floor is said.
+ * (#1510) `f.car === false` (no charger): the same facts, no car named.
  */
 export function batteryNeedText(tf, t, f) {
     const need = f.need === null ? null : (Math.round(f.need * 10) / 10).toFixed(1);
@@ -76,5 +87,6 @@ export function batteryNeedText(tf, t, f) {
     if (all) return allText(tf, t, f, need);
     if (f.floor === null) return '';
     const floor = Math.round(f.floor);
-    return need === null ? tf('next_why_batt_floor_short', { floor }) : tf('next_batt_need_above', { need, floor });
+    if (need === null) return tf('next_why_batt_floor_short', { floor });
+    return f.car === false ? tf('next_batt_need_plain', { need }) : tf('next_batt_need_above', { need, floor });
 }

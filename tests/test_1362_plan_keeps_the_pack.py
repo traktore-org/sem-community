@@ -1,3 +1,4 @@
+from custom_components.solar_energy_management.tests._coordinator_source import coordinator_source  # (#1463)
 """#1362 — the plan keeps the pack where SEM keeps it.
 
 @matekogon (G12w, two batteries, "keep the battery in cheap hours" on): on
@@ -119,7 +120,7 @@ def _live_held(level, on):
         now=T0, tariff_level=level, upcoming=None, export_rate=None,
         export_rate_known=False, export_guard_enabled=False,
         house_sink_enabled=on, morning_window_enabled=False, departure=None,
-        morning_hours=2.0, forecast_refills_pack=False, pacing_horizon_end=None)
+        morning_hours=2.0, forecast_refills_pack=False)
     return v["house"].state == HELD
 
 
@@ -157,7 +158,7 @@ def test_every_plan_ledger_in_the_coordinator_reads_the_switch():
     """AST: each ``build_night_ledger`` call in the coordinator (tonight's
     plan, tomorrow's preview) passes ``house_sink_enabled`` from
     ``plan_house_sink`` — the switch and the battery modes, one reader."""
-    src = (PKG / "coordinator/coordinator.py").read_text()
+    src = coordinator_source()
     tree = ast.parse(src)
     calls = [c for c in ast.walk(tree) if isinstance(c, ast.Call)
              and getattr(c.func, "id", None) == "build_night_ledger"]
@@ -166,7 +167,8 @@ def test_every_plan_ledger_in_the_coordinator_reads_the_switch():
         kw = {k.arg: k for k in c.keywords}
         assert "house_sink_enabled" in kw, f"line {c.lineno}: no house_sink_enabled"
         assert ast.unparse(kw["house_sink_enabled"].value) == (
-            "plan_house_sink(self.config, getattr(self, '_battery_adapters', None))")
+            "plan_house_sink(self.config, getattr(self, '_battery_adapters', None), "
+            "keep_full=_keep_full_now(self))")
 
 
 # ── the cover and the loads under the hold ───────────────────────────────

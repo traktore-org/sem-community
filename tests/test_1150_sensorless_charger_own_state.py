@@ -194,7 +194,8 @@ class TestTheSiblingReadsAreSwept:
         from custom_components.solar_energy_management.coordinator.ev_control import (
             EVControlMixin,
         )
-        for fn in (SEMCoordinator._async_update_data,
+        # (#1462) the session loop is ``_track_charger_sessions``
+        for fn in (SEMCoordinator._track_charger_sessions,
                    SEMCoordinator._send_notifications,
                    SEMCoordinator._ev_pack_modes,
                    EVControlMixin._police_opted_out_charger):

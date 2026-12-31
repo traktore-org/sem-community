@@ -14,15 +14,16 @@ import { effectivePlan, kwhAhead } from './plan-facts.js';
 import { weekdaySummary } from './next-devices.js';
 import { monthTotals, rowsForMonth } from './sessions.js';
 import { rowText } from './next-settings.js';
+import { zonedYmd } from './time-zone.js';
 import { CHARGER_TEXT, CHARGE_MODES, NOW_ENDS, minutesUntil, chargeModeKey, targetEntities, upToShown, knownCapacity, capacityUnset, chargerTargetBar, chargerModeItems } from './charger-questions.js';
 
 const LATE = [0, 15, 30, 45, 60, 90, 120];
 const FLOORS = [10, 20, 30, 40, 50, 60, 70, 80, 90];
 const DAYS = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'];
 
-function thisMonth() {
-    const d = new Date();
-    return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0');
+/** (#1467) The home's month, 'YYYY-MM': session rows start on the home's clock. */
+function thisMonth(tz) {
+    return zonedYmd(Date.now(), tz).slice(0, 7);
 }
 
 /** The phase count the backend knows for this charger, or null. */
@@ -91,7 +92,7 @@ export function chargerBody(card, row) {
         if (key === 'block') writeMode('now');
         else if (key === 'full') writeMode('always_max');
         else card._editDialog({ title: t('next_now_end_time'), ...card._timeEdit('nowend:' + cid, { value: nowUntil,
-            onCommit: (v) => { const mins = minutesUntil(v); if (mins) card._callService('solar_energy_management', 'plan_override', { device_id: cid, action: 'force', minutes: mins, user_now: true, fixed_end: true }); } }) });
+            onCommit: (v) => { const mins = minutesUntil(v, Date.now(), card._hass?.config?.time_zone); if (mins) card._callService('solar_energy_management', 'plan_override', { device_id: cid, action: 'force', minutes: mins, user_now: true, fixed_end: true }); } }) });
     };
     const nowEndKey = mode !== 'now' ? '' : (nowUntil ? 'time' : 'full');
     // (#1321) ONE control for the mode, as the battery has: Off first, then the modes in the shared order
@@ -327,13 +328,15 @@ export function chargerBody(card, row) {
     const maxAId = 'number.sem_charger_' + cid + '_maximum_current';
     const perId = 'number.sem_charger_' + cid + '_ev_kwh_per_100km';
     // (#1321) set once: the car's battery and the charger's current range, each its own row
-    const numSet = (id, label, text, unit) => {
+    // (#1455) a row that says "not set" saves the shown number on OK: the owner confirms it
+    const numSet = (id, label, text, unit, saveSame = false) => {
         if (!card._has(id)) return;
         const a = card._attrs(id);
-        moreRows.push(srow(label, text, { kind: 'number', value: card._num(id), min: a.min, max: a.max, step: a.step, unit,
+        moreRows.push(srow(label, text, { kind: 'number', value: card._num(id), min: a.min, max: a.max, step: a.step, unit, saveSame,
             onCommit: (x) => card._setNumber(id, x) }));
     };
-    numSet(capId, card._lbl('next_more_capacity'), capacityUnset(card._attrs(capId)) ? t('next_not_set') : card._kwh(card._num(capId), 0), 'kWh');
+    const capUnset = capacityUnset(card._attrs(capId));
+    numSet(capId, card._lbl('next_more_capacity'), capUnset ? t('next_not_set') : card._kwh(card._num(capId), 0), 'kWh', capUnset);
     numSet(minAId, card._lbl('next_row_min_current'), card._fmt(card._num(minAId), 0) + ' A', 'A');
     numSet(maxAId, card._lbl('next_row_max_current'), card._fmt(card._num(maxAId), 0) + ' A', 'A');
     numSet(perId, card._lbl('next_more_use'), card._fmt(card._num(perId), 1) + ' kWh/100 km', 'kWh/100 km');
@@ -349,7 +352,7 @@ export function chargerBody(card, row) {
     }
     const sess = (card._sess || {})[cid];
     if (sess && Array.isArray(sess.rows)) {
-        const m = monthTotals(rowsForMonth(sess.rows, thisMonth()));
+        const m = monthTotals(rowsForMonth(sess.rows, thisMonth(card._hass?.config?.time_zone)));
         rows.push(card._row('mdi:chart-bar', t('next_this_month'), tf('next_n_sessions', { n: m.count }) + ' · ' + card._kwh(m.kwh),
             html`${tf('next_sun_pct', { pct: m.solarPct })}${m.cost === null ? '' : ' · ' + card._money(m.cost)} · ${card._val(t('sessions_xlsx'), () => card._downloadXlsx(cid))}`, { more: true }));
     } else {

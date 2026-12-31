@@ -24,7 +24,8 @@ Links, each driven for real:
 from __future__ import annotations
 
 import ast
-import importlib.util
+
+from custom_components.solar_energy_management.tests import ha_plugin
 import inspect
 import textwrap
 from types import SimpleNamespace
@@ -61,7 +62,7 @@ from custom_components.solar_energy_management.coordinator import (
     coordinator as cmod,
 )
 
-_HAS_PHACC = importlib.util.find_spec("pytest_homeassistant_custom_component") is not None
+_HAS_PHACC = ha_plugin.SPEC is not None
 
 
 # ── 1. The reader: one flag per unit ───────────────────────────────────────
@@ -159,7 +160,7 @@ async def _pipeline(monkeypatch, power):
     stub._observer_mode = False
     stub._battery_charge_scheduler.enabled = False
     stub.config = {}
-    stub._vpp_apply_battery_override = lambda pbc: {}
+    stub._per_battery_config = lambda *a, **k: {}
 
     def _finish(items, soc_read, count, power_read=None, site=None):
         seen["soc_read"] = soc_read
@@ -205,7 +206,8 @@ class TestThePipeline:
 
     async def test_a_unit_without_the_flag_is_no_reading(self, monkeypatch):
         power = _two()
-        power.batteries["b1"] = SimpleNamespace(
+        # the real class with its flag left at the default (no answer)
+        power.batteries["b1"] = BatteryPower(
             battery_id="b1", power_w=0.0, soc_pct=95.0, capacity_kwh=0.0,
             name="b1")
         seen = await _pipeline(monkeypatch, power)
@@ -326,7 +328,7 @@ def _run(coordinator, clock, packs, minutes, *, power_read, step_s=30.0):
 _ENOUGH_MIN = MANUAL_CHARGE_STALL_S / 60 + 1 + READS * 30 / 60
 
 
-@pytest.mark.skipif(not _HAS_PHACC, reason="pytest-homeassistant-custom-component not installed")
+@pytest.mark.skipif(not _HAS_PHACC, reason="no Home Assistant test plugin installed")
 class TestTheCheck:
     @pytest.mark.asyncio
     async def test_battery_1_ends_while_battery_2_is_dark(self, hass, clock):

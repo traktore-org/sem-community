@@ -10,8 +10,14 @@ matrix — chose the HA.
 ``phacc`` pins exactly one HA version per release and each release has a
 Python floor, so the interpreter *is* the HA selector:
 
-    0.13.356  (py3.14+)  ->  homeassistant 2026.8.2   <- the hacs.json floor
-    0.13.375  (matrix)   ->  homeassistant 2026.10.4
+    pytest-homeassistant 2026.12.2  (py3.14+)  ->  homeassistant 2026.12.2  <- the hacs.json floor
+
+(#1531) The floor is 2026.12 and its pin is Home Assistant's own plugin; the
+0.13.375 -> HA 2026.10.4 rung and the retired phacc went with it.
+(#1313) phacc is retired; 0.13.375 is its last release. HA 2026.12 and newer
+are reached through Home Assistant's own plugin, ``pytest-homeassistant``,
+which the matrix carries as ``plugin``. (#1491) The 0.13.356 -> HA 2026.8.2
+rung went when the floor rose to 2026.10.
 
 (#1298) Newer rungs share Python 3.14 with the floor, so the marker cannot
 select them: the workflow matrix carries each pin as ``phacc`` and installs
@@ -54,14 +60,55 @@ PHACC = "pytest-homeassistant-custom-component"
 
 _LEG = re.compile(
     r'-\s*ha:\s*"(?P<ha>[^"]+)"\s*\n\s*python-version:\s*"(?P<py>[^"]+)"'
-    r'(?:\s*\n\s*phacc:\s*"(?P<phacc>[^"]+)")?'
-    # (#1313) an experimental rung installs a newer HA on top of its plugin
-    r'(?:(?:\s*\n\s*#[^\n]*)*\s*\n\s*ha-next:\s*"(?P<next>[^"]+)")?'
+    # (#1313) `phacc` pins the retired plugin, `plugin` Home Assistant's own
+    r'(?:\s*\n\s*(?:phacc|plugin):\s*"(?P<phacc>[^"]+)")?'
 )
 
 
-#: ``ha`` label -> the HA an experimental rung installs on top (#1313).
-_HA_NEXT: dict[str, str] = {}
+#: (#1313) Home Assistant's own test plugin, one release per HA version.
+HA_PLUGIN = "pytest-homeassistant"
+
+
+RELEASE_WORKFLOW = REPO / ".github" / "workflows" / "release.yml"
+
+
+def _legs_with_pin_kind(workflow: Path) -> list[tuple[str, str, str | None, str | None]]:
+    """``(ha, python, pin kind, pin)`` per leg of a workflow's HA matrix."""
+    text = workflow.read_text(encoding="utf-8")
+    m = re.search(r'ha:\s*\[([^\]]+)\]', text)
+    assert m, f"no `ha: [...]` matrix found in {workflow.name}"
+    block = text[m.end():]
+    block = block[:block.find("steps:")]
+    leg = re.compile(
+        r'-\s*ha:\s*"([^"]+)"\s*\n\s*python-version:\s*"([^"]+)"'
+        r'(?:\s*\n\s*(phacc|plugin):\s*"([^"]+)")?')
+    return [mm.groups() for mm in leg.finditer(block)]
+
+
+def test_1313_the_release_runs_the_same_legs_with_the_same_pins():
+    """release.yml repeats the ladder. A leg that loses its pin there would
+    install the floor HA under a newer label, and nothing else reads it."""
+    assert _legs_with_pin_kind(RELEASE_WORKFLOW) == _legs_with_pin_kind(WORKFLOW)
+
+
+def test_1531_the_retired_plugin_is_gone():
+    """The two plugins cannot share a venv. A line for the retired one in
+    the requirements file would break every install."""
+    for raw in REQUIREMENTS.read_text(encoding="utf-8").splitlines():
+        assert not raw.strip().startswith(PHACC), raw
+    for workflow in (WORKFLOW, RELEASE_WORKFLOW):
+        code = [ln for ln in workflow.read_text(encoding="utf-8").splitlines()
+                if not ln.strip().startswith("#")]
+        assert not any(f"{PHACC}==" in ln for ln in code), workflow.name
+
+
+def test_1313_each_pin_kind_installs_its_own_plugin():
+    """`plugin` must install Home Assistant's own plugin in both workflows:
+    a pin the install step never reads pins nothing. (#1491: no leg carries
+    a `phacc` pin any more; the floor's pin is in the requirements file.)"""
+    for workflow in (WORKFLOW, RELEASE_WORKFLOW):
+        text = workflow.read_text(encoding="utf-8")
+        assert f'"{HA_PLUGIN}==${{{{ matrix.plugin }}}}"' in text, workflow.name
 
 
 def _matrix_legs() -> list[tuple[str, str, str | None]]:
@@ -80,9 +127,6 @@ def _matrix_legs() -> list[tuple[str, str, str | None]]:
     block = block[:block.find("steps:")]
     legs = [(g["ha"], g["py"], g["phacc"]) for g in
             (mm.groupdict() for mm in _LEG.finditer(block))]
-    _HA_NEXT.clear()
-    _HA_NEXT.update({g["ha"]: g["next"] for g in
-                     (mm.groupdict() for mm in _LEG.finditer(block)) if g["next"]})
     assert legs, f"no `include:` legs after the `ha:` matrix in {WORKFLOW.name}"
     assert [ha for ha, _, _ in legs] == labels, (
         f"the `ha:` list {labels} and the `include:` legs "
@@ -108,9 +152,12 @@ def _declared_pins() -> list[tuple[str, tuple[int, ...], str, str]]:
     out = []
     for raw in REQUIREMENTS.read_text(encoding="utf-8").splitlines():
         line = raw.strip()
-        if not line.startswith(PHACC):
+        # (#1531) the floor's pin is Home Assistant's own plugin; the retired
+        # one is still read, so an old line cannot hide here unjudged
+        if not line.startswith(HA_PLUGIN):
             continue
-        ver = re.search(rf"{re.escape(PHACC)}==([\d.]+)", line)
+        ver = re.search(
+            rf"(?:{re.escape(PHACC)}|{re.escape(HA_PLUGIN)})==([\d.]+)", line)
         marker = re.search(r'python_version\s*(>=|==|<)\s*"([\d.]+)"', line)
         ha = re.search(r"->\s*homeassistant\s+([\d.]+)", line)
         assert ver, f"phacc line without an exact pin: {raw}"
@@ -125,18 +172,21 @@ def _declared_pins() -> list[tuple[str, tuple[int, ...], str, str]]:
         )
         floor = tuple(int(p) for p in marker.group(2).split("."))
         out.append((ver.group(1), floor, marker.group(1), ha.group(1)))
-    assert out, f"no {PHACC} pin found in {REQUIREMENTS.name}"
+    assert out, f"no {HA_PLUGIN} pin found in {REQUIREMENTS.name}"
     return out
 
 
 def _rung_pins() -> dict[str, str]:
-    """``# rung: <phacc>==X  # -> homeassistant Y`` lines: pin -> HA."""
+    """``# rung: <plugin>==X  # -> homeassistant Y`` lines: pin -> HA.
+
+    The plugin is the retired one or Home Assistant's own (#1313)."""
     out = {}
     for raw in REQUIREMENTS.read_text(encoding="utf-8").splitlines():
         line = raw.strip()
         if not line.startswith("# rung:"):
             continue
-        ver = re.search(rf"{re.escape(PHACC)}==([\d.]+)", line)
+        ver = re.search(
+            rf"(?:{re.escape(PHACC)}|{re.escape(HA_PLUGIN)})==([\d.]+)", line)
         ha = re.search(r"->\s*homeassistant\s+([\d.]+)", line)
         assert ver and ha, (
             f"a `# rung:` line must name the pin and its HA: {raw}"
@@ -173,8 +223,8 @@ def test_every_matrix_leg_has_a_pin_that_applies_to_it():
 
 
 def _installed(ha: str, py: str, phacc: str | None) -> str | None:
-    """The HA a leg really runs: an experimental rung's own HA, else the pin."""
-    return _HA_NEXT.get(ha) or _ha_for(py, phacc)
+    """The HA a leg really runs: the one its pin brings."""
+    return _ha_for(py, phacc)
 
 
 def test_1298_every_leg_is_labelled_by_the_ha_it_installs():
@@ -190,21 +240,24 @@ def test_1298_every_leg_is_labelled_by_the_ha_it_installs():
 
 def test_1298_the_version_prod_runs_is_a_rung():
     """The newest rung follows the HA on PROD. (No live read here — the test
-    must not reach the dev box.) PROD runs 2026.11 since 04.11; until a phacc
-    release supports it, the 2026.11 rung is experimental (#1313)."""
+    must not reach the dev box.) PROD runs 2026.12; that rung uses Home
+    Assistant's own test plugin (#1313)."""
     covered = {_installed(ha, py, phacc) for ha, py, phacc in _matrix_legs()} - {None}
     newest = max(covered, key=lambda v: tuple(int(p) for p in v.split(".")))
-    assert newest.startswith("2026.11."), (
-        f"the newest HA under test is {newest}; expected 2026.11.x, the HA "
+    assert newest.startswith("2026.12."), (
+        f"the newest HA under test is {newest}; expected 2026.12.x, the HA "
         "PROD runs (#1313). Bump the PROD rung when PROD moves."
     )
 
 
 def test_the_matrix_varies_home_assistant_not_only_python():
-    """The #787 bug itself: two legs, one HA, nineteen months unnoticed."""
+    """The #787 bug itself: two legs, one HA, nineteen months unnoticed.
+
+    (#1531) One leg is honest: the floor rose to 2026.12, the newest Home
+    Assistant there is. Two or more legs must each install their own."""
     versions = _matrix_python_versions()
     covered = {_ha_for(py, phacc) for _, py, phacc in _matrix_legs()} - {None}
-    assert len(covered) > 1, (
+    assert len(covered) == len(versions), (
         f"The CI matrix runs {versions} but every leg installs the same Home "
         f"Assistant ({covered}). Varying the interpreter against a fixed HA "
         "is the axis that matters least — SEM breaks on HA API drift, not on "
@@ -330,3 +383,91 @@ def test_791_835_every_rung_is_blocking():
         f"{offending}. Every rung in the ladder must be able to fail the "
         "board, or the HA version it covers is untested in practice (#787)."
     )
+
+
+def test_1313_the_own_plugin_rung_matches_its_ha():
+    """Home Assistant's own plugin is versioned like HA: a rung line that
+    says ``pytest-homeassistant==X -> homeassistant Y`` with X != Y is a typo."""
+    for raw in REQUIREMENTS.read_text(encoding="utf-8").splitlines():
+        m = re.search(rf"# rung: {re.escape(HA_PLUGIN)}==([\d.]+)\s+# -> homeassistant ([\d.]+)", raw)
+        if m:
+            assert m.group(1) == m.group(2), raw
+
+
+def test_1313_no_test_names_a_plugin():
+    """Tests reach the plugin through tests/ha_plugin.py, so a rung can sit
+    on either plugin. An import by name breaks the rung on the other one."""
+    tests = Path(__file__).resolve().parent
+    named = re.compile(r"^\s*(?:from|import)\s+pytest_homeassistant(?:_custom_component)?\b", re.M)
+    offenders = sorted(p.name for p in tests.rglob("*.py")
+                       if named.search(p.read_text(encoding="utf-8")))
+    assert not offenders, (
+        f"import test helpers from tests/ha_plugin.py, not from a plugin: {offenders}"
+    )
+
+
+# (21.12.2026) Home Assistant runs with its own pins, package_constraints.txt.
+# CI installed without them, pip took habluetooth 10.0.1 where HA 2026.10.4
+# pins 7.1.2, and every test errored at setup on a patch of a function that
+# release removed.
+PIN_CHECK = REPO / "scripts" / "check_ha_pins.py"
+
+
+def _load_pin_check():
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location("check_ha_pins", PIN_CHECK)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_every_install_runs_under_home_assistants_own_pins():
+    """Both workflows install again under HA's pins, then run the check,
+    and every rung's install line goes through the same requirement list."""
+    for workflow in (WORKFLOW, RELEASE_WORKFLOW):
+        text = workflow.read_text(encoding="utf-8")
+        assert "with_name('package_constraints.txt')" in text, workflow.name
+        assert 'pip install -r "$REQS" -c "$HA_PINS"' in text, workflow.name
+        assert 'scripts/check_ha_pins.py" "$HA_PINS"' in text, workflow.name
+        pinned = text.index('pip install -r "$REQS" -c "$HA_PINS"')
+        checked = text.index('scripts/check_ha_pins.py" "$HA_PINS"')
+        assert pinned < checked, f"{workflow.name}: check before the pinned install"
+        plain = [line.strip() for line in text.splitlines()
+                 if re.match(r"\s*pip install -r ", line)]
+        assert plain == ['pip install -r "$REQS"',
+                         'pip install -r "$REQS" -c "$HA_PINS"'], (workflow.name, plain)
+
+
+def test_the_pin_check_names_a_package_off_its_pin(tmp_path, capsys):
+    """A real installed package pinned at another version fails the check by
+    name; its own version, a marker line and a package not installed pass."""
+    from importlib import metadata
+
+    check = _load_pin_check()
+    have = metadata.version("pytest")
+    good = tmp_path / "good.txt"
+    good.write_text(
+        "# comment\n"
+        f"pytest=={have}\n"
+        "pytest==0.0.1; python_version < '3.0'\n"
+        "no-such-package-sem==1.0\n"
+        "certifi>=2021.5.30\n",
+        encoding="utf-8",
+    )
+    assert check.main(["check_ha_pins.py", str(good)]) == 0
+
+    bad = tmp_path / "bad.txt"
+    bad.write_text("Pytest==0.0.1\nno-such-package-sem==1.0\n", encoding="utf-8")
+    assert check.main(["check_ha_pins.py", str(bad)]) == 1
+    err = capsys.readouterr().err
+    assert f"pytest: installed {have}, Home Assistant pins 0.0.1" in err
+    assert "no-such-package-sem" not in err
+
+
+def test_the_pin_check_refuses_a_file_with_no_pins(tmp_path):
+    """A wrong path or an empty file is not "everything matches"."""
+    check = _load_pin_check()
+    empty = tmp_path / "empty.txt"
+    empty.write_text("# nothing\ncertifi>=2021.5.30\n", encoding="utf-8")
+    assert check.main(["check_ha_pins.py", str(empty)]) == 1

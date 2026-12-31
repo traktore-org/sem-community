@@ -29,10 +29,6 @@ from custom_components.solar_energy_management.analytics.consumption_predictor i
     TEMP_SLOPE_MAX_W,
     ConsumptionPredictor,
 )
-from custom_components.solar_energy_management.coordinator.hints import (
-    HintEngine,
-    HintFacts,
-)
 from custom_components.solar_energy_management.hardware_detection import (
     find_outdoor_temperature_sensors,
     temperature_c,
@@ -249,31 +245,6 @@ class TestTheForecastLearnsTheCold:
         q.restore_state(old)
         assert q.temperature_slope_w is None
 
-
-@pytest.mark.unit
-class TestTheWeeklyCo2Line:
-
-    def _week(self, co2_of_day):
-        eng = HintEngine()
-        out = []
-        start = datetime(2026, 10, 5, 22)       # a Monday
-        for d in range(7):
-            for hour_shift, night in ((-8, False), (0, True)):   # day, then night start
-                facts = HintFacts(now=start + timedelta(days=d, hours=hour_shift), night=night,
-                                  enabled={"weekly_summary": True},
-                                  daily_solar_kwh=10.0, daily_co2_kg=co2_of_day(d))
-                out += eng.evaluate(facts)
-        return [h for h in out if h.text_key == "hint_msg_weekly_co2"]
-
-    def test_a_full_week_gets_one_co2_line(self):
-        lines = self._week(lambda d: 1.5)
-        assert len(lines) == 1 and lines[0].params["co2"] == pytest.approx(10.5)
-
-    def test_a_week_with_a_day_unknown_gets_none(self):
-        assert self._week(lambda d: None if d == 2 else 1.5) == []
-
-
-# ── (#1088) CO2 per car session ─────────────────────────────────────────
 
 @pytest.mark.unit
 class TestCo2PerSession:

@@ -25,9 +25,12 @@ from __future__ import annotations
 
 import logging
 import re
-from typing import Any, Optional
+from typing import Any, Optional, TYPE_CHECKING
 
 from homeassistant.helpers.storage import Store
+
+if TYPE_CHECKING:
+    from homeassistant.core import HomeAssistant
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -60,7 +63,7 @@ class DeyeSnapshotStore:
     to the adapter at runtime.  It is *not* part of entry ``data``/``options``.
     """
 
-    def __init__(self, hass, config_entry_id: str, battery_id: str) -> None:
+    def __init__(self, hass: HomeAssistant, config_entry_id: str, battery_id: str) -> None:
         self.hass = hass
         self.config_entry_id = str(config_entry_id)
         self.battery_id = str(battery_id)
@@ -69,7 +72,9 @@ class DeyeSnapshotStore:
         self.unsafe = False
         self._snapshot_key = _snapshot_store_key(self.config_entry_id, self.battery_id)
         self._unsafe_key = _unsafe_store_key(self.config_entry_id, self.battery_id)
+        self._store: Store[dict[str, Any]]
         self._store = Store(self.hass, _SNAPSHOT_VERSION, self._snapshot_key)
+        self._unsafe_store: Store[dict[str, Any]]
         self._unsafe_store = Store(self.hass, _UNSAFE_VERSION, self._unsafe_key)
 
     # ─── snapshot payload ───────────────────────────────────────
@@ -89,7 +94,7 @@ class DeyeSnapshotStore:
     # ─── a battery that changed number (#1257) ─────────────────
 
     @staticmethod
-    def _mapping_of(data: Any) -> Optional[tuple]:
+    def _mapping_of(data: Any) -> Optional[tuple[Any, ...]]:
         if not isinstance(data, dict):
             return None
         try:
@@ -97,7 +102,7 @@ class DeyeSnapshotStore:
         except (KeyError, TypeError, ValueError):
             return None
 
-    async def async_adopt_sibling_snapshot(self, entity_mapping) -> bool:
+    async def async_adopt_sibling_snapshot(self, entity_mapping: Any) -> bool:
         """(#1257) Bring home the snapshot that was saved for this battery
         under another number.
 
@@ -119,7 +124,7 @@ class DeyeSnapshotStore:
             _LOGGER.debug("Deye: sibling snapshot not adopted", exc_info=True)
             return False
 
-    async def _adopt_sibling_snapshot(self, mapping: tuple) -> bool:
+    async def _adopt_sibling_snapshot(self, mapping: tuple[Any, ...]) -> bool:
         if not re.fullmatch(r"b\d+", self.battery_id) or not mapping:
             return False
         mine = await self.async_load()
@@ -132,11 +137,11 @@ class DeyeSnapshotStore:
             other = DeyeSnapshotStore(self.hass, self.config_entry_id, sid)
             found = await other.async_load()
             if (self._mapping_of(found) != mapping
-                    or str(found.get("config_entry_id")) != self.config_entry_id):
+                    or str(found.get("config_entry_id")) != self.config_entry_id):  # type: ignore[union-attr]  # a mapping that matches has a record behind it
                 continue
             my_latch = await self._unsafe_store.async_load()
             other_latch = await other._unsafe_store.async_load()
-            await self._store.async_save({**found, "battery_id": self.battery_id})
+            await self._store.async_save({**found, "battery_id": self.battery_id})  # type: ignore[dict-item]  # found is a record: its entry id matched above
             if other_latch is None:
                 await self._unsafe_store.async_remove()
             else:
@@ -188,6 +193,7 @@ class DeyeSnapshotStore:
         snapshot to the inverter.
         """
         try:
+            data: Any
             data = await self._unsafe_store.async_load()
         except Exception as err:  # noqa: BLE001
             _LOGGER.exception("Deye: unsafe latch load failed — fail closed: %s", err)

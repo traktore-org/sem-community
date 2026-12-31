@@ -72,7 +72,7 @@ NEW_FROM_CARD = {"id": "ev_charger_1", "name": "New charger 2",
 
 def _entry(hass, second, first=None, **flat):
     """The wizard's layout: the first card mirrored into the flat keys."""
-    from pytest_homeassistant_custom_component.common import MockConfigEntry
+    from custom_components.solar_energy_management.tests.ha_plugin import MockConfigEntry
 
     from custom_components.solar_energy_management.const import DOMAIN
     from .test_services_real import _seed_sem_input_sensors

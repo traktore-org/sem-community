@@ -48,6 +48,7 @@ grid_import_power, etc.) are filled in by the canonical SEM math. The
 when the scenario needs to model a stale or inflated home sensor.
 """
 from __future__ import annotations
+from types import SimpleNamespace
 
 import asyncio
 from dataclasses import dataclass, field
@@ -64,10 +65,6 @@ import yaml
 TIMELINE_FIELDS = {
     "solar_power", "grid_power", "battery_power", "ev_power",
     "battery_soc", "battery_temperature", "battery_soc_unavailable",
-    # (#934) seconds the SOC has been HELD through a dark read. Without it
-    # a dark cycle is fail-closed (unknown); with it a limit-type consumer
-    # (charge pacing) holds through the blink — the fixed path itself.
-    "battery_soc_stale_s",
     "ev_connected", "ev_charging",
     # (#925/#906) THE DARK-READ FLAGS. PowerReadings carries five of these
     # and the harness exposed exactly one, so "the meter went dark this
@@ -211,10 +208,6 @@ def _build_power_readings(effective: Dict[str, Any]):
         battery_soc=float(effective.get("battery_soc", 50.0)),
         battery_temperature=float(effective.get("battery_temperature", 25.0)),
         battery_soc_unavailable=bool(effective.get("battery_soc_unavailable", False)),
-        # (#934) the hold's age — see TIMELINE_FIELDS
-        battery_soc_stale_s=(
-            int(effective["battery_soc_stale_s"])
-            if effective.get("battery_soc_stale_s") is not None else None),
         # (#925) the dark-read twins — see TIMELINE_FIELDS
         solar_power_unavailable=bool(
             effective.get("solar_power_unavailable", False)),
@@ -383,7 +376,9 @@ def _build_coordinator(scenario: Dict[str, Any]):
     forecast_stub = MagicMock()
     forecast_stub.available = True
     forecast_stub.forecast_remaining_today_kwh = 25.0
-    coord._cycle_forecast = forecast_stub
+    _fc = forecast_stub
+    # (arch audit) the cycle reads the forecast through available_forecast()
+    coord._forecast_reader = SimpleNamespace(forecast_data=_fc)
     coord._tariff_provider = None
     coord._tariff_pause_warned = False
     coord._daily_ev_per_charger = {}

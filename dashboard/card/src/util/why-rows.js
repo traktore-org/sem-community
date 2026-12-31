@@ -31,6 +31,8 @@ export const WHY_VERBS = [
     'step_down',
     // (#1427) a battery asked to limit that has no way to cap it
     'no_limit',
+    // (#1569) a battery asked to sell or to charge from the grid that has no way to
+    'no_sale', 'no_charge',
 ];
 
 export const chipKey = (rec) => `${rec?.device_kind || ''}:${rec?.device_id || ''}`;
@@ -104,7 +106,7 @@ export function wouldLine(rec, t) {
 }
 
 // (#1321) reason codes whose sentence says a load runs: for a load that is still off they mean "about to"
-const START_CODES = ['solar', 'surplus', 'tier1_battery', 'cheap_grid', 'deadline', 'load_override_run'];
+const START_CODES = ['solar', 'surplus', 'tier1_battery', 'cheap_grid', 'load_override_run'];
 
 /** The start reason of a load that is off, or '' (a load that runs, or whose reason is no start). */
 export function startCode(row, pill) {
@@ -160,8 +162,9 @@ export function commandLabel(cmd, t) {
     const [verb, ...rest] = String(cmd).split(' ');
     const value = rest.join(' ');
     if (verb === 'charge' && value) return value;
-    // (#1321) a battery limit is a plain fact: it stops powering the car; the watts are noise
-    if (verb === 'limit_discharge') return t('why_verb_limit_discharge') || 'limit discharge';
+    // (#1321) a battery limit is a plain fact; the watts are noise. (#1510) Its words name no
+    // cause: the same limit holds the pack for a car, cheap grid hours or the peak limit
+    if (verb === 'limit_discharge') return t('why_verb_limit_discharge') || 'discharge limited';
     const key = `why_verb_${verb}`;
     const word = t(key);
     const said = word && word !== key ? word : verb.replace(/_/g, ' ');
@@ -175,18 +178,28 @@ const _VALUE = /^(-?\d+(?:\.\d+)?)\s*(.*)$/;
  * 2000 W) is one row: the same device, the same command word and the same reason join at
  * the place of the newest. A group has `count`, `lo`, `hi`, `unit`, `verb`. Records whose
  * command has no number stay as they are; so does a lone record.
+ *
+ * (#1424) Only a new value for the command already running joins. A start ("stop → 6 A"),
+ * a first command with no old one, or a change of command word is its own row at its own
+ * time, as a stop already is: folded, the start's time was lost under the newest's. Such a
+ * row also ends the device's run, so one group never holds the steps of two charges.
  */
 export function mergeRepeats(records) {
+    const word = (cmd) => String(cmd || '').split(' ')[0];
     const parse = (r) => {
         const [verb, ...rest] = String(r?.new || '').split(' ');
         const m = _VALUE.exec(rest.join(' '));
-        return verb && m ? { verb, value: Number(m[1]), unit: m[2] } : null;
+        if (!verb || !m || word(r?.old) !== verb) return null;
+        return { verb, value: Number(m[1]), unit: m[2] };
     };
     const groups = new Map();
+    const run = new Map();
     for (const r of records || []) {
+        const dev = chipKey(r);
         const p = parse(r);
-        if (!p) continue;
-        const key = [chipKey(r), p.verb, p.unit, r.reason_code || ''].join('|');
+        if (!p) { run.set(dev, (run.get(dev) || 0) + 1); continue; }
+        // a watch-only row and a sent one never join: the row shows one watch-only mark
+        const key = [dev, run.get(dev) || 0, p.verb, p.unit, r.reason_code || '', r.observer ? 1 : 0].join('|');
         if (!groups.has(key)) groups.set(key, []);
         groups.get(key).push({ r, p });
     }
@@ -254,7 +267,16 @@ export function plainReason(rec, t, opts = {}) {
         if (v === undefined || v === null || v === '') { missing = true; return m; }
         return String(v);
     });
-    return missing ? null : out;
+    if (missing) return null;
+    // (#1472) a start right after the car day rolled over says so first
+    if (params.new_car_day === true) {
+        const kwh = Number(params.need_kwh);
+        const head = Number.isFinite(kwh) && kwh > 0
+            ? String(t('why_new_car_day')).replace('{kwh}', String(Math.round(kwh * 10) / 10))
+            : String(t('why_new_car_day_plain'));
+        return `${head} ${out}`;
+    }
+    return out;
 }
 
 /**

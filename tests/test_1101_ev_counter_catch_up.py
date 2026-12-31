@@ -884,21 +884,22 @@ class TestTheSessionTotalLeavesItOutToo:
             assert calc.ev_counter_step_not_drawn(None) is None
 
     def test_the_session_reads_it(self):
+        # (#1462) the session body is ``_track_session``; the method passes
+        # one charger's state into it
         from custom_components.solar_energy_management.coordinator.ev_control import (
-            EVControlMixin,
+            _track_session,
         )
         import ast
         import inspect
         import textwrap
 
         from .ast_contracts import call_kwargs
-        tree = ast.parse(textwrap.dedent(
-            inspect.getsource(EVControlMixin._update_session_tracking)))
+        tree = ast.parse(textwrap.dedent(inspect.getsource(_track_session)))
         for name in ("ev_counter_step_not_drawn", "ev_counter_judged_kwh"):
             assert any(
                 isinstance(n, ast.Call) and getattr(n.func, "id", None) == "getattr"
                 and any(isinstance(a, ast.Constant) and a.value == name
                         for a in n.args)
                 for n in ast.walk(tree)), name
-        sites = call_kwargs(EVControlMixin._update_session_tracking, "_session_step")
+        sites = call_kwargs(_track_session, "_session_step")
         assert sites and all("lifetime_skip" in kw for kw in sites)

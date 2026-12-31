@@ -14,8 +14,7 @@ USER started).
 The contract now: entering Off releases whatever SEM itself was holding —
 one DISABLE if SEM's own session is running, so switching to Off still
 stops SEM's charge — and from then on SEM issues nothing: no stop, no
-park-on-disconnect, no failsafe, no stop-war. The VPP export pause, which
-used to borrow mode ``off`` to stop the car, gets its own explicit stop.
+park-on-disconnect, no failsafe, no stop-war.
 """
 from __future__ import annotations
 
@@ -39,9 +38,6 @@ from custom_components.solar_energy_management.coordinator.charger_types import 
     commanded_power_w,
 )
 from custom_components.solar_energy_management.coordinator.decide import decide
-from custom_components.solar_energy_management.coordinator.vpp_dispatch import (
-    vpp_pause_override,
-)
 
 
 def _view(mode="off", *, connected=True, solar_w=5000.0, is_night=False,
@@ -151,32 +147,6 @@ class TestTheOtherProducersFollow:
         d = ChargerDecision(charger_id="f", mode="off", intent=ChargerIntent.RELEASE, reason="off")
         out = g.filter(d, adapter=None, power=None)
         assert out.intent is ChargerIntent.RELEASE
-
-
-class TestVppPauseKeepsItsStop:
-    """The VPP export event used ``mode = off`` to stop the car (#580). Off
-    no longer stops anything, so the pause carries its own DISABLE."""
-
-    def test_pause_overrides_a_charge_with_disable(self):
-        d = ChargerDecision(charger_id="f", mode="solar_only",
-                            intent=ChargerIntent.CHARGE_AT_AMPS, commanded_amps=10,
-                            reason="solar")
-        out = vpp_pause_override(d, True)
-        assert out.intent is ChargerIntent.DISABLE and out.commanded_amps == 0
-        assert "VPP" in out.reason
-
-    def test_no_pause_is_a_no_op(self):
-        d = ChargerDecision(charger_id="f", mode="solar_only",
-                            intent=ChargerIntent.CHARGE_AT_AMPS, commanded_amps=10,
-                            reason="solar")
-        assert vpp_pause_override(d, False) is d
-
-    def test_mode_resolution_no_longer_borrows_off(self):
-        import inspect
-        from custom_components.solar_energy_management.coordinator import coordinator
-        src = inspect.getsource(coordinator.SEMCoordinator._effective_charge_mode_for)
-        assert 'return "off"' not in src
-        assert "vpp_pause_override(" in inspect.getsource(coordinator)
 
 
 class TestOffStopsACarThatSemDidNotStart:

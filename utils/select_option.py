@@ -110,3 +110,26 @@ def listed_option(hass: Any, entity_id: Any, wanted: Any) -> Any:
             "%s: '%s' is not an option it lists — it maps to '%s' (#1039)",
             entity_id, wanted, picked)
     return picked
+
+
+def unlisted_options(hass: Any, entity_id: Any, wanted: Any,
+                     exact: bool = False) -> Optional[List[str]]:
+    """(#1544) The options ``entity_id`` lists when NONE of them is
+    ``wanted``, else None.
+
+    None means "send it as before": the option is listed, or nobody can say
+    (the entity is not loaded, or it names no options). Home Assistant
+    refuses an unlisted option on every try, so a caller that gets a list
+    here sends nothing and says so. ``exact``: for a caller that writes the
+    value as it is, without :func:`listed_option`."""
+    if not isinstance(wanted, str) or not wanted or not entity_id:
+        return None
+    try:
+        options = getattr(hass.states.get(entity_id), "attributes", {}).get("options")
+    except Exception:  # noqa: BLE001 — no readable select, nobody can say
+        return None
+    if not isinstance(options, (list, tuple)) or not options:
+        return None
+    listed = [str(o) for o in options]
+    sent = wanted if exact else listed_option(hass, entity_id, wanted)
+    return None if sent in listed else listed

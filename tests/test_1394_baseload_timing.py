@@ -147,7 +147,7 @@ async def test_the_cycle_publishes_the_mean(monkeypatch):
 def test_one_producer_and_no_instant_alignment():
     """The live base load comes from ``live_baseload`` only; the instant
     alignment that moved the error is gone from the package."""
-    assert [f for f, _, _ in call_sites("live_baseload")] == ["coordinator/coordinator.py"]
+    assert [f for f, _, _ in call_sites("live_baseload")] == ["coordinator/analytics_cycle.py"]  # (#1463) moved
     assert symbol_reference_files("DrawHistory") == []
     assert symbol_reference_files("house_complete_at") == []
     assert not (ROOT / "draw_alignment.py").exists()

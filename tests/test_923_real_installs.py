@@ -4,15 +4,15 @@ None of our three machines runs the ABSENT path by default, which is why a
 minimal install is part of the work (spec §9)."""
 from __future__ import annotations
 
-import importlib.util
+from custom_components.solar_energy_management.tests import ha_plugin
 from pathlib import Path
 from unittest.mock import AsyncMock
 
 import pytest
 
 pytestmark = pytest.mark.skipif(
-    importlib.util.find_spec("pytest_homeassistant_custom_component") is None,
-    reason="pytest-homeassistant-custom-component not installed; CI runs these",
+    ha_plugin.SPEC is None,
+    reason="no Home Assistant test plugin installed; CI runs these",
 )
 
 from homeassistant.helpers import entity_registry as er  # noqa: E402
@@ -53,7 +53,7 @@ def _dashboard(monkeypatch, config=None, answered=True):
 
 
 def _minimal_entry():
-    from pytest_homeassistant_custom_component.common import MockConfigEntry
+    from custom_components.solar_energy_management.tests.ha_plugin import MockConfigEntry
     return MockConfigEntry(domain=DOMAIN, version=12, minor_version=1,
                            data=dict(MINIMAL_DATA), options={},
                            title="SEM minimal (#923)")
@@ -214,7 +214,7 @@ async def test_per_charger_battery_to_ev_flows_follow_the_battery(
     """(#923, found live on .175) The per-charger split of battery → EV is
     built per charger, outside the static list — it must follow the battery
     verdict like the fleet sensor does."""
-    from pytest_homeassistant_custom_component.common import MockConfigEntry
+    from custom_components.solar_energy_management.tests.ha_plugin import MockConfigEntry
     _dashboard(monkeypatch)
     data = dict(MINIMAL_DATA, ev_chargers=[_charger("wb1"), _charger("wb2")])
     if battery:

@@ -12,9 +12,11 @@ Requirements enforced here:
   (``get_current_import_rate``, ``get_price_at``, ``get_charge_window_rate``,
   ``get_next_daytime_rate``).
 * It is NEVER applied to export (``get_current_export_rate``).
-* The raw spot series stays raw for classification, ordering, scheduling and
-  raw display (``_read_prices_list``, ``PricePoint.price``,
-  ``find_cheapest_hours``, ``get_schedule_for_day``, ``upcoming_prices``).
+* The raw spot series stays raw for classification, ordering and
+  scheduling (``_read_prices_list``, ``PricePoint.price``,
+  ``find_cheapest_hours``, ``upcoming_prices``). What the price sensor SHOWS
+  from it (``upcoming``, ``schedule_today``) carries the surcharge (#1501,
+  ``tests/test_1501_upcoming_with_fees.py``).
 """
 import pytest
 from datetime import datetime, timedelta

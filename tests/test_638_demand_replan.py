@@ -203,7 +203,7 @@ class TestTheSupplySideReplans:
     def _with_forecast(self, today, remaining, tomorrow=0.0):
         c = _coord()
         c._forecast_reader = SimpleNamespace(
-            forecast_data=SimpleNamespace(
+            forecast_data=SimpleNamespace(available=True, 
                 forecast_today_kwh=today,
                 forecast_remaining_today_kwh=remaining,
                 forecast_tomorrow_kwh=tomorrow))

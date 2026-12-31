@@ -51,14 +51,14 @@ PERSISTED_FLAG_DEFAULTS: Final[Dict[str, bool]] = {
     # table (not just as a switch default) so the coordinator resolves it the
     # same way at setup — the drift this table exists to prevent.
     "forecast_spending_enabled": False,
-    # (#820) charge pacing ships asleep like the spending arc.
-    "battery_charge_pacing_enabled": False,
     # (arc #921) the export guard, the house sink and the morning EV window
     # ship asleep like the spending arc — woken deliberately.
     "export_guard_enabled": False,
     "export_guard_override_external": False,
     "battery_house_sink_enabled": False,
     "battery_peak_hold_enabled": False,   # (#970)
+    "battery_keep_full_to_cheap_end": False,   # (#1439)
+    "battery_day_cheap_charge": False,   # (#1362)
     "ev_morning_window_enabled": False,
     # (#1083) the Simulation tab ships hidden.
     "simulation_tab": False,
@@ -94,7 +94,7 @@ def _restored_switch_state(hass: Any, entity_id: str) -> Optional[str]:
     try:
         from homeassistant.helpers import restore_state
 
-        stored = restore_state.async_get(hass).last_states.get(entity_id)
+        stored = restore_state.async_get(hass).async_get_stored_state(entity_id)
     except Exception as exc:  # noqa: BLE001 — a setup path must never die here
         _LOGGER.debug("Restore-store read failed for %s: %s", entity_id, exc)
         return None

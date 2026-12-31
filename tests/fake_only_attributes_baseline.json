@@ -1,0 +1,21 @@
+{
+ "names": [
+  "__closure__",
+  "__self__",
+  "__wrapped__",
+  "_ev_adapters",
+  "async_create_item",
+  "async_delete_item",
+  "async_services",
+  "async_services_for_domain",
+  "async_update_item",
+  "auto_purge",
+  "deleted_entities",
+  "keep_days",
+  "original_unit_of_measurement",
+  "raw_blueprint_inputs",
+  "raw_config",
+  "storage_collection",
+  "temperature_unit"
+ ]
+}

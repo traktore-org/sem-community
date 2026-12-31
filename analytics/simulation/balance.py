@@ -21,7 +21,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import asdict, dataclass
-from typing import Iterable, Mapping
+from typing import Iterable, Mapping, Any
 
 ROUNDTRIP = 0.92
 
@@ -67,14 +67,14 @@ class HourCost:
     import_cost: float
     #: export × rate — negative when the rate is negative
     export_revenue: float
-    #: import cost − export revenue, as ``daily_net_cost``
+    #: import cost − export revenue
     net_cost: float
     #: kWh sent out at a negative rate, and what they cost (shown apart)
     negative_export_kwh: float
     negative_export_cost: float
     solar_savings: float
 
-    def as_dict(self) -> dict:
+    def as_dict(self) -> dict[str, Any]:
         return asdict(self)
 
 
@@ -111,7 +111,7 @@ SUM_KEYS = ("solar", "grid_import", "grid_export", "grid_export_battery",
             "negative_export_kwh", "negative_export_cost", "solar_savings")
 
 
-def summarise_day(rows: Iterable[Mapping]) -> dict:
+def summarise_day(rows: Iterable[Mapping[str, Any]]) -> dict[str, Any]:
     """Add up hour rows (flows and costs). Missing keys count 0."""
     out = {k: 0.0 for k in SUM_KEYS}
     for row in rows:

@@ -264,20 +264,19 @@ class TestFloorDrivenNightTopUp634:
         assert "min_plus_solar night" in d.reason
 
     def test_night_lane_gate_floor_aware(self):
-        from custom_components.solar_energy_management.coordinator.charging_control import (
-            ChargingStateMachine)
-        sm = ChargingStateMachine.__new__(ChargingStateMachine)
-        sm.hass = MagicMock()
-        sm._night_enabled_cached = None      # debounce cache (first call commits)
-        sm._night_enabled_pending = None
-        sm._night_enabled_pending_cycles = 0
-        sm.config = {"ev_chargers": [{"id": "a", "charge_mode": "solar_only",
-                                      "daily_ev_target": 1.5}]}
-        assert sm._any_night_charging_enabled() is True     # floor > 0 → night lane
-        sm._night_enabled_cached = None      # fresh commit for the second config
-        sm.config = {"ev_chargers": [{"id": "a", "charge_mode": "solar_only",
-                                      "daily_ev_target": 0}]}
-        assert sm._any_night_charging_enabled() is False    # floor 0 → classic
+        # (#1530) the vote left the state machine with the night gate; a
+        # new vote's first ask commits at once
+        from custom_components.solar_energy_management.coordinator.ev_night_targets import (
+            NightModeVote, any_mode_charges_at_night)
+        hass = MagicMock()
+        config = {"ev_chargers": [{"id": "a", "charge_mode": "solar_only",
+                                   "daily_ev_target": 1.5}]}
+        assert NightModeVote().read(
+            any_mode_charges_at_night(config, hass)) is True    # floor > 0 → night lane
+        config = {"ev_chargers": [{"id": "a", "charge_mode": "solar_only",
+                                   "daily_ev_target": 0}]}
+        assert NightModeVote().read(
+            any_mode_charges_at_night(config, hass)) is False   # floor 0 → classic
 
 
 class TestPerChargerNightGate634:
@@ -307,18 +306,12 @@ class TestPerChargerNightGate634:
         c = self._c()
         assert c._mode_allows_night_charging({"charge_mode": "min_plus_solar"}) is True
 
-    def test_global_floor_is_NOT_a_fallback_for_solar_only(self):
-        """Inverted by #679 — this used to assert the fallback, which was the bug.
-
-        A global ``daily_ev_target`` cannot opt a ``solar_only`` charger into
-        the night lane, because ``_install_defaults()`` seeds that global to 10
-        on every install: the value cannot distinguish "the user wants an
-        overnight guarantee" from "the installer filled the box in". The #634
-        deal was floor>0 ⇒ grid top-up, floor 0 ⇒ the #346 never-grids contract
-        — and with a seeded global, floor 0 was not a state a real install could
-        reach. The opt-in has to be per-charger to mean anything.
-        """
+    def test_a_floor_never_set_is_the_house_default(self):
+        """(#1539) Unset is the amount the screen shows, so the house's
+        default counts (#679 had read it as 0 here, and only here)."""
         c = self._c(config={"daily_ev_target": 2})
+        assert c._mode_allows_night_charging({"charge_mode": "solar_only"}) is True
+        c = self._c(config={"daily_ev_target": 0})
         assert c._mode_allows_night_charging({"charge_mode": "solar_only"}) is False
 
 

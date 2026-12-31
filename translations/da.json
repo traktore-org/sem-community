@@ -206,15 +206,11 @@
         "data": {
           "update_interval": "Opdateringsinterval (sekunder)",
           "battery_priority_soc": "Batteriets prioritets-SOC (%)",
-          "min_solar_power": "Minimum soleffekt — rå PV-produktion (W)",
           "daily_ev_target": "Garantér mindst (kWh)",
           "battery_assist_max_power": "Batteristøtte – maks. effekt (W)",
           "battery_capacity_kwh": "Batterikapacitet (kWh)",
           "battery_discharge_protection_enabled": "Aktivér beskyttelse mod batteriafladning",
           "battery_max_discharge_power": "Maksimal afladeeffekt (W)",
-          "electricity_import_rate": "Importpris (pr. kWh)",
-          "electricity_off_peak_rate": "Electricity NT Rate (per kWh)",
-          "electricity_export_rate": "Eksportpris (pr. kWh)",
           "demand_charge_rate": "Effekttarif (CHF/kW/måned)",
           "observer_mode": "Observatørtilstand (skrivebeskyttet)",
           "vehicle_soc_entity": "Køretøjsbatteri SOC",
@@ -237,15 +233,11 @@
           "battery_priority_soc": "Grænsen zone 1 → zone 2. Under denne SOC går al sol til batteriet, og EV'en blokeres. Standard 30 %. Firezonestrategien (Architecture-dokumentationen) kræver, at denne er LAV (5–60 %) — må IKKE forveksles med den gamle 3-zonebetydning, hvor dette var et højt mål.",
           "battery_buffer_soc": "Grænsen zone 2 → zone 3. Over denne SOC må batteriet aflade for at dække solunderskud, mens EV'en oplades. Standard 70 %.",
           "battery_auto_start_soc": "Grænsen zone 3 → zone 4. Fra denne SOC må batteriet hjælpe bilen fuldt ud, stadig kun med nok soloverskud. Standard 90 %.",
-          "min_solar_power": "Nedre grænse for rå PV-produktion — paneleffekten, hvorunder „solen er aktiv“ er falsk: solar_only starter ikke, og beskyttelsen mod dybt underskud behandler det som mørke (opladningen stopper altså hurtigt i stedet for at bygge bro via elnettet). Dette er RÅ produktion, IKKE overskud — i modsætning til „Batteristøtte – min. soloverskud“ (sol − hjem), som afgør, hvornår hjemmebatteriet må hjælpe. Standard 1000 W; hold den under EV-laderens hardware-minimum (~4140 W ved 3-faset, ~1380 W ved 1-faset).",
           "daily_ev_target": "SEM lader op fra nettet om natten, så bilen har mindst dette om morgenen. Det er en bundgrænse, ikke en grænse — solen kan tilføje mere. 0 = brug aldrig nettet.",
           "battery_assist_max_power": "Den maksimale effekt, husbatteriet må aflade for at hjælpe EV'en i zone 3/4. Standard 4500 W.",
-          "battery_capacity_kwh": "Husbatteriets samlede anvendelige kapacitet (IKKE EV-batteriet — det har sit eget felt på EV-trinnet). Bruges af den prognosestyrede opladningsstrategi.",
+          "battery_capacity_kwh": "Husbatteriets samlede anvendelige kapacitet (IKKE EV-batteriet — det har sit eget felt på EV-trinnet). Bruges af den prognosestyrede opladningsstrategi. Står den på 15 kWh, bruger SEM kapaciteten fra Home Assistants energiindstillinger, når den er angivet der. Er batteriet virkelig på 15 kWh, så angiv også 15 der.",
           "battery_discharge_protection_enabled": "Når denne er slået TIL, begrænser SEM inverterens afladegrænse under natopladning af EV'en, så husbatteriet kun forsyner huset (ikke EV'en).",
           "battery_max_discharge_power": "Hård øvre grænse for batteriafladning, som håndhæves af beskyttelsesfunktionen.",
-          "electricity_import_rate": "Dag-/fasttarif (CHF/kWh, inkl. moms). Bruges til omkostningsregistrering.",
-          "electricity_off_peak_rate": "Lavlasttakst (pr. kWh). Sæt den lig med importtaksten, hvis du ikke har en todelt tarif.",
-          "electricity_export_rate": "Den afregningspris, netselskabet betaler for overskudsproduktion (CHF/kWh).",
           "demand_charge_rate": "Månedlig effekttarif pr. kW spidsbelastning (CHF/kW/måned). Sæt til 0, hvis din aftale ikke har en effekttarif.",
           "observer_mode": "Når denne er slået TIL, overvåger og beregner SEM alt, men sender aldrig et servicekald til hardwaren. Brug den på en test-/staging-HA, der spejler en produktionsinstallation.",
           "battery_discharge_control_entity": "Number-entitet, der styrer inverterens grænse for afladeeffekt (f.eks. number.batteries_maximale_entladeleistung på Huawei). Registreres automatisk ved installationen; tilsidesæt her, hvis det er nødvendigt.",
@@ -277,32 +269,30 @@
           "daily_ev_target": "Garantér mindst (kWh)",
           "observer_mode": "Observatørtilstand (skrivebeskyttet, ingen hardwarestyring)",
           "minimum_solar_power": "Minimum soleffekt for at starte EV-opladning (W)",
-          "curtailment_probe_enabled": "Begrænsningssonde (høst begrænset solenergi)",
           "export_limit_entity": "Eksportgrænse-entitet (valgfri)"
         },
         "data_description": {
           "daily_ev_target": "SEM lader op fra nettet om natten, så bilen har mindst dette om morgenen. Det er en bundgrænse, ikke en grænse — solen kan tilføje mere. 0 = brug aldrig nettet.",
           "observer_mode": "Når denne er slået TIL, overvåger SEM alt, men sender aldrig kommandoer til hardwaren.",
           "minimum_solar_power": "Det mindste soloverskud (W), der kræves, før SEM starter solopladning af EV'en.",
-          "curtailment_probe_enabled": "Når inverteren begrænser neteksporten (fx ved negative priser), låses produktionen til forbruget, og reel solenergi forbliver usynlig. Tilvalg: SEM starter kort bilen på minimumsstrøm og fortsætter kun, hvis produktionen følger med.",
-          "export_limit_entity": "Inverterens eksportgrænse-entitet (autodetekteres for Huawei, GoodWe, SolaX, Victron m.fl. hvis tom). Skærper detektionen og forhindrer unødvendige sonder."
+          "export_limit_entity": "Inverterens eksportgrænse-entitet. Eksportvagten skriver til den, så vælg en number-entitet. SEM vælger ikke en for dig."
         }
       },
       "settings_tariff": {
         "title": "Tarif & Avanceret",
         "description": "Elpriser og avancerede justeringsparametre.",
         "data": {
-          "electricity_import_rate": "Importpris",
-          "grid_import_surcharge": "Variabel nettarif (valuta/kWh)",
-          "electricity_off_peak_rate": "Night tariff rate (if different)",
-          "electricity_export_rate": "Eksportpris",
+          "electricity_import_rate": "Købspris",
+          "grid_import_surcharge": "Netgebyr pr. købt kWh",
+          "electricity_off_peak_rate": "Købspris i lavlast (hvis anderledes)",
+          "electricity_export_rate": "Salgspris",
           "demand_charge_rate": "Effekttarif",
           "update_interval": "Opdateringsinterval (s)",
           "tariff_mode": "Tariftilstand",
           "tariff_schedule_entity": "Spidslast-skema (Kalendertilstand)",
-          "dynamic_tariff_entity": "Entitet for dynamisk pris (registreres automatisk hvis tom)",
-          "dynamic_forecast_entity": "Prisprognose-entitet (valgfri, registreres automatisk hvis tom)",
-          "dynamic_feedin_entity": "Entitet for afregningspris (valgfri, til dynamisk eksportpris)",
+          "dynamic_tariff_entity": "Købspris-sensor (registreres automatisk hvis tom)",
+          "dynamic_forecast_entity": "Købspris-prognosesensor (valgfri, registreres automatisk hvis tom)",
+          "dynamic_feedin_entity": "Salgspris-sensor (valgfri)",
           "grid_import_power_entity": "Netimport-effektsensor (valgfri, fundet automatisk)",
           "grid_export_power_entity": "Neteksport-effektsensor (valgfri, fundet automatisk)",
           "tariff_classification_mode": "Prisklassificeringstilstand",
@@ -310,27 +300,27 @@
           "grid_co2_entity": "Sensor for nettets CO₂-intensitet (valgfri)",
           "outdoor_temperature_entity": "Udetemperatur (valgfri)",
           "tariff_value_preset": "Skabelon for afgifter og gebyrer",
-          "import_price_basis": "Hvad din købspris indeholder",
-          "import_markup": "Leverandørens tillæg",
-          "import_energy_tax": "Elafgift",
-          "import_vat_percent": "Moms",
-          "feed_in_fee_model": "Gebyr for levering til nettet",
-          "feed_in_fee": "Gebyrets størrelse",
-          "feed_in_fee_tiers": "Trin for gebyret",
-          "export_value_threshold": "Stop eksport under"
+          "import_price_basis": "Hvad købsprisen indeholder",
+          "import_markup": "Tillæg pr. købt kWh",
+          "import_energy_tax": "Energiafgift pr. købt kWh",
+          "import_vat_percent": "Moms på købsprisen",
+          "feed_in_fee_model": "Gebyr du betaler for at sælge",
+          "feed_in_fee": "Gebyr pr. solgt kWh",
+          "feed_in_fee_tiers": "Gebyrtrin for solgte kWh",
+          "export_value_threshold": "Stop salg under"
         },
         "data_description": {
-          "electricity_import_rate": "Dag-/fast importpris (valuta/kWh inkl. moms). Bruges som reserve, når dynamisk prissætning ikke er tilgængelig.",
-          "grid_import_surcharge": "Valgfrit samlet variabelt nettarif tilføjet for hver importeret kWh. Kan kombinere eltransport og energiafgift. Ingen fast abonnement; ingen effekt på eksport.",
-          "electricity_off_peak_rate": "Nat-/lavlastimportpris (valuta/kWh). Sæt den lig med importprisen, hvis du har en fast tarif.",
-          "electricity_export_rate": "Den afregningspris, netselskabet betaler for overskudsproduktion (valuta/kWh).",
+          "electricity_import_rate": "Prisen, du betaler for hver købt kWh (valuta/kWh, inkl. moms). Med en købspris-sensor bruger SEM den kun, mens sensoren ikke har en værdi.",
+          "grid_import_surcharge": "Valgfri. Et gebyr oven i hver købt kWh, f.eks. netgebyr og energiafgift. Brug det kun, når din købspris-sensor ikke har disse gebyrer med. Ikke til faste månedsgebyrer. Ændrer ikke salgsprisen.",
+          "electricity_off_peak_rate": "Købsprisen i lavlasttimerne (valuta/kWh). Sæt den lig med købsprisen, hvis din pris er den samme hele dagen.",
+          "electricity_export_rate": "Prisen, du får for hver solgt kWh (valuta/kWh).",
           "demand_charge_rate": "Månedlig effekttarif for spidsbelastning (valuta/kW/måned). Sæt til 0, hvis din aftale ikke har en.",
           "update_interval": "Hvor ofte SEM læser sensorer og justerer hardwaren (sekunder). Interval 10–60 s.",
           "tariff_mode": "Vælg 'Statisk' for faste priser, 'Dynamisk' for realtidspriser eller 'Kalender' for tidsbaserede planer.",
-          "tariff_schedule_entity": "En Home Assistant Tidsplan-hjælper (schedule). Dens tidsblokke er spidstimerne (HT); alle andre timer bruger nattaksten.",
-          "dynamic_tariff_entity": "Sensor, der leverer den aktuelle elimportpris. Registreres automatisk fra Tibber, Nordpool osv.",
-          "dynamic_forecast_entity": "Valgfri sensor med timeprisprognoser, der bruges til smart planlægning.",
-          "dynamic_feedin_entity": "Valgfri sensor, der leverer den aktuelle afregnings-/eksportpris til dynamisk eksportpris.",
+          "tariff_schedule_entity": "En Home Assistant Tidsplan-hjælper (schedule). Dens tidsblokke er spidstimerne (HT) til »Købspris«; alle andre timer bruger »Købspris i lavlast«.",
+          "dynamic_tariff_entity": "Sensoren med den pris, du betaler for hver købt kWh. SEM finder selv Tibber, Nordpool og andre.",
+          "dynamic_forecast_entity": "Valgfri. En sensor med købspriserne for de næste timer, til planlægning. Ikke solprognosen.",
+          "dynamic_feedin_entity": "Valgfri. Sensoren med den pris, du får for hver solgt kWh.",
           "grid_import_power_entity": "Valgfri sensor (W) til netimporteffekt. Registreres automatisk fra Energi-dashboardet; tilsidesæt her, hvis det er nødvendigt.",
           "grid_export_power_entity": "Valgfri sensor (W) til neteksporteffekt. Registreres automatisk fra Energi-dashboardet; tilsidesæt her, hvis det er nødvendigt.",
           "tariff_classification_mode": "Percentil inddeler priser i forhold til dagens interval (anbefales). Statisk bruger faste billige/dyre tærskler.",
@@ -342,8 +332,8 @@
           "import_markup": "Hvad leverandøren lægger på pr. købt kWh, ekskl. moms.",
           "import_energy_tax": "Elafgift pr. købt kWh, ekskl. moms.",
           "import_vat_percent": "Moms på den købte kWh, i procent.",
-          "feed_in_fee_model": "Hvad leverandøren tager for strøm, du sender ud på nettet: pr. kWh, i trin efter kWh i år, eller et fast beløb pr. måned.",
-          "feed_in_fee": "Pr. kWh: gebyret pr. kWh. Fast pr. måned: beløbet pr. måned.",
+          "feed_in_fee_model": "Hvad leverandøren tager for strøm, du sender ud på nettet: pr. kWh, eller i trin efter kWh i år.",
+          "feed_in_fee": "Pr. kWh: gebyret pr. kWh.",
           "feed_in_fee_tiers": "Kun for trin. kWh sendt ud i år : gebyr pr. kWh, for eksempel 0:0, 1000:0.02, 3000:0.05",
           "export_value_threshold": "Er en solgt kWh mindre værd, stopper SEM eksporten: batteri og forbrugere tager solen først. 0 = kun under nul. Kræver kontakten Eksportvagt."
         }
@@ -413,15 +403,14 @@
           "battery_charge_platform": "Batteriets ladeplatform",
           "battery_replan_interval_min": "Genplanlægningsinterval (min)",
           "battery_prefer_consecutive_window": "Foretræk et sammenhængende ladevindue",
-          "battery_charge_power_limit_entity": "Entitet for batteriets ladeeffektgrænse (til afpasning)",
           "inverter_ac_limit_w": "Inverterens AC-udgangsgrænse"
         },
         "data_description": {
           "battery_charge_platform": "Hvilken inverter SEM styrer til planlagt netopladning. Vælg Deye for at vise Deye-ledningstrinnet.",
           "battery_replan_interval_min": "Hvor ofte ladeplanen genberegnes ud fra den nyeste prognose og priser.",
           "battery_prefer_consecutive_window": "Til: de billige timer i én blok (færre start/stop-cyklusser); fra: de enkeltvis billigste timer, selv spredt.",
-          "battery_charge_power_limit_entity": "Inverterens maks.-ladeeffekt-tal, som ladeafpasningen skriver til (f.eks. Huaweis 'Maximum charging power'). Lad stå tom for at holde afpasning rent vejledende.",
-          "inverter_ac_limit_w": "Din inverters maksimale AC-udgangseffekt i watt. Ladeafpasning åbner sit loft, hvor solen ville overstige dette, så beskåret sol fanges. 0 = ikke sat."
+          "inverter_ac_limit_w": "Din inverters maksimale AC-udgangseffekt i watt. 0 = ikke sat.",
+          "battery_cycle_cost": "Batteriets slid for hver kWh, der går ind eller ud. En lagret kWh gør begge dele, så SEM tæller denne værdi to gange. Beregning: batteriets pris ÷ (størrelse i kWh × 2 × cyklusser)."
         }
       },
       "ev_charger_edit": {
@@ -451,7 +440,6 @@
           "departure_calendar_entity": "Afgangskalender",
           "ev_target_soc": "Betragt som fuld ved (%)",
           "ev_battery_capacity_kwh": "EV-batterikapacitet (kWh)",
-          "initial_current": "Startstrøm (A)",
           "ev_min_current": "Minimal ladestrøm (A)",
           "vehicle_min_current": "Køretøjets minimumsstrøm (A)",
           "ev_phase_switch_entity": "Faseskift-entitet (valgfrit)",
@@ -483,7 +471,6 @@
           "ev_kwh_per_100km": "Bruges til at estimere rækkevidden, når der ikke er konfigureret en rækkeviddesensor.",
           "ev_target_soc": "Herfra betragter SEM bilen som opladet. Det er en definition af \"fuld\", ikke en ladegrænse.",
           "ev_battery_capacity_kwh": "EV-batteriets samlede anvendelige kapacitet i kWh. Bruges til at estimere SOC og ladetid.",
-          "initial_current": "Ladestrøm som SEM starter med, før den justeres til det tilgængelige overskud.",
           "ev_min_current": "Under dette sætter SEM opladningen på pause i stedet for at sænke strømmen yderligere.",
           "vehicle_min_current": "Strømgulv pr. køretøj. Det effektive minimum er det højeste af denne og laderens minimumsstrøm.",
           "ev_phase_switch_entity": "Select/number/switch der skifter laderen mellem 1- og 3-faset ladning (go-e 'psm', KEBA X-serien, openWB). SEM observerer og validerer indtil videre kun — automatisk skift kommer i en senere version.",
@@ -520,7 +507,6 @@
           "departure_calendar_entity": "Afgangskalender",
           "ev_target_soc": "Betragt som fuld ved (%)",
           "ev_battery_capacity_kwh": "EV-batterikapacitet (kWh)",
-          "initial_current": "Startstrøm (A)",
           "ev_min_current": "Minimal ladestrøm (A)",
           "ev_phase_switch_entity": "Faseskift-entitet (valgfrit)",
           "ev_phase_switch_value_1p": "Faseskift: værdi for 1-faset (valgfrit)",
@@ -551,7 +537,6 @@
           "ev_kwh_per_100km": "Bruges til at estimere rækkevidden, når der ikke er konfigureret en rækkeviddesensor.",
           "ev_target_soc": "Herfra betragter SEM bilen som opladet. Det er en definition af \"fuld\", ikke en ladegrænse.",
           "ev_battery_capacity_kwh": "EV-batteriets samlede anvendelige kapacitet i kWh. Bruges til at estimere SOC og ladetid.",
-          "initial_current": "Ladestrøm som SEM starter med, før den justeres til det tilgængelige overskud.",
           "ev_min_current": "Under dette sætter SEM opladningen på pause i stedet for at sænke strømmen yderligere.",
           "ev_phase_switch_entity": "Select/number/switch der skifter laderen mellem 1- og 3-faset ladning (go-e 'psm', KEBA X-serien, openWB). SEM observerer og validerer indtil videre kun — automatisk skift kommer i en senere version.",
           "ev_phase_switch_value_1p": "Hvad der skrives til skifte-entiteten for 1-faset ladning — et selects valgnavn, et numbers værdi eller on/off. Påkrævet for select-entiteter; number-standard 1, switch-standard off.",
@@ -816,29 +801,26 @@
       "battery_capacity_drift_pct": {
         "name": "Kapacitetsafvigelse"
       },
-      "battery_charge_pacing": {
-        "name": "Batteriladeafpasning"
-      },
       "battery_charge_power": {
-        "name": "Batteri ladeeffekt"
+        "name": "Ladeeffekt"
       },
       "battery_cycles_estimated": {
-        "name": "Battericyklusser (estimeret)"
+        "name": "Cyklusser (estimeret)"
       },
       "battery_discharge_power": {
-        "name": "Batteri afladeeffekt"
+        "name": "Afladeeffekt"
       },
       "battery_dynamic_floor_pct": {
         "name": "Dynamisk grænse"
       },
       "battery_health_score": {
-        "name": "Batteriets helbredsscore"
+        "name": "Helbredsscore"
       },
       "battery_measured_capacity_kwh": {
-        "name": "Målt batterikapacitet"
+        "name": "Målt kapacitet"
       },
       "battery_power": {
-        "name": "Batterieffekt"
+        "name": "Effekt"
       },
       "battery_priority_status": {
         "name": "Batteriprioritet"
@@ -856,40 +838,19 @@
         "name": "Batteriplanlægger mål-SOC"
       },
       "battery_session_avg_power": {
-        "name": "Batterisession gns. effekt"
-      },
-      "battery_session_cost": {
-        "name": "Batterisession omkostning"
-      },
-      "battery_session_duration": {
-        "name": "Batterisession varighed"
-      },
-      "battery_session_energy": {
-        "name": "Batterisession energi"
-      },
-      "battery_session_savings": {
-        "name": "Batterisession besparelse"
-      },
-      "battery_session_solar_share": {
-        "name": "Batterisession solandel"
-      },
-      "battery_session_type": {
-        "name": "Batterisession type"
+        "name": "Session gns. effekt"
       },
       "battery_soc": {
-        "name": "Batteri SOC"
+        "name": "SOC"
       },
       "battery_spendable_kwh": {
         "name": "Tilgængeligt i nat"
       },
       "battery_status": {
-        "name": "Batteristatus"
-      },
-      "battery_stored_grid_share": {
-        "name": "Lagret energi fra nettet"
+        "name": "Status"
       },
       "battery_temperature": {
-        "name": "Batteritemperatur"
+        "name": "Temperatur"
       },
       "best_surplus_window": {
         "name": "Bedste overskudsvindue"
@@ -927,32 +888,17 @@
       "daily_battery_discharge_energy": {
         "name": "Afladet i dag"
       },
-      "daily_battery_grid_cost": {
-        "name": "I dag omkostning netopladning"
-      },
       "daily_battery_savings": {
         "name": "Batteribesparelse dagligt"
       },
       "daily_co2_avoided": {
         "name": "CO2 undgået i dag"
       },
-      "daily_costs": {
-        "name": "Omkostninger dagligt"
-      },
       "daily_ev_energy": {
         "name": "EV i dag"
       },
-      "daily_export_revenue": {
-        "name": "Eksportindtægt dagligt"
-      },
       "daily_grid_export_energy": {
         "name": "Eksport i dag"
-      },
-      "daily_grid_export_negative_kwh": {
-        "name": "Eksporteret ved negativ pris"
-      },
-      "daily_grid_export_negative_cost": {
-        "name": "Omkostning ved eksport til negativ pris"
       },
       "export_guard_state": {
         "name": "Eksportvagt"
@@ -962,9 +908,6 @@
       },
       "daily_home_energy": {
         "name": "Hjem i dag"
-      },
-      "daily_net_cost": {
-        "name": "Nettoomkostning dagligt"
       },
       "daily_savings": {
         "name": "Besparelse i dag"
@@ -1101,14 +1044,8 @@
       "flow_battery_to_grid_power": {
         "name": "Batteri til net"
       },
-      "flow_battery_to_home_energy": {
-        "name": "Batteri til hjem energi"
-      },
       "flow_battery_to_home_power": {
         "name": "Batteri til hjem"
-      },
-      "flow_grid_to_battery_energy": {
-        "name": "Net til batteri energi"
       },
       "flow_grid_to_battery_power": {
         "name": "Net til batteri"
@@ -1119,14 +1056,8 @@
       "flow_grid_to_ev_power": {
         "name": "Net til EV"
       },
-      "flow_grid_to_home_energy": {
-        "name": "Net til hjem energi"
-      },
       "flow_grid_to_home_power": {
         "name": "Net til hjem"
-      },
-      "flow_solar_to_battery_energy": {
-        "name": "Sol til batteri energi"
       },
       "flow_solar_to_battery_power": {
         "name": "Sol til batteri"
@@ -1137,14 +1068,8 @@
       "flow_solar_to_ev_power": {
         "name": "Sol til EV"
       },
-      "flow_solar_to_grid_energy": {
-        "name": "Sol til net energi"
-      },
       "flow_solar_to_grid_power": {
         "name": "Sol til net"
-      },
-      "flow_solar_to_home_energy": {
-        "name": "Sol til hjem energi"
       },
       "flow_solar_to_home_power": {
         "name": "Sol til hjem"
@@ -1207,40 +1132,37 @@
         "name": "Netstatus"
       },
       "heat_pump_energy_month": {
-        "name": "Varmepumpe denne måned"
+        "name": "Energi denne måned"
       },
       "heat_pump_energy_shifted_today": {
-        "name": "Varmepumpe flyttet i dag"
+        "name": "Flyttet energi i dag"
       },
       "heat_pump_energy_today": {
-        "name": "Varmepumpe i dag"
+        "name": "Energi i dag"
       },
       "heat_pump_energy_total": {
-        "name": "Varmepumpe total"
+        "name": "Energi total"
       },
       "heat_pump_energy_year": {
-        "name": "Varmepumpe i år"
+        "name": "Energi i år"
       },
       "heat_pump_mode": {
-        "name": "Varmepumpetilstand"
+        "name": "Tilstand"
       },
       "heat_pump_cost_of_heat": {
-        "name": "Varmepumpe varmepris"
+        "name": "Varmepris"
       },
       "heat_pump_registration_status": {
-        "name": "Varmepumpe registreringsstatus"
+        "name": "Registreringsstatus"
       },
       "heat_pump_sg_ready_state": {
-        "name": "Varmepumpe SG-Ready-tilstand"
+        "name": "SG-Ready-tilstand"
       },
       "home_consumption_power": {
         "name": "Hjemmets effekt"
       },
       "inverter_temperature": {
-        "name": "Invertertemperatur"
-      },
-      "lifetime_co2_avoided": {
-        "name": "CO2 undgået i alt"
+        "name": "Temperatur"
       },
       "lifetime_ev_battery_share": {
         "name": "EV batteriandel i alt"
@@ -1263,17 +1185,11 @@
       "lifetime_ev_solar_share": {
         "name": "EV solandel i alt"
       },
-      "lifetime_grid_cost": {
-        "name": "Netomkostning i alt"
-      },
       "lifetime_solar_yield_energy": {
         "name": "Solproduktion i alt"
       },
       "lifetime_total_savings": {
         "name": "Samlet besparelse i alt"
-      },
-      "lifetime_trees_equivalent": {
-        "name": "Træer svarende til i alt"
       },
       "load_management_recommendation": {
         "name": "Lastanbefaling"
@@ -1284,44 +1200,17 @@
       "loads_currently_shed": {
         "name": "Frakoblede laster"
       },
-      "monthly_battery_charge_energy": {
-        "name": "Opladet denne måned"
-      },
-      "monthly_battery_discharge_energy": {
-        "name": "Afladet denne måned"
-      },
       "monthly_battery_savings": {
         "name": "Batteribesparelse månedligt"
       },
       "monthly_consecutive_peak": {
         "name": "Månedens spidsbelastning"
       },
-      "monthly_costs": {
-        "name": "Omkostninger månedligt"
-      },
-      "monthly_ev_consumption_energy": {
-        "name": "EV denne måned"
-      },
-      "monthly_export_revenue": {
-        "name": "Eksportindtægt månedligt"
-      },
       "monthly_grid_export_energy": {
         "name": "Eksport denne måned"
       },
-      "monthly_grid_import_energy": {
-        "name": "Import denne måned"
-      },
-      "monthly_home_consumption_energy": {
-        "name": "Hjem denne måned"
-      },
-      "monthly_net_cost": {
-        "name": "Nettoomkostning månedligt"
-      },
       "monthly_savings": {
         "name": "Besparelse denne måned"
-      },
-      "monthly_solar_yield_energy": {
-        "name": "Sol denne måned"
       },
       "night_charging_status": {
         "name": "Natopladning"
@@ -1361,9 +1250,6 @@
       },
       "pv_performance_vs_forecast": {
         "name": "PV vs. prognose"
-      },
-      "roi_annual_savings": {
-        "name": "ROI årlig besparelse"
       },
       "roi_payback_years": {
         "name": "ROI tilbagebetalingstid (år)"
@@ -1434,50 +1320,14 @@
       "vehicle_soc": {
         "name": "Køretøjets SOC"
       },
-      "vpp_event": {
-        "name": "VPP-hændelse"
-      },
-      "yearly_battery_charge_energy": {
-        "name": "Batteriopladning i år"
-      },
-      "yearly_battery_discharge_energy": {
-        "name": "Batteriafladning i år"
-      },
       "yearly_battery_savings": {
         "name": "Batteribesparelse i år"
-      },
-      "yearly_co2_avoided": {
-        "name": "CO2 undgået i år"
-      },
-      "yearly_costs": {
-        "name": "Omkostninger i år"
-      },
-      "yearly_ev_energy": {
-        "name": "EV-energi i år"
-      },
-      "yearly_export_revenue": {
-        "name": "Eksportindtægt i år"
       },
       "yearly_grid_export_energy": {
         "name": "Neteksport i år"
       },
-      "yearly_grid_import_energy": {
-        "name": "Netimport i år"
-      },
-      "yearly_home_consumption_energy": {
-        "name": "Hjemmets forbrug i år"
-      },
-      "yearly_net_cost": {
-        "name": "Nettoomkostning i år"
-      },
       "yearly_savings": {
         "name": "Besparelse i år"
-      },
-      "yearly_solar_yield_energy": {
-        "name": "Sol i år"
-      },
-      "yearly_trees_equivalent": {
-        "name": "Træer svarende til i år"
       },
       "house_meter_power": {
         "name": "Husmåler"
@@ -1495,76 +1345,73 @@
         }
       },
       "per_charger_commanded_current": {
-        "name": "{charger} Ønsket strøm"
+        "name": "Ønsket strøm"
       },
       "per_charger_daily_energy": {
-        "name": "{charger} Dagsenergi"
+        "name": "Dagsenergi"
       },
       "per_charger_estimated_soc": {
-        "name": "{charger} Anslået SOC"
+        "name": "Anslået SOC"
       },
       "per_charger_flow_battery_to_ev_energy": {
-        "name": "{charger} Batteri → EV energi"
+        "name": "Batteri → EV energi"
       },
       "per_charger_flow_battery_to_ev_power": {
-        "name": "{charger} Batteri → EV effekt"
+        "name": "Batteri → EV effekt"
       },
       "per_charger_flow_grid_to_ev_energy": {
-        "name": "{charger} Net → EV energi"
+        "name": "Net → EV energi"
       },
       "per_charger_flow_grid_to_ev_power": {
-        "name": "{charger} Net → EV effekt"
+        "name": "Net → EV effekt"
       },
       "per_charger_flow_solar_to_ev_energy": {
-        "name": "{charger} Sol → EV energi"
+        "name": "Sol → EV energi"
       },
       "per_charger_flow_solar_to_ev_power": {
-        "name": "{charger} Sol → EV effekt"
+        "name": "Sol → EV effekt"
       },
       "per_charger_power": {
-        "name": "{charger} Effekt"
+        "name": "Effekt"
       },
       "per_charger_session_energy": {
-        "name": "{charger} Sessionsenergi"
+        "name": "Sessionsenergi"
       },
       "per_charger_session_energy_external": {
-        "name": "{charger} Sessionsenergi (lader)"
+        "name": "Sessionsenergi (lader)"
       },
       "per_charger_session_solar_share": {
-        "name": "{charger} Solandel"
+        "name": "Solandel"
       },
       "per_charger_taper_minutes_to_full": {
-        "name": "{charger} Minutter til fuld"
+        "name": "Minutter til fuld"
       },
       "per_charger_taper_ratio": {
-        "name": "{charger} Nedtrapningsforhold"
+        "name": "Nedtrapningsforhold"
       },
       "per_charger_taper_trend": {
-        "name": "{charger} Nedtrapningstrend"
+        "name": "Nedtrapningstrend"
       },
       "per_charger_vehicle_soc": {
-        "name": "{charger} Bilens SOC"
-      },
-      "daily_self_consumption_value": {
-        "name": "Værdi af eget forbrug i dag"
-      },
-      "yearly_self_consumption_value": {
-        "name": "Værdi af eget forbrug i år"
-      },
-      "daily_export_value": {
-        "name": "Værdi af eksport i dag"
-      },
-      "yearly_export_value": {
-        "name": "Værdi af eksport i år"
-      },
-      "daily_feed_in_fees": {
-        "name": "Gebyrer for levering i dag"
-      },
-      "yearly_feed_in_fees": {
-        "name": "Gebyrer for levering i år"
+        "name": "Bilens SOC"
       },
       "per_device_tariff_cost": {
         "name": "{device} tarifomkostning i dag"
+      },
+      "heat_pump_tariff_cost": {
+        "name": "Tarifomkostning i dag"
+      },
+      "per_battery_power": {
+        "name": "Effekt"
+      },
+      "per_battery_soc": {
+        "name": "SOC"
+      },
+      "per_battery_status": {
+        "name": "Status"
+      },
+      "per_battery_capacity": {
+        "name": "Kapacitet"
       }
     },
     "binary_sensor": {
@@ -1575,10 +1422,10 @@
         "name": "EV oplader"
       },
       "battery_charging": {
-        "name": "Batteri oplader"
+        "name": "Oplader"
       },
       "battery_discharging": {
-        "name": "Batteri aflader"
+        "name": "Aflader"
       },
       "grid_export_active": {
         "name": "Neteksport aktiv"
@@ -1596,10 +1443,10 @@
         "name": "Dynamisk tarif"
       },
       "heat_pump_solar_boost": {
-        "name": "Varmepumpe solboost"
+        "name": "Solboost"
       },
       "heat_pump_registered": {
-        "name": "Varmepumpe registreret"
+        "name": "Registreret"
       },
       "layer_mismatch": {
         "name": "Lag-uoverensstemmelse"
@@ -1621,9 +1468,6 @@
       "forecast_spending_enabled": {
         "name": "Prognosestyret forbrug"
       },
-      "battery_charge_pacing_enabled": {
-        "name": "Batteriladeafpasning"
-      },
       "export_guard_enabled": {
         "name": "Eksportvagt"
       },
@@ -1638,6 +1482,12 @@
       },
       "battery_peak_hold_enabled": {
         "name": "Gem batteriet til effektgrænsen"
+      },
+      "battery_keep_full_to_cheap_end": {
+        "name": "Hold batteriet fuldt til de billige timer slutter"
+      },
+      "battery_day_cheap_charge": {
+        "name": "Oplad batteriet i billige timer om dagen"
       },
       "ev_morning_window_enabled": {
         "name": "Morgenvindue for elbilen"
@@ -1693,10 +1543,10 @@
         "name": "Tærskel for høj pris"
       },
       "heat_pump_boost_offset": {
-        "name": "Varmepumpe boost-offset"
+        "name": "Boost-offset"
       },
       "heat_pump_cop": {
-        "name": "Varmepumpe COP"
+        "name": "COP"
       },
       "system_size_kwp": {
         "name": "PV-anlæggets størrelse"
@@ -1714,7 +1564,7 @@
         "name": "Batteri auto-start SOC"
       },
       "battery_max_discharge_power": {
-        "name": "Batteri maks. afladeeffekt"
+        "name": "Maks. afladeeffekt"
       },
       "system_investment_cost": {
         "name": "Anlæggets investeringsomkostning"
@@ -1732,7 +1582,7 @@
         "name": "Nat seneste slut"
       },
       "battery_capacity": {
-        "name": "Batterikapacitet"
+        "name": "Kapacitet"
       },
       "hot_water_solar_target": {
         "name": "Varmt vand solmål"
@@ -1747,49 +1597,52 @@
         "name": "Overskudshændelse tærskel"
       },
       "daily_ev_target": {
-        "name": "{charger} Garantér mindst (kWh)"
+        "name": "Garantér mindst (kWh)"
       },
       "ev_min_current": {
-        "name": "{charger} Min. ampere"
+        "name": "Min. ampere"
       },
       "ev_max_current": {
-        "name": "{charger} Maks. ampere"
+        "name": "Maks. ampere"
       },
       "vehicle_min_current": {
-        "name": "{charger} Køretøjets min. ampere"
+        "name": "Køretøjets min. ampere"
       },
       "ev_target_soc": {
-        "name": "{charger} Betragt som fuld ved (%)"
+        "name": "Betragt som fuld ved (%)"
       },
       "daily_ev_target_max": {
-        "name": "{charger} Lad aldrig ud over (kWh)"
+        "name": "Lad aldrig ud over (kWh)"
       },
       "ev_target_soc_max": {
-        "name": "{charger} Lad aldrig ud over (%)"
+        "name": "Lad aldrig ud over (%)"
       },
       "ev_battery_capacity_kwh": {
-        "name": "{charger} Batterikapacitet"
+        "name": "Batterikapacitet"
       },
       "ev_kwh_per_100km": {
-        "name": "{charger} Forbrug"
+        "name": "Forbrug"
       },
       "ev_phases": {
-        "name": "{charger} Faser"
+        "name": "Faser"
       },
       "battery_unit_capacity": {
-        "name": "Batterikapacitet"
+        "name": "Kapacitet"
+      },
+      "battery_reserve_soc": {
+        "name": "Reserve-SOC"
       }
     },
     "select": {
       "ev_target_type": {
-        "name": "{charger} EV-måltype",
+        "name": "EV-måltype",
         "state": {
           "kwh": "kWh-mål",
           "soc": "SoC-%-mål"
         }
       },
       "charge_mode": {
-        "name": "{charger} Opladningstilstand",
+        "name": "Opladningstilstand",
         "state": {
           "solar_only": "Kun sol",
           "solar_plus_battery": "Sol + batteri",
@@ -1803,7 +1656,7 @@
         }
       },
       "phase_mode": {
-        "name": "{charger} Fasetilstand",
+        "name": "Fasetilstand",
         "state": {
           "auto": "Auto",
           "1": "1-faset",
@@ -1821,13 +1674,8 @@
           "12_hours": "12 timer"
         }
       },
-      "hints": {
-        "name": "Tips",
-        "state": {
-          "off": "Fra",
-          "weekly": "Ugebesked",
-          "all": "Alle tips"
-        }
+      "battery_mode": {
+        "name": "Tilstand"
       }
     },
     "button": {
@@ -1835,12 +1683,12 @@
         "name": "Genopbyg batteri-nathistorik"
       },
       "pause_charging": {
-        "name": "{charger} Sæt opladning på pause"
+        "name": "Sæt opladning på pause"
       }
     },
     "time": {
       "per_charger_target_time": {
-        "name": "{charger} Lad inden"
+        "name": "Lad inden"
       }
     }
   },
@@ -1866,9 +1714,6 @@
     "device_named_elsewhere": {
       "message": "\"{device_id}\" kan ikke navngives her. En lader navngives i sin egen opsætning; batteriet har intet navn."
     },
-    "invalid_deadline_format": {
-      "message": "Ugyldigt deadlineformat: ”{deadline}”. Brug ISO 8601-format, for eksempel 2026-05-27T07:00:00."
-    },
     "set_option_invalid_payload": {
       "message": "set_option kræver en 'options'-dict, der mapper konfigurationsnøgler til nye værdier."
     },
@@ -1877,9 +1722,6 @@
     },
     "set_option_no_entry": {
       "message": "Ingen SEM ConfigEntry fundet — installér først SEM via Indstillinger → Enheder og tjenester."
-    },
-    "unknown_appliance_schedule": {
-      "message": "Der blev ikke fundet nogen apparatplan for {device_id}. Kontrollér det enheds-ID, du brugte med tjenesten schedule_appliance."
     },
     "load_management_disabled": {
       "message": "Laststyring er slået fra, så der er ingen frakoblingsliste at opdatere. Slå den til under System → Laststyring på SEM-dashboardet, og prøv igen."
@@ -1910,6 +1752,63 @@
     },
     "security_device_not_a_load": {
       "message": "{entity} hører til en sikkerhedsenhed (kamera, alarm, lås eller sirene). SEM styrer aldrig sikkerhedsenheder."
+    },
+    "energy_setup_nothing_named": {
+      "message": "Angiv mindst ét element, der skal tilføjes. Kontrollen viser elementerne."
+    },
+    "energy_setup_not_open": {
+      "message": "Disse elementer er ikke længere åbne: {ids}. Kør kontrollen igen."
+    },
+    "energy_setup_not_possible": {
+      "message": "Disse elementer kan ikke tilføjes: {ids}. Deres sensor måler begge retninger i ét tal. Home Assistant skal bruge én kWh-tæller for hver retning."
+    },
+    "energy_setup_unknown_entry": {
+      "message": "Ingen SEM-post har id'et {entry_id}."
+    },
+    "energy_setup_settings_invalid": {
+      "message": "Home Assistants energiindstillinger består ikke dens egen kontrol: {error}. Intet blev ændret. Åbn energiindstillingerne, ret den post og gem."
+    },
+    "energy_setup_changed": {
+      "message": "Energiindstillingerne er ændret siden kontrollen. Intet blev skrevet. Kør kontrollen igen. Oprettede tællere: {helpers}"
+    },
+    "energy_setup_counter_failed": {
+      "message": "kWh-tælleren for {sensor} kunne ikke oprettes: {error}. Intet blev skrevet. Oprettede tællere: {helpers}"
+    },
+    "energy_setup_write_failed": {
+      "message": "Home Assistant tog ikke imod de nye poster: {error}. Intet blev skrevet. Oprettede tællere: {helpers}"
+    },
+    "entry_not_loaded": {
+      "message": "SEM kører ikke. Tjek det under Indstillinger → Enheder og tjenester, og prøv igen."
+    },
+    "backfill_no_battery": {
+      "message": "Dette hjem har intet batteri, så der er ingen batterinætter at læse."
+    },
+    "backfill_not_ready": {
+      "message": "SEM har endnu ikke afsluttet sin første cyklus. Prøv igen om et minut."
+    },
+    "backfill_failed": {
+      "message": "Batterinætterne kunne ikke læses fra din historik: {error}"
+    },
+    "backfill_blocked": {
+      "message": "Batterinætterne kunne ikke læses: {missing} mangler. En reparation siger, hvad der skal tilføjes."
+    },
+    "battery_flip_name_one": {
+      "message": "Dette hjem har flere batterier. Angiv i “battery”, hvilket der skal vendes: {batteries}"
+    },
+    "battery_flip_not_possible": {
+      "message": "“{battery}” kan ikke vendes. Disse batterier kan: {batteries}"
+    },
+    "plan_override_refused": {
+      "message": "Denne engangshandling blev ikke startet: {reason}"
+    },
+    "setup_failed": {
+      "message": "SEM kunne ikke starte: {error}"
+    },
+    "setup_no_first_data": {
+      "message": "SEM kunne ikke læse sine første data. Tjek, at de sensorer, det læser, findes: {error}"
+    },
+    "update_failed": {
+      "message": "SEM kunne ikke opdatere: {error}"
     }
   },
   "issues": {
@@ -1945,7 +1844,7 @@
     },
     "no_forecast_integration": {
       "title": "Ingen solprognose-integration registreret",
-      "description": "SEM ledte efter en solprognose-integration (Forecast.Solar, Solcast PV Solar eller en brugerdefineret prognosesensor) i en time efter opstart og fandt ingen. Prognosebaserede funktioner (tips om bedste overskudsvindue, smart natopladning, prognosedæmpning) er inaktive, indtil du installerer en. Problemet forsvinder automatisk, når SEM registrerer en prognose-integration."
+      "description": "SEM ledte efter en solprognose-integration (Forecast.Solar, Solcast PV Solar eller en brugerdefineret prognosesensor) i en time efter opstart og fandt ingen. Prognosebaserede funktioner (tips om bedste overskudsvindue, planen for bil og batteri, prognosedæmpning) er inaktive, indtil du installerer en. Problemet forsvinder automatisk, når SEM registrerer en prognose-integration."
     },
     "no_recorder": {
       "title": "Recorder-integrationen er utilgængelig",
@@ -2050,6 +1949,18 @@
       "title": "En batteristyringsskrivning tages ikke: {entity_id}",
       "description": "SEM satte **`{entity_id}`** til **{wanted}**; i de følgende cyklusser læste den stadig **{seen}**, {strikes} gange i træk. Kaldet fejlede ikke — registret beholdt bare ikke værdien. **Løsning:** sæt entiteten i hånden i Udviklerværktøjer → Tilstande. Holder den ikke, er det den forkerte entitet til rollen: vælg en anden under **System → Batteriregler**. Holder den i hånden, men ikke for SEM, så fortæl os mærke og entitet. Forsvinder, så snart en skrivning afspejles."
     },
+    "battery_option_not_listed": {
+      "title": "Batteriets valgliste har ikke valget: {entity_id}",
+      "description": "SEM skal bruge valget **{wanted}** på **`{entity_id}`**. Valglisten har det ikke, så SEM sender intet. Den har: **{options}**. **Løsning:** sæt et valg fra listen under **System → Batteriregler**, eller vælg en anden valgliste. Forsvinder, når det passer."
+    },
+    "battery_hold_option_wrong": {
+      "title": "SEM kan ikke holde batteriet tilbage: “{option}” aflader eller lader det",
+      "description": "Valget “{option}” på **`{entity_id}`** får batteriet til at aflade eller lade. Det holder det ikke tilbage, så SEM bruger det ikke. **Løsning:** vælg under **System → Batteriregler** det valg, der stopper afladningen, eller ryd feltet."
+    },
+    "battery_limit_not_followed": {
+      "title": "Batteriet følger ikke afladegrænsen: {entity_id}",
+      "description": "SEM satte **`{entity_id}`** til **{limit}**. Det står der også, men batteriet gav **{power}** i flere minutter. Det er nok effekten for en tvungen afladning, ikke en grænse. **Løsning:** vælg under **System → Batteriregler** entiteten for den **største afladeeffekt** (ofte “max discharge power”). Findes den ikke, så ryd feltet. Med flere batterier begrænser den måske kun ét."
+    },
     "soc_zones_out_of_order": {
       "title": "Batteriets SOC-zoner er i forkert rækkefølge",
       "description": "Dine batterizoner læser **Prioritet {priority}% · Buffer {buffer}% · Autostart {auto_start}%**, men SEM forventer, at de stiger i den rækkefølge: Prioritet er reserven, du aldrig bruger, Buffer er der, hvor batteriassistance stopper, og Autostart er der, hvor batteriet er fuldt nok til at give frit.\n\nSEM bruger **{used}** som grænser — de samme tre tal, sorteret — så ingen zone springes over, og intet opfører sig uforudsigeligt. Den fortæller dig det, fordi den rækkefølge, du har indtastet, næsten helt sikkert ikke er den, du mente.\n\nRet det i **System → Batteriregler**. Alle værdier er tilladt, så længe de stiger; brede zoner er fine — 20/30/50 er en helt fin opsætning på en stor pakke."
@@ -2099,6 +2010,26 @@
       "title": "SEM ser ikke al din sol- eller batterieffekt",
       "description": "Energi-dashboardet tæller **{energy_entity}** i kWh, og dens tæller stiger stadig. Men den effekt, SEM læser (**{power_entity}**), indeholder den ikke, så SEM viser for lidt sol- eller batterieffekt. SEM tager ikke en anden effektsensor fra en enhed, den allerede læser, for den kunne tælle den samme effekt to gange. Ret det ved at tilføje en effektsensor til denne post i Energi-dashboardet."
     },
+    "sign_declared_disagrees": {
+      "title": "Retningen for {sensor} passer ikke til kWh-tællerne",
+      "description": "Home Assistants Energi-indstillinger siger, hvilken vej **{sensor}** tæller, og SEM følger dem. Men kWh-tællerne har vist det modsatte i timevis.\n\nSEM ændrer intet selv. Viser SEM denne effekt omvendt, så skift retningen i **Home Assistants Energi-indstillinger** (rediger posten og vælg Standard eller Inverteret). Viser SEM den rigtigt, er de to kWh-tællere byttet om dér.\n\nDenne besked forsvinder, når sensor og tællere stemmer overens."
+    },
+    "sign_counters_win": {
+      "title": "Energi-indstillingerne har den forkerte retning for {sensor}",
+      "description": "Retningen for **{sensor}** i Home Assistants Energi-indstillinger passer ikke til kWh-tællerne. SEM læser sensoren efter dens tællere som før, så tallene i SEM er rigtige.\n\nRet det ved at redigere posten i **Home Assistants Energi-indstillinger**: vælg Standard i stedet for Inverteret.\n\nDenne besked forsvinder, når retningen er rettet."
+    },
+    "sign_sensors_swapped": {
+      "title": "De to effektsensorer for et batteri er byttet om",
+      "description": "Dette batteri er sat op per retning i Home Assistants Energi-indstillinger. Home Assistant laver **{sensor}** ud fra de sensorer, og den har i timevis sagt det modsatte af batteriets kWh-tællere.\n\nDe to sensorer er byttet om: sæt i **Home Assistants Energi-indstillinger** opladningssensoren, hvor afladningssensoren står, og omvendt. SEM ændrer intet selv.\n\nDenne besked forsvinder, når sensor og tællere stemmer overens."
+    },
+    "sign_declared_turned": {
+      "title": "Retningen for {sensor} er sat to steder",
+      "description": "Home Assistants Energi-indstillinger siger, hvilken vej **{sensor}** tæller. Du har også vendt den i SEM med **vend fortegn**. SEM følger dit valg og læser derfor det modsatte af Energi-indstillingerne.\n\nFor kun én indstilling: ret posten i **Home Assistants Energi-indstillinger**, og tryk så igen på **vend fortegn** under System › Hvad SEM læser for at slå det fra."
+    },
+    "sign_learned_unsure": {
+      "title": "kWh-tællerne modsiger {sensor}",
+      "description": "I timevis har kWh-tællerne vist det modsatte af, hvad **{sensor}** siger. SEM ændrer intet selv.\n\nTjek i **Home Assistants Energi-indstillinger**, at de to kWh-tællere ikke er byttet om. Viser SEM denne effekt omvendt, så tryk på **vend fortegn** under System › Hvad SEM læser.\n\nDenne besked forsvinder, når sensor og tællere stemmer overens."
+    },
     "charger_device_gone": {
       "title": "Lader {name}: enheden mangler",
       "description": "Home Assistant har ikke længere enheden bag laderen {name}. SEM kan ikke styre den. Fjern laderen i SEM, eller tilføj enheden igen."
@@ -2118,6 +2049,10 @@
     "heater_no_rise": {
       "title": "Varmtvandsbeholderen bliver ikke varm",
       "description": "{name} brugte strøm i {minutes} minutter og blev ved {temp} °C. Tjek varmelegemet og beholderens termostat eller sikring. Dette forsvinder, når beholderen bliver varm igen."
+    },
+    "set_power_exceeded": {
+      "title": "{name} bruger mere end den indstillede effekt",
+      "description": "{name} er indstillet til {set_w} W, men effektsensoren holdt {held_w} W. SEM starter den, når der er {set_w} W solstrøm til overs, og køber resten fra nettet. Hæv effekten i indstillingerne, hvis du ikke ønsker det. Ignorer dette, hvis sensoren også måler andet."
     },
     "legionella_below_stop": {
       "title": "Legionella-kørsel når ikke sit mål",
@@ -2166,9 +2101,57 @@
       "title": "Én måler med to priser: {meter}",
       "description": "Enhederne {devices} deler måleren {meter}, men har forskellige priser. En måler har én pris, så SEM bruger prisen for {used} til dem alle. Giv dem alle samme pris under Enhedens tarif."
     },
+    "import_price_not_read": {
+      "title": "SEM kan ikke læse din elpris",
+      "description": "SEM kan ikke læse prissensoren {entity}. Indtil det lykkes, regner SEM med gennemsnittet af de seneste kendte priser eller med din faste pris. SEM's egen prissensor viser ingen værdi imens. Tjek, at {entity} har en værdi, eller vælg en anden sensor under System → Hvordan jeg betaler."
+    },
+    "export_price_not_read": {
+      "title": "SEM kan ikke læse din eksportpris",
+      "description": "SEM kan ikke læse sensoren for eksportprisen {entity}. Indtil det lykkes, regner SEM med din faste eksportpris, og SEM's sensor for eksportprisen viser ingen værdi. Tjek, at {entity} har en værdi, eller vælg en anden sensor under System → Hvordan jeg betaler."
+    },
+    "import_price_no_sensor": {
+      "title": "SEM har ingen prissensor",
+      "description": "Din tarif følger en prissensor, men SEM har ikke fundet nogen. Indtil der er en, regner SEM med din faste pris, og SEM's egen prissensor viser ingen værdi. Vælg en prissensor under System → Hvordan jeg betaler."
+    },
+    "energy_dashboard_import_price_differs": {
+      "title": "Energioversigten bruger en anden pris",
+      "description": "Home Assistants energioversigt regner strøm fra nettet til {dashboard} {currency}/kWh. SEM bruger {sem} {currency}/kWh. Derfor viser de to forskellige omkostninger. Skriv den samme pris begge steder: i SEM under System → Hvordan jeg betaler, i Home Assistant i energioversigtens indstillinger."
+    },
+    "energy_dashboard_export_price_differs": {
+      "title": "Energioversigten bruger en anden eksportpris",
+      "description": "Home Assistants energioversigt betaler {dashboard} {currency}/kWh for eksporteret strøm. SEM bruger {sem} {currency}/kWh. Derfor viser de to forskellige indtægter. Skriv den samme pris begge steder: i SEM under System → Hvordan jeg betaler, i Home Assistant i energioversigtens indstillinger."
+    },
     "battery_hold_would_charge": {
       "title": "SEM holder ikke batteriet: det ville lade fra nettet",
       "description": "SEM holder batteriet med {hold_entity}. I den tilstand lader inverteren også batteriet fra nettet, hvis ladekilden {entity_id} tillader det; den viser “{state}”. SEM fandt ingen mulighed der, der sikkert ikke bruger nettet, så det holder ikke. Sæt {entity_id} til en mulighed, der aldrig lader fra nettet, eller slå Huset som batteriaftager fra."
+    },
+    "battery_put_back_not_done": {
+      "title": "Batteriet holdes stadig tilbage: {entity_id}",
+      "description": "SEM holdt batteriet tilbage med **`{entity_id}`** og satte den flere gange tilbage til **{back}**. Den viser **{shown}**, og batteriet giver stadig ikke huset noget. Inverteren fulgte ikke med. Det sker, når dens cloud tager imod en ændring og ikke sender den videre. **Løsning:** sæt `{entity_id}` til **{back}** i hånden, om nødvendigt i inverterens app. SEM prøver én gang i timen i et døgn. Forsvinder, når batteriet igen giver strøm, eller valget ændres."
+    },
+    "sensors_going_away": {
+      "title": "Sensorer, du bruger, bliver fjernet",
+      "description": "Disse sensorer bliver fjernet i SEM {version}. Du bruger dem stadig i en automatisering, et script, et dashboard, en hjælper eller Energioversigten:\n\n{uses}\n\nBrug en anden sensor dér. Har du stadig brug for denne sensor, så skriv det til os i et issue på GitHub inden da."
+    },
+    "sensors_going_away_more": {
+      "title": "Sensorer, du bruger, bliver fjernet",
+      "description": "Disse sensorer bliver fjernet i SEM {version}. Du bruger dem stadig i en automatisering, et script, et dashboard, en hjælper eller Energioversigten:\n\n{uses}\n\nOg {more} til. Brug en anden sensor dér. Har du stadig brug for denne sensor, så skriv det til os i et issue på GitHub inden da."
+    },
+    "features_going_away": {
+      "title": "Funktioner, du bruger, bliver fjernet",
+      "description": "Disse SEM-funktioner er slået til her og bliver fjernet i SEM {version}:\n\n{uses}\n\nDe er slået fra som standard. Har du stadig brug for en af dem, så skriv det til os i et issue på GitHub inden da."
+    },
+    "actions_going_away": {
+      "title": "Handlinger, du bruger, bliver fjernet",
+      "description": "Disse SEM-handlinger bliver fjernet i SEM {version}. Du kalder dem stadig i en automatisering, et script eller et dashboard:\n\n{uses}\n\nHar du stadig brug for en af dem, så skriv det til os i et issue på GitHub inden da."
+    },
+    "battery_charge_limit_not_put_back": {
+      "title": "Batteriets ladegrænse blev ikke sat tilbage",
+      "description": "SEM bremser ikke længere opladningen af batteriet. Funktionen havde sænket ladegrænsen **{entity}**, og SEM kunne ikke sætte den tilbage: entiteten kan ikke læses eller tog ikke imod værdien. Den sidst kendte værdi er {current} W. Sæt den selv til {target} W eller til den værdi, du ønsker. SEM bliver ved med at prøve. Forsvinder, når grænsen er tilbage."
+    },
+    "battery_charge_limit_not_put_back_unread": {
+      "title": "Batteriets ladegrænse blev ikke sat tilbage",
+      "description": "SEM bremser ikke længere opladningen af batteriet. Funktionen havde sænket ladegrænsen **{entity}**, og SEM kunne ikke sætte den tilbage: entiteten kan ikke læses eller tog ikke imod værdien. Sæt den selv til {target} W eller til den værdi, du ønsker. SEM bliver ved med at prøve. Forsvinder, når grænsen er tilbage."
     }
   },
   "selector": {
@@ -2234,8 +2217,7 @@
       "options": {
         "none": "Ingen",
         "per_kwh": "Pr. kWh",
-        "tiered": "Trin efter kWh pr. år",
-        "fixed_monthly": "Fast pr. måned"
+        "tiered": "Trin efter kWh pr. år"
       }
     },
     "setup_grid_answer": {

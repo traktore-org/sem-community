@@ -50,9 +50,13 @@ from __future__ import annotations
 import logging
 import time
 from dataclasses import replace
-from typing import Dict, List, Optional, TYPE_CHECKING
+from typing import Dict, List, Optional, TYPE_CHECKING, Any, cast
 
-from ..const import DEFAULT_MAX_CHARGING_CURRENT
+from ..const import (
+    DEFAULT_EV_DISABLE_DELAY_SEC,
+    DEFAULT_EV_ENABLE_DELAY_SEC,
+    DEFAULT_MAX_CHARGING_CURRENT,
+)
 from . import reason_codes as RC
 from .charger_types import ChargerDecision, ChargerIntent, ChargerView, rewrite
 from .decide import effective_min_amps
@@ -70,8 +74,9 @@ SURPLUS_DAY_MODES = frozenset({
         "solar_plus_cheap",
     })
 
-DEFAULT_ENABLE_DELAY_S = 60   # evcc enable.delay = 1 min
-DEFAULT_DISABLE_DELAY_S = 180  # evcc disable.delay = 3 min (was 300)
+# (#1528) One definition: ``consts/core.py`` holds the numbers (60 s, 180 s).
+DEFAULT_ENABLE_DELAY_S = DEFAULT_EV_ENABLE_DELAY_SEC   # evcc enable.delay = 1 min
+DEFAULT_DISABLE_DELAY_S = DEFAULT_EV_DISABLE_DELAY_SEC  # evcc disable.delay = 3 min (was 300)
 # Stability defaults — evcc-aligned (#546). evcc does NOT freeze the current;
 # it TRACKS surplus each control cycle and only writes on a meaningful change
 # (whole-amp rounding + a small tolerance), with 1-min start / 3-min stop
@@ -108,6 +113,13 @@ DEFAULT_RAMP_AMPS = 2
 DEFAULT_DEEP_DEFICIT_GRACE_S = 45
 
 _CHARGE_INTENTS = (ChargerIntent.CHARGE_AT_AMPS, ChargerIntent.CHARGE_MAX)
+
+#: (#1469) Day charges the GRID funds by decision: the "no cheaper hour"
+#: step and the thin-sun top-up. A grid-funded charge has no solar deficit
+#: to bridge — like a night verdict its amps are steady by construction, so
+#: the median and the solar-deficit stop timer do not apply to it.
+_GRID_FUNDED_CODES = frozenset({RC.CHARGER_NO_CHEAPER_HOUR,
+                                RC.CHARGER_SUN_PLUS_GRID})
 
 # Grace after the gentle min-current start before escalating to the
 # ``initial_current`` start-kick when the car still isn't drawing. Some
@@ -230,7 +242,7 @@ def _meanwhile(decision: ChargerDecision) -> str:
     return f"; SEM is withholding the {rounded}W it had sized for this car"
 
 
-def _dark_inputs_phrase(view) -> str:
+def _dark_inputs_phrase(view: ChargerView) -> str:
     """Name the reads that actually went dark this cycle (#992, class 99).
 
     ``inputs_degraded`` is raised by three different gates: an entity that
@@ -248,6 +260,26 @@ def _dark_inputs_phrase(view) -> str:
     if not names:
         return "a steering read came back dark"
     return f"{', '.join(names)} read dark"
+
+
+
+def _start_code(decision: ChargerDecision) -> str:
+    """(#1472) The code a start (and its start-up kick) carries: the code of
+    the decision that asked for the charge. The ladder only says HOW it
+    starts (the text); WHY is the decision's. ``charger_start`` only for a
+    decision that carries no code — the decisions list read "SEM starts
+    charging the car." for a start that was really "no later hour is
+    cheaper" (PROD 06.12)."""
+    return str(getattr(decision, "reason_code", "") or "") or RC.CHARGER_START
+
+
+def _start_params(decision: ChargerDecision) -> dict[str, Any]:
+    """(#1472) The params that go with :func:`_start_code`: the asking
+    decision's own, or none for the bare ``charger_start``."""
+    if not getattr(decision, "reason_code", ""):
+        return {}
+    params = getattr(decision, "reason_params", None)
+    return dict(params) if isinstance(params, dict) else {}
 
 
 class ChargeStability:
@@ -324,7 +356,7 @@ class ChargeStability:
     # Restart-safe timer persistence (#589)                               #
     # ------------------------------------------------------------------ #
 
-    def snapshot_timers(self, now_mono: float) -> dict:
+    def snapshot_timers(self, now_mono: float) -> dict[str, Any]:
         """Return elapsed-seconds for each per-charger timer dict.
 
         Encodes the ELAPSED time (``now_mono - stamp``) rather than the
@@ -367,7 +399,7 @@ class ChargeStability:
             },
         }
 
-    def restore_timers(self, saved: dict, now_mono: float) -> None:
+    def restore_timers(self, saved: Any, now_mono: float) -> None:
         """Rebase persisted elapsed-seconds back onto the current monotonic clock.
 
         The rebase formula is: ``stamp = now_mono - elapsed``, so that
@@ -474,6 +506,32 @@ class ChargeStability:
         self._start_offer.pop(cid, None)
         self._latched.pop(cid, None)
         self._sem_session.discard(cid)
+
+    def restart_condition_timers(self, cid: str) -> None:
+        """(#1479) Start the surplus, deficit and start-grace timers again.
+
+        For cycles the layer did not watch: while a yielded charger's signal
+        is not read yet. A timer restored at the start would keep ageing
+        with nobody looking, and the first cycle SEM steers would read an
+        old deficit as one held for the whole delay. The backoff, give-up
+        streak and last stop stay: they are facts, not watched conditions.
+        """
+        self._surplus_since.pop(cid, None)
+        self._deficit_since.pop(cid, None)
+        self._deep_deficit_since.pop(cid, None)
+        self._start_since.pop(cid, None)
+
+    def adopt(self, cid: str, amps: int, now: float) -> None:
+        """(#1538) Take a running session over after a restart, as if this
+        layer had held ``amps`` all along: SEM ran it before, so its stop
+        delay applies again once SEM decides."""
+        self._surplus_since.pop(cid, None)
+        self._deficit_since.pop(cid, None)
+        self._deep_deficit_since.pop(cid, None)
+        self._stopped_at.pop(cid, None)
+        self._amps_history[cid] = [amps] * DEFAULT_SMOOTH_WINDOW
+        self._latched[cid] = now
+        self._commit_amps(cid, amps, now)
 
     def stand_aside(self, cid: str) -> None:
         """Forget this charger's start offers, as a mode change does.
@@ -654,6 +712,14 @@ class ChargeStability:
         # target-reached cycle, PROD 02.09 21:26). Honour the raw verdict.
         if night:
             med_amps = raw_amps
+        # (#1469) a grid-funded day charge: its verdict is steady by
+        # construction, as at night — no median, and no solar-deficit clock
+        grid_funded = (decision.intent in _CHARGE_INTENTS
+                       and decision.reason_code in _GRID_FUNDED_CODES)
+        if grid_funded:
+            med_amps = raw_amps
+            self._deficit_since.pop(cid, None)
+            self._deep_deficit_since.pop(cid, None)
         charge_wanted = med_amps >= min_amps
 
         # "Charging" = the adapter last commanded a charge OR the EV is
@@ -697,6 +763,7 @@ class ChargeStability:
         # deficit bridge below already follows: the night planner owns
         # start/stop, honour whatever it decided.
         if view.fleet.inputs_degraded and charging and not night:
+            held: float | None
             held = self._last_amps.get(cid)
             if held is not None:
                 held = max(min_amps, min(max_amps, int(held)))
@@ -710,14 +777,14 @@ class ChargeStability:
                 # hole for the median to snap through on recovery.
                 self._median_amps(cid, held, smooth_window)
                 self._commit_amps(cid, held, now)
-                return rewrite(
+                return cast("ChargerDecision", rewrite(
                     decision,
                     intent=ChargerIntent.CHARGE_AT_AMPS,
                     commanded_amps=held,
                     reason=(f"inputs degraded ({_dark_inputs_phrase(view)}) "
                             f"— holding {held}A"),
                     reason_code=RC.CHARGER_INPUTS_MISSING, reason_params={},
-                )
+                ))
 
         # #610 — declined-start backoff gate. MUST sit ABOVE the ``charge_wanted``
         # split, not inside it. It has now moved twice, for two different
@@ -746,7 +813,7 @@ class ChargeStability:
         backoff_until = self._giveup_backoff_until.get(cid)
         if backoff_until is not None and not drawing:
             if now < backoff_until:
-                return rewrite(
+                return cast("ChargerDecision", rewrite(
                     decision,
                     intent=ChargerIntent.IDLE,
                     commanded_amps=0,
@@ -758,7 +825,7 @@ class ChargeStability:
                         f"{_meanwhile(decision)} — {decision.reason}"
                     ),
                     reason_code=RC.CHARGER_CAR_DECLINED, reason_params={},
-                )
+                ))
             self._giveup_backoff_until.pop(cid, None)
 
         if charge_wanted:
@@ -796,7 +863,7 @@ class ChargeStability:
                 # _adjust's job, and the ease-below-floor is the one probe
                 # that lets the floor DECAY when the car's appetite changes.
                 self._reset(cid)
-                return rewrite(
+                return cast("ChargerDecision", rewrite(
                     decision, intent=ChargerIntent.IDLE, commanded_amps=0,
                     # CAUSE: the guard above is `target < _floor and not
                     # drawing`, so both halves of this sentence — below the
@@ -809,7 +876,7 @@ class ChargeStability:
                         f"{decision.reason}"
                     ),
                     reason_code=RC.CHARGER_LOW_SUN, reason_params={},
-                )
+                ))
             # Latch hysteresis: once a car has drawn, a single low/zero power
             # reading is almost always a transient (the car blips, a sensor
             # hiccup) — NOT a reason to re-start at a different current. Any
@@ -850,7 +917,9 @@ class ChargeStability:
                 # the auto-escalation below climbs from here if no draw.
                 since = self._surplus_since.setdefault(cid, now)
                 held = now - since
-                if night or held >= max(0.0, float(enable_delay_s)):
+                # (#1469) a grid-funded day start: the plan decided, as at
+                # night — no surplus to wait for
+                if night or grid_funded or held >= max(0.0, float(enable_delay_s)):
                     self._surplus_since.pop(cid, None)
                     self._peak_wait.discard(cid)   # (#1069) restart granted
                     # (#893) same as the ladder default: a known latch
@@ -863,19 +932,20 @@ class ChargeStability:
                     self._start_since[cid] = now
                     self._start_offer[cid] = start_a
                     self._commit_amps(cid, start_a, now)
-                    return rewrite(
+                    return cast("ChargerDecision", rewrite(
                         decision, intent=ChargerIntent.CHARGE_AT_AMPS,
                         commanded_amps=start_a,
                         reason=(f"stability: starting at {start_a}A "
                                 f"(auto-raises if no draw) — {decision.reason}"),
-                        reason_code=RC.CHARGER_START, reason_params={},
-                    )
-                return rewrite(
+                        reason_code=_start_code(decision),
+                        reason_params=_start_params(decision),
+                    ))
+                return cast("ChargerDecision", rewrite(
                     decision, intent=ChargerIntent.IDLE, commanded_amps=0,
                     reason=(f"stability: surplus must hold {enable_delay_s:.0f}s "
                             f"before start ({held:.0f}s elapsed) — {decision.reason}"),
                     reason_code=RC.CHARGER_WAIT_STEADY, reason_params={},
-                )
+                ))
             # Commanded a charge but the car is NOT drawing. Some
             # vehicles refuse a gentle 6 A handshake and need a brief
             # higher start-amps kick to latch ("Vehicle Start Amps" /
@@ -932,7 +1002,7 @@ class ChargeStability:
                         f" — backing off {backoff_s / 60.0:.0f} min "
                         f"after {streak} declined ladders"
                     )
-                return rewrite(
+                return cast("ChargerDecision", rewrite(
                     decision,
                     intent=ChargerIntent.IDLE,
                     commanded_amps=0,
@@ -953,7 +1023,7 @@ class ChargeStability:
                         f"{decision.reason}"
                     ),
                     reason_code=RC.CHARGER_CAR_DECLINED, reason_params={},
-                )
+                ))
             self._commit_amps(cid, offer, now)
             if offer > min_amps:
                 reason = (
@@ -965,13 +1035,14 @@ class ChargeStability:
                     f"stability: starting at {offer}A "
                     f"(auto-raises if no draw) — {decision.reason}"
                 )
-            return rewrite(
+            return cast("ChargerDecision", rewrite(
                 decision,
                 intent=ChargerIntent.CHARGE_AT_AMPS,
                 commanded_amps=offer,
                 reason=reason,
-                reason_code=RC.CHARGER_START, reason_params={},
-            )
+                reason_code=_start_code(decision),
+                reason_params=_start_params(decision),
+            ))
 
         # charge no longer wanted (smoothed target below the floor).
         self._surplus_since.pop(cid, None)
@@ -1108,7 +1179,7 @@ class ChargeStability:
             if stop_for_short:
                 # Re-stamp so the strategy sensor shows SEM CHOSE to stop;
                 # decision.reason already carries the structural cause.
-                return rewrite(
+                return cast("ChargerDecision", rewrite(
                     decision, intent=ChargerIntent.IDLE, commanded_amps=0,
                     # CAUSE: `stop_for_short` is this scope's own variable
                     # (short_grace and deep_held past the floor), so "not
@@ -1119,21 +1190,21 @@ class ChargeStability:
                     reason=f"stability: structural idle — not bridging — "
                            f"{decision.reason}",
                     reason_code=RC.CHARGER_STOP_NOW,
-                )
+                ))
             if decision.intent is ChargerIntent.IDLE:
                 return decision
-            return rewrite(
+            return cast("ChargerDecision", rewrite(
                 decision, intent=ChargerIntent.IDLE, commanded_amps=0,
                 reason=f"stability: deficit persisted — {decision.reason}",
                 reason_code=RC.CHARGER_DIP_STOP, reason_params={},
-            )
+            ))
         # Hold the session: ramp down toward and hold minimum current
         # until the deficit outlives the disable window. (Transient dip,
         # or a deep deficit still inside its short grace.)
         last = self._last_amps.get(cid)
         hold = min_amps if last is None else max(min_amps, last - max(1, int(ramp_amps)))
         self._commit_amps(cid, hold, now)
-        return rewrite(
+        return cast("ChargerDecision", rewrite(
             decision,
             intent=ChargerIntent.CHARGE_AT_AMPS,
             commanded_amps=hold,
@@ -1142,7 +1213,7 @@ class ChargeStability:
                 f"holding {hold}A before stop — {decision.reason}"
             ),
             reason_code=RC.CHARGER_DIP_HOLD, reason_params={},
-        )
+        ))
 
     def _adjust(
         self,
@@ -1167,14 +1238,14 @@ class ChargeStability:
             if decision.intent is ChargerIntent.CHARGE_AT_AMPS \
                     and decision.commanded_amps == target:
                 return decision
-            return rewrite(
+            return cast("ChargerDecision", rewrite(
                 decision, intent=ChargerIntent.CHARGE_AT_AMPS,
                 commanded_amps=target,
                 reason=f"stability: smoothed → {target}A — {decision.reason}",
                 # (#1174) nothing ramps here: the target is adopted as is,
                 # so the decision's own why stands
                 reason_code=decision.reason_code,
-            )
+            ))
 
         # (#905) A LIMIT lowering the current lands NOW. The ramp and the
         # debounce exist for the car's sake — steadiness on the way up and
@@ -1190,14 +1261,14 @@ class ChargeStability:
                     decision,
                     reason=f"stability: limit clamp → {target}A — {decision.reason}",
                 )
-            return rewrite(
+            return cast("ChargerDecision", rewrite(
                 decision, intent=ChargerIntent.CHARGE_AT_AMPS,
                 commanded_amps=target,
                 reason=f"stability: limit clamp → {target}A — {decision.reason}",
                 # (#1174) the limit's own code, set where capped_by_limit
                 # was set (decide.py: the peak slot guard or the peak shed)
                 reason_code=decision.reason_code,
-            )
+            ))
         ramp = max(1, int(ramp_amps))
         ramped = max(last - ramp, min(last + ramp, target))
         suppressed = None
@@ -1222,11 +1293,11 @@ class ChargeStability:
             note = f"stability: ramping {amps}A toward {target}A"
         else:
             note = f"stability: smoothed → {amps}A"
-        return rewrite(
+        return cast("ChargerDecision", rewrite(
             decision,
             intent=ChargerIntent.CHARGE_AT_AMPS,
             commanded_amps=amps,
             reason=f"{note} — {decision.reason}",
             reason_code=(RC.CHARGER_HOLD_STEADY if suppressed
                          else RC.CHARGER_RAMP),
-        )
+        ))

@@ -223,10 +223,11 @@ async def test_house_load_over_the_limit_stops_no_idle_charger(freezer):
 
 
 @pytest.mark.asyncio
-async def test_the_single_charger_path_asks_the_charger_too(freezer, monkeypatch):
-    """The legacy single-charger branch (no fleet list) uses the same rule:
-    an idle yielded charger over a house overload gets nothing, and its
-    reconciler does not run; once it draws, it is stopped."""
+async def test_a_single_charger_asks_the_charger_too(freezer, monkeypatch):
+    """(#1462) A single charger runs the fleet loop as a fleet of one (the
+    separate single-charger branch is gone) and gets the same rule: an idle
+    yielded charger over a house overload gets nothing, and its reconciler
+    does not run; once it draws, it is stopped."""
     from custom_components.solar_energy_management.coordinator import (
         charger_reconciler as cr,
     )
@@ -254,7 +255,7 @@ async def test_the_single_charger_path_asks_the_charger_too(freezer, monkeypatch
         current_entity_id="number.links_current", charger_service=None,
         charger_service_entity_id=None)
     dev.start_stop_entity = "switch.links_enable"
-    rig.coord._ev_devices = {}
+    rig.coord._ev_devices = {"ev_charger": dev}
     rig.coord._ev_device = dev
     _fresh(rig)
     over = _values(links_a=0.0, rechts_w=0.0, house_a=26.0)

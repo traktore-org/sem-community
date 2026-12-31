@@ -45,9 +45,11 @@ def test_yield_path_no_system_size_configured():
 
 def test_yield_path_computed_with_annual_projection():
     a = _make(system_size_kwp=10.0)
+    # (#1508) the month's kWh over the hours they cover: 10 days here
     data = a.update(daily_solar_kwh=30.0, monthly_solar_kwh=400.0,
-                    current_solar_power_w=5000.0)
+                    current_solar_power_w=5000.0, monthly_hours=240.0)
     assert data.daily_specific_yield == 3.0
+    assert data.annual_specific_yield == 4.0 * 365
     assert data.to_dict()["pv_yield_path"] == "computed_with_annual_projection"
 
 

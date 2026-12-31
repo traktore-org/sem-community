@@ -45,7 +45,7 @@ COP_CURVE_MIN_POINTS = 2
 COP_CURVE_MAX_POINTS = 3
 
 
-def parse_cop_curve(raw: Any) -> Optional[list]:
+def parse_cop_curve(raw: Any) -> Optional[list[Any]]:
     """(#1081) A heat pump's COP curve as sorted ``[(outdoor °C, COP)]``.
 
     Accepts the stored text ``"-7:2.5, 2:3.2, 12:4.2"`` or a list of pairs.
@@ -54,7 +54,7 @@ def parse_cop_curve(raw: Any) -> Optional[list]:
     read is no curve, never a guess."""
     if raw is None:
         return None
-    pairs: list = []
+    pairs: list[Any] = []
     try:
         if isinstance(raw, str):
             text = raw.strip()
@@ -82,15 +82,15 @@ def parse_cop_curve(raw: Any) -> Optional[list]:
     return pairs
 
 
-def format_cop_curve(curve: Optional[list]) -> str:
+def format_cop_curve(curve: Optional[list[Any]]) -> str:
     """(#1081) The stored text of a parsed curve; ``""`` for none."""
     if not curve:
         return ""
     return ", ".join(f"{t:g}:{c:g}" for t, c in curve)
 
 
-def cop_at(curve: Optional[list], outdoor_c: Optional[float],
-           flat_cop: Optional[float]) -> tuple:
+def cop_at(curve: Optional[list[Any]], outdoor_c: Optional[float],
+           flat_cop: Optional[float]) -> tuple[Any, ...]:
     """(#1081) The COP for an outdoor temperature: ``(cop, source)``.
 
     With a curve and a reading: linear between the points, clamped at the
@@ -120,7 +120,7 @@ COP_SOURCES = ("flat", "curve", "learned")
 LEARNED_MIN_POINTS = 2
 
 
-def learned_curve_of(device: Any) -> Optional[list]:
+def learned_curve_of(device: Any) -> Optional[list[Any]]:
     """(#1081) The device's learned curve when the user chose it and it has
     enough points; else None."""
     if str(getattr(device, "cop_source", "") or "") != "learned":
@@ -129,7 +129,7 @@ def learned_curve_of(device: Any) -> Optional[list]:
     return list(pts) if len(pts) >= LEARNED_MIN_POINTS else None
 
 
-def device_cop_at(device: Any, outdoor_c: Optional[float]) -> tuple:
+def device_cop_at(device: Any, outdoor_c: Optional[float]) -> tuple[Any, ...]:
     """(#1081) The COP of ``device`` at ``outdoor_c``: ``(cop, source)``.
 
     ``cop_source`` "flat" → the flat COP. "learned" → the learned curve

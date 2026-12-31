@@ -121,7 +121,7 @@ def _stub(hass, adapters, *, observer=False):
     stub._observer_mode = observer
     stub._battery_charge_scheduler.enabled = False
     stub.config = {}
-    stub._vpp_apply_battery_override = lambda pbc: {}
+    stub._per_battery_config = lambda *a, **k: {}
     stub._battery_adapters = dict(adapters)
     stub._last_battery_decisions = {}
     stub._apply_export_decision = AsyncMock()
@@ -656,7 +656,8 @@ class TestEveryWriterAsks:
         assert hass.writes_to(LIMIT) == []
 
     def test_the_pipeline_sends_through_the_one_writer_dispatch(self):
-        tree = ast.parse((ROOT / "coordinator" / "coordinator.py").read_text())
+        from ._coordinator_source import coordinator_source
+        tree = ast.parse(coordinator_source())
         fn = next(n for n in ast.walk(tree)
                   if isinstance(n, ast.AsyncFunctionDef)
                   and n.name == "_run_battery_pipeline")

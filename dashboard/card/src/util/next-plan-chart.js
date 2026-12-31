@@ -9,34 +9,20 @@
 
 import { planIdName, planIdParts } from './plan-ids.js';
 import { battHouseRuns, houseSegments } from './plan-facts.js';
+import { zoneOffsetMin, zonedDate, zonedDayStart } from './time-zone.js';
 
 const HOUR = 3600e3;
 const CELL = 15 * 60e3;
 
 export const RANGES = ['today', 'next', 'tomorrow'];
 
-/** Minutes the zone is ahead of UTC at `ms` (DST-aware via Intl). */
-export function zoneOffsetMin(ms, tz) {
-    try {
-        const f = new Intl.DateTimeFormat('en-US', { timeZone: tz || undefined, hourCycle: 'h23',
-            year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' });
-        const p = Object.fromEntries(f.formatToParts(new Date(ms)).map((x) => [x.type, x.value]));
-        const asUtc = Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour % 24, +p.minute, +p.second);
-        return Math.round((asUtc - Math.floor(ms / 1000) * 1000) / 60e3);
-    } catch (e) {
-        return -new Date(ms).getTimezoneOffset();
-    }
-}
+/** Minutes the zone is ahead of UTC at `ms` (one copy, in time-zone.js since #1464). */
+export { zoneOffsetMin };
 
-/** 00:00 of the home's day containing `ms`, plus `days`, as ms. */
+/** The first moment of the home's day containing `ms`, plus `days`, as ms (one rule: time-zone.js, #1464). */
 export function zonedMidnight(ms, tz, days = 0) {
-    const off = zoneOffsetMin(ms, tz);
-    const local = new Date(ms + off * 60e3);
-    let guess = Date.UTC(local.getUTCFullYear(), local.getUTCMonth(), local.getUTCDate() + days) - off * 60e3;
-    // across a DST change the offset at the target differs: one correction is enough
-    const off2 = zoneOffsetMin(guess, tz);
-    if (off2 !== off) guess += (off - off2) * 60e3;
-    return guess;
+    const t = zonedDate(ms, tz);
+    return zonedDayStart(t.y, t.m, t.d + days, tz);
 }
 
 /** The hour of the day (0–23) at `ms` in the home's zone. */
@@ -66,6 +52,17 @@ export function chartTicks(win, tz, every = 3) {
 const num = (v) => (v === null || v === undefined || v === '' ? NaN : Number(v));
 
 /**
+ * (#1478) An hour HA filled while it was off: on start it writes the last
+ * reading into every missing hour, so min = max = mean. A real power reading
+ * moves within an hour. A held 0 stays (a night without sun is real); an hour
+ * sent without min and max is taken as measured.
+ */
+export function heldHour(a) {
+    const w = num(a?.w), lo = num(a?.min), hi = num(a?.max);
+    return Number.isFinite(lo) && Number.isFinite(hi) && lo === hi && w > 0;
+}
+
+/**
  * The sun lane. actual: [{ t: ms of the hour start, w: mean W }] from the
  * recorder's hourly statistics; forecast: { iso period start: Wh } from the
  * forecast command (a key holds until the next key). Past whole hours are
@@ -77,7 +74,7 @@ export function sunModel({ win, nowMs, actual = [], forecast = {}, liveW = null 
     let lastActualEnd = win.start;
     for (const a of actual) {
         const s = num(a.t), w = num(a.w);
-        if (!Number.isFinite(s) || !Number.isFinite(w)) continue;
+        if (!Number.isFinite(s) || !Number.isFinite(w) || heldHour(a)) continue;
         const e = s + HOUR;
         if (e > nowMs || e <= win.start || s >= win.end) continue;
         pts.push({ s, e, kw: Math.max(0, w) / 1000, kwh: Math.max(0, w) / 1000, actual: true });
@@ -200,13 +197,14 @@ export function priceModel({ win, tz, nowMs, upcoming = [], slots = [], rates = 
  * step the tariff reader takes when it cannot tell.
  */
 export function curveSpans(upcoming) {
-    const pts = (Array.isArray(upcoming) ? upcoming : []).map((u) => [Date.parse(u?.t), num(u?.price)])
+    const pts = (Array.isArray(upcoming) ? upcoming : []).map((u) => [Date.parse(u?.t), num(u?.price), u?.level])
         .filter(([s, p]) => Number.isFinite(s) && Number.isFinite(p)).sort((a, b) => a[0] - b[0]);
     const gaps = pts.slice(1).map((x, i) => x[0] - pts[i][0]).filter((g) => g > 0).sort((a, b) => a - b);
     const step = gaps.length ? Math.min(gaps[Math.floor(gaps.length / 2)], HOUR) : HOUR;
-    return pts.map(([s, p], i) => {
+    // (#1501) the 4th item is the level SEM gave the point (the price strip's colour)
+    return pts.map(([s, p, level], i) => {
         const next = i + 1 < pts.length ? pts[i + 1][0] : Infinity;
-        return [s, s + Math.min(step, next > s ? next - s : step), p];
+        return [s, s + Math.min(step, next > s ? next - s : step), p, level];
     });
 }
 
@@ -226,6 +224,9 @@ export function priceAt(pm, ms) {
     const s = pm.steps.find((x) => x.s <= ms && ms < x.e);
     return s ? s.p : null;
 }
+
+/** The plan lane's row order, top to bottom. */
+const ROW_ORDER = { ev: 0, battery_in: 1, battery_out: 2, grid: 3, load: 4 };
 
 /**
  * The plan lane: one row per kind present in the window.
@@ -287,10 +288,76 @@ export function planRows({ win, nowMs, plan, names = {} }) {
     if (!slots.length) for (const g of houseSegments(a)) add(row('grid', 'grid', ''), g.s, g.e, g.kwh);
     const tmw = a.tomorrow && typeof a.tomorrow === 'object' ? a.tomorrow : null;
     if (tmw && tmw.provisional && Array.isArray(tmw.provisional.blocks)) fromBlocks(tmw.provisional.blocks, true);
-    const order = { ev: 0, battery_in: 1, battery_out: 2, grid: 3, load: 4 };
     const out = [...rows.values()].filter((r) => r.blocks.length);
     for (const r of out) for (const b of r.blocks) { b.past = b.e <= nowMs; b.run = b.s <= nowMs && nowMs < b.e; }
-    return out.sort((p, q) => order[p.kind] - order[q.kind] || p.key.localeCompare(q.key));
+    return out.sort((p, q) => ROW_ORDER[p.kind] - ROW_ORDER[q.kind] || p.key.localeCompare(q.key));
+}
+
+/** (#1478) An hour that moved less than this is no bar: a few watts of standby are not news. */
+export const MEASURED_MIN_KWH = 0.05;
+
+/**
+ * (#1478) What was measured in the past whole hours of the window, per row.
+ * stats: { battery_in, battery_out, grid: [{ t: ms of the hour start, w: mean W }],
+ * ev: { cid: [{ t, w }] } } — the recorder's hourly means of SEM's own power
+ * sensors (charge, discharge, grid import, each charger). The hour still
+ * running is left out, as on the sun row. An unknown or negative mean is no hour.
+ * → [{ key, kind, cid?, hours: [{ s, e, kwh }] }]
+ */
+export function measuredHours({ win, nowMs, stats }) {
+    const st = stats && typeof stats === 'object' ? stats : {};
+    const hours = (list) => {
+        const out = [];
+        for (const a of Array.isArray(list) ? list : []) {
+            const s = num(a?.t), w = num(a?.w);
+            if (!Number.isFinite(s) || !Number.isFinite(w) || heldHour(a)) continue;
+            const e = s + HOUR;
+            if (e > nowMs || s < win.start || e > win.end) continue;
+            const kwh = w / 1000;
+            if (kwh >= MEASURED_MIN_KWH) out.push({ s, e, kwh });
+        }
+        return out.sort((p, q) => p.s - q.s);
+    };
+    const out = [];
+    for (const kind of ['battery_in', 'battery_out', 'grid']) {
+        const h = hours(st[kind]);
+        if (h.length) out.push({ key: kind, kind, hours: h });
+    }
+    const ev = st.ev && typeof st.ev === 'object' ? st.ev : {};
+    for (const cid of Object.keys(ev).sort()) {
+        const h = hours(ev[cid]);
+        if (h.length) out.push({ key: 'ev:' + cid, kind: 'ev', cid, hours: h });
+    }
+    return out;
+}
+
+/**
+ * (#1478) The plan rows with what was measured: each row gets `measured`
+ * (its hours, [] when none); a kind measured but not planned gets its own
+ * row, named as a plan row would be. The plan order holds.
+ */
+export function withMeasured(rows, measured, names = {}) {
+    const out = (rows || []).map((r) => ({ ...r, measured: [] }));
+    for (const m of measured || []) {
+        let r = out.find((x) => x.key === m.key);
+        if (!r) {
+            const label = m.kind === 'ev' ? planIdName(m.key, names) : '';
+            r = { key: m.key, kind: m.kind, label, blocks: [], measured: [] };
+            out.push(r);
+        }
+        r.measured = m.hours;
+    }
+    return out.sort((p, q) => ROW_ORDER[p.kind] - ROW_ORDER[q.kind] || p.key.localeCompare(q.key));
+}
+
+/** (#1478) The measured hour at `ms` per row: [{ row, s, e, kwh }]. */
+export function measuredAt(rows, ms) {
+    const out = [];
+    for (const r of rows || []) {
+        const h = (r.measured || []).find((x) => x.s <= ms && ms < x.e);
+        if (h) out.push({ row: r, ...h });
+    }
+    return out;
 }
 
 /** The block to name below the chart: the picked one, the running one, else the next. */

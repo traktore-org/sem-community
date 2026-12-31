@@ -18,7 +18,6 @@ from __future__ import annotations
 
 import ast
 import asyncio
-import inspect
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 
@@ -42,6 +41,7 @@ from custom_components.solar_energy_management.coordinator.ev_phase_sequencer im
 from custom_components.solar_energy_management.coordinator.ev_phases import (
     switch_values_problem,
 )
+from ._coordinator_source import coordinator_source
 
 
 def _hold(planner, start, seconds, surplus_w, believed=None, idle=True):
@@ -158,7 +158,8 @@ SWITCH = "number.wallbox_phase_threshold"
 
 def _host(cfg_over=None, observer=False, number_range=(0.0, 32.0)):
     h = SimpleNamespace()
-    h._phase_switch_tick = ev_control.EVControlMixin._phase_switch_tick.__get__(h)
+    from ._phase_seam import bind_tick  # (#1462) the device's one seam
+    bind_tick(h)
     h._observer_mode = observer
     h._surplus_controller = None
     h.config = {}
@@ -448,11 +449,13 @@ class TestEveryViewIsBuiltWithTheActivePhases:
     again. Every ``build_charger_view`` call in the coordinator passes it."""
 
     def test_each_call_passes_active_phases(self):
-        tree = ast.parse(inspect.getsource(coordinator_mod))
+        tree = ast.parse(coordinator_source())
         calls = [n for n in ast.walk(tree)
                  if isinstance(n, ast.Call)
                  and getattr(n.func, "id", "") == "build_charger_view"]
-        assert len(calls) >= 3
+        # (#1462) the fleet loop and the primary view; the single-charger
+        # branch is gone
+        assert len(calls) >= 2
         missing = [c.lineno for c in calls
                    if "active_phases" not in {k.arg for k in c.keywords}]
         assert missing == [], f"build_charger_view without active_phases: {missing}"

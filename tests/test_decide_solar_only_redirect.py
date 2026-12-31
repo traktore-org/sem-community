@@ -206,7 +206,7 @@ def test_solar_only_idles_with_disconnected_ev_regardless_of_surplus() -> None:
     )
     decision = SolarOnlyMode().decide(disconnected_view)
     assert decision.intent is ChargerIntent.IDLE
-    assert "disconnected" in decision.reason
+    assert decision.reason_code == "charger_no_car"  # (#1471) the code, not the words
 
 
 def test_solar_only_no_redirect_when_battery_discharging() -> None:

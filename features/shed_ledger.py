@@ -14,12 +14,15 @@ from __future__ import annotations
 import asyncio
 import logging
 from datetime import datetime, timedelta
-from typing import Any, Dict, Optional, Tuple
+from typing import Any, Dict, Optional, Tuple, TYPE_CHECKING
 
 from homeassistant.util import dt as dt_util
 
 from ..const import DOMAIN
 from ..coordinator.units import finite_float
+
+if TYPE_CHECKING:
+    from homeassistant.core import Event
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -44,7 +47,7 @@ KIND_SERVICE = "service"
 RESTORE, DROP, WAIT = "restore", "drop", "wait"
 
 
-def resolve(rec: Dict[str, Any], state: Any) -> Tuple[str, Optional[Tuple[str, str, dict]]]:
+def resolve(rec: Dict[str, Any], state: Any) -> Tuple[str, Optional[Tuple[str, str, dict[str, Any]]]]:
     """Decide one record against the entity's state now.
 
     Returns ``(RESTORE, (domain, service, data))``, ``(DROP, None)`` when the
@@ -57,6 +60,7 @@ def resolve(rec: Dict[str, Any], state: Any) -> Tuple[str, Optional[Tuple[str, s
     raw = None if state is None else str(getattr(state, "state", "")).lower()
     if raw is None or raw in _DARK:
         return WAIT, None
+    entity: Any
     entity = rec.get("entity")
     if rec.get("kind") == KIND_SETPOINT:
         return _resolve_setpoint(rec, entity, raw)
@@ -65,7 +69,7 @@ def resolve(rec: Dict[str, Any], state: Any) -> Tuple[str, Optional[Tuple[str, s
     return RESTORE, (rec.get("domain", "switch"), "turn_on", {"entity_id": entity})
 
 
-def _resolve_service(rec: Dict[str, Any]):
+def _resolve_service(rec: Dict[str, Any]) -> tuple[Any, ...]:
     """(#1443) A service record has no state to compare with, so it is acted
     on while it is fresh and dropped once it is older than ``STALE_AFTER``: a
     day-old "set 16 A" could undo what somebody set since."""
@@ -78,7 +82,7 @@ def _resolve_service(rec: Dict[str, Any]):
     return RESTORE, (str(domain), str(service), dict(data))
 
 
-def _resolve_setpoint(rec: Dict[str, Any], entity: str, raw: str):
+def _resolve_setpoint(rec: Dict[str, Any], entity: str, raw: str) -> tuple[Any, ...]:
     try:
         now = finite_float(raw)
     except (TypeError, ValueError):
@@ -123,7 +127,7 @@ class ShedLedger:
     def __init__(self, store: Any) -> None:
         self._store = store
         self.records: Dict[str, Dict[str, Any]] = {}
-        self._pending: set = set()
+        self._pending: set[Any] = set()
 
     async def async_load(self) -> None:
         try:
@@ -180,7 +184,9 @@ class OrphanRecovery:
         self.hass = hass
         self._observer = observer if callable(observer) else (lambda: bool(observer))
         self.ledger = ShedLedger(Store(hass, 1, f"{DOMAIN}_{LEDGER_KEY}"))
+        self._task: Any
         self._task = None
+        self._unsub: Any
         self._unsub = None
 
     async def async_start(self) -> bool:
@@ -215,12 +221,32 @@ class OrphanRecovery:
                 _LOGGER.warning("Restoring %s from a shed record %s old",
                                 rec.get("entity"), age)
             domain, service, data = call
-            import asyncio
+            # (#1443, #1460) The load manager's write rule, here too: this
+            # restore runs when load management is off, and it skipped the
+            # security rule and the charger fence. A refused write is not a
+            # restore: the record stays (a fixed setting may let it go out
+            # later), and the refusal is logged once.
+            from .load_management import charger_owned, load_write_refusal
+            why = load_write_refusal(self.hass, domain, service, data,
+                                     charger_owned(self.hass))
+            if why:
+                from ..utils.log_gate import log_on_change
+                log_on_change(
+                    _LOGGER, f"ledger:refused:{device_id}", logging.WARNING,
+                    "Not restoring %s from the shed ledger: %s",
+                    rec.get("entity"),
+                    "a security device is never a load" if why == "security"
+                    else "a charger owns it")
+                return
+            from ..utils.answered_call import AnotherWriteOut, async_call_answered
             try:
-                await asyncio.wait_for(self.hass.services.async_call(
-                    domain, service, dict(data), blocking=True), 10)
-            except asyncio.TimeoutError:
-                _LOGGER.warning("Restoring %s timed out", rec.get("entity"))
+                # (#1362) the wait is bounded, the write is not cancelled: a
+                # wait cut short killed a slow restore
+                await async_call_answered(
+                    self.hass, domain, service, dict(data), timeout_s=10)
+            except (TimeoutError, AnotherWriteOut) as exc:
+                _LOGGER.warning("Restoring %s timed out (%s)", rec.get("entity"),
+                                str(exc) or type(exc).__name__)
                 return
             _LOGGER.info("Restored %s from the shed ledger", rec.get("entity"))
         await self.ledger.async_drop(device_id)
@@ -232,7 +258,7 @@ class OrphanRecovery:
                 return
             await asyncio.sleep(self.PAUSE_S)
 
-    async def _on_stop(self, _event=None) -> None:
+    async def _on_stop(self, _event: Event | None = None) -> None:
         self._unsub = None
         await self.async_pass()
 

@@ -202,11 +202,11 @@ class _TolerantLoader:
     _cls = None
 
     @classmethod
-    def get(cls):
+    def get(cls) -> Any:
         if cls._cls is None:
             import yaml
 
-            class Loader(yaml.SafeLoader):
+            class Loader(yaml.SafeLoader):  # type: ignore[misc]  # the yaml stubs are not installed
                 pass
             Loader.add_multi_constructor("!", lambda loader, suffix, node: None)
             cls._cls = Loader

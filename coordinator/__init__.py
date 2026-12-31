@@ -5,7 +5,7 @@ This module provides a modular coordinator architecture:
 - SensorReader: Hardware sensor reading
 - EnergyCalculator: Energy integration from power
 - FlowCalculator: Power and energy flow calculations
-- ChargingStateMachine: Charging mode selection (solar/night/idle)
+- ChargingStateMachine: The fleet charging state name for the UI
 - SurplusController: Multi-device surplus distribution (Phase 0)
 - ForecastReader: Solar forecast integration (Phase 0.3)
 - SEMStorage: Persistence

@@ -125,7 +125,7 @@ def _run(coordinator, clock, packs, minutes, *, step_s=30.0):
 _DONE_MIN = MANUAL_CHARGE_STALL_S / 60 + 1 + READS * 30 / 60
 
 
-@pytest.mark.skipif(not _HAS_PHACC, reason="pytest-homeassistant-custom-component not installed")
+@pytest.mark.skipif(not _HAS_PHACC, reason="no Home Assistant test plugin installed")
 class TestAPackSetToStopAt80:
     @pytest.mark.asyncio
     async def test_it_goes_back_to_auto_after_the_stall(self, hass, clock):
@@ -331,6 +331,8 @@ _ALLOWED = {
     # the coordinator reads it; the stall rule, the flow, the reload list,
     # diagnostics, the lexicon and the install modules' evidence only NAME it
     "coordinator/coordinator.py", "coordinator/decide_battery.py",
+    # (#1463) the battery cycle moved out of coordinator.py, unchanged
+    "coordinator/battery_cycle.py",
     "config_flow.py", "__init__.py",
     "diagnostics.py", "consts/role_lexicon.py",
     "coordinator/install_modules.py",

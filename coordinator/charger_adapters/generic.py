@@ -12,7 +12,7 @@ the answer is a dedicated adapter subclass, not a flag on this one.
 from __future__ import annotations
 
 import logging
-from typing import TYPE_CHECKING, Optional
+from typing import TYPE_CHECKING, Optional, Any
 
 from ..charger_types import ChargerIntent, ChargerPower
 from .base import ChargerAdapter
@@ -79,12 +79,15 @@ class GenericAdapter(ChargerAdapter):
         # Generic brands accept set_current(0) as a stop signal.
         return True
 
-    async def command_current(self, amps: int) -> None:
+    async def command_current(self, amps: int, *,
+                              only_current: bool = False) -> None:
         if amps < self.min_current_a:
             await self.command_idle()
             return
         amps = min(amps, self.max_current_a)
-        if not getattr(self._device, "_session_active", False):
+        # (#1420) the guard's step-down on a box another app runs: the
+        # current only, never a session start
+        if not only_current and not getattr(self._device, "_session_active", False):
             await self._device.start_session(energy_target_kwh=0)
         await self._device._set_current(amps)
         self._last_intent = ChargerIntent.CHARGE_AT_AMPS
@@ -161,12 +164,16 @@ class GenericAdapter(ChargerAdapter):
 
     def actual_charging(self, power: ChargerPower) -> bool:
         answer = self.status_answer()
+        if answer is True and self.stop_in_place(power):
+            # (#1515) the stop control reads "stopped" and no draw shows:
+            # a "charging" status does not overrule both
+            return False
         if answer is not None:
             return answer
         # unknown / no status sensor → power-based fallback (unchanged).
         return power.power_w > self.handshake_power_w
 
-    def enable_state(self):
+    def enable_state(self) -> tuple[Any, ...]:
         """App/cloud/schedule-locked brands (Eco-Smart, Easee smart-start,
         Ohme pending-approval, OCPP unavailable, Alfen in-operative) report
         uncontrollable so the reconciler surfaces it instead of fighting a

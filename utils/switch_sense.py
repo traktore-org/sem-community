@@ -14,14 +14,17 @@ package to that rule.
 from __future__ import annotations
 
 import logging
-from typing import Any, Optional
+from typing import Any, Optional, TYPE_CHECKING, cast
 
 from ..consts.devices import names_a_charge_pause, names_another_pause
+
+if TYPE_CHECKING:
+    from homeassistant.helpers.entity_registry import EntityRegistry
 
 _LOGGER = logging.getLogger(__name__)
 
 
-def _registry(hass: Any):
+def _registry(hass: Any) -> EntityRegistry:
     from homeassistant.helpers import entity_registry as er
     return er.async_get(hass)
 
@@ -73,7 +76,7 @@ def reads_running(hass: Any, entity_id: Any, state: Any) -> Optional[bool]:
     or no state at all is not an answer either way (#945)."""
     if state not in ("on", "off"):
         return None
-    return (state == "on") != on_means_paused(hass, entity_id)
+    return cast("Optional[bool]", (state == "on") != on_means_paused(hass, entity_id))
 
 
 def charge_pause_twin(hass: Any, entity_id: Any) -> Optional[str]:

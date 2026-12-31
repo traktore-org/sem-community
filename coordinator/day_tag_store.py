@@ -22,11 +22,14 @@ import asyncio
 import logging
 import re
 from datetime import date as _date, datetime, timedelta, timezone
-from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
+from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple, TYPE_CHECKING
 
 from ..analytics.day_tags import CAR_MIN_KWH, clear_sky_envelope, tag_day
 from ..analytics.simulation.hourly_day import CAR_DOUBT
 from ..consts.core import CONF_DAY_TAGS, CONF_SIMULATION_TAB, DEFAULT_DAY_TAGS
+
+if TYPE_CHECKING:
+    from homeassistant.core import HomeAssistant
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -74,7 +77,7 @@ _COULD_NOT_ASK = object()
 _CAR_DAILY_UID = re.compile(r"^sem_charger_(.+)_daily_energy$")
 
 
-def car_daily_entities(hass) -> Dict[str, bool]:
+def car_daily_entities(hass: HomeAssistant) -> Dict[str, bool]:
     """(#1176) Every charger's daily-energy sensor → is it live. A removed
     charger's sensor is listed (False) while the entity registry still
     remembers it.
@@ -104,7 +107,7 @@ def car_daily_entities(hass) -> Dict[str, bool]:
     return dict(sorted(found.items()))
 
 
-def car_daily_entity_ids(hass) -> List[str]:
+def car_daily_entity_ids(hass: HomeAssistant) -> List[str]:
     """(#1176) The ids of ``car_daily_entities``, live and removed."""
     return list(car_daily_entities(hass))
 
@@ -147,7 +150,7 @@ def car_day_notes(stats: Dict[str, Any], live: Dict[str, bool],
     Each note starts with ``CAR_DOUBT``; such a day is not exact. Nothing
     when no charger has a row on the day (the fleet row is read instead)."""
     start, end = _utc(day_start), _utc(day_end)
-    hours: Dict[str, set] = {}
+    hours: Dict[str, set[Any]] = {}
     for eid in live:
         hours[eid] = {t for t in (_row_time(r) for r in stats.get(eid) or [])
                       if t is not None and start <= t < end}
@@ -156,6 +159,7 @@ def car_day_notes(stats: Dict[str, Any], live: Dict[str, bool],
     notes: List[str] = []
     for eid in live:
         got = hours[eid]
+        span: tuple[Any, ...] | None
         span = (spans or {}).get(eid)
         if span is None:
             if not got:
@@ -188,7 +192,7 @@ def _utc(value: datetime) -> datetime:
     return value.astimezone(timezone.utc)
 
 
-def _row_time(row) -> Optional[datetime]:
+def _row_time(row: Any) -> Optional[datetime]:
     """A statistics row's start in UTC (a UNIX timestamp on current Home
     Assistant, a datetime or ISO text on older ones)."""
     start = (row or {}).get("start")
@@ -204,7 +208,7 @@ def _row_time(row) -> Optional[datetime]:
     return _utc(start)
 
 
-def simulation_tab_on(owner) -> bool:
+def simulation_tab_on(owner: Any) -> bool:
     """Is the Simulation tab switch on? ``owner`` is a config entry, the
     coordinator, or a plain config mapping.
 
@@ -223,14 +227,14 @@ def simulation_tab_on(owner) -> bool:
     return bool((cfg or {}).get(CONF_SIMULATION_TAB, False))
 
 
-def day_tags_on(owner) -> bool:
+def day_tags_on(owner: Any) -> bool:
     """Tag days? The soak flag (#1083, set with set_option) OR the
     Simulation tab switch — the tab needs the tags."""
     return bool((getattr(owner, "config", None) or {}).get(
         CONF_DAY_TAGS, DEFAULT_DAY_TAGS)) or simulation_tab_on(owner)
 
 
-def _float(v) -> Optional[float]:
+def _float(v: Any) -> Optional[float]:
     try:
         return float(v)
     except (TypeError, ValueError):
@@ -284,10 +288,10 @@ def daylight(series: Sequence[Tuple[float, Optional[float]]]) -> Tuple[float, fl
 class DayTagger:
     """Reads one finished day and stores its tags."""
 
-    def __init__(self, hass, coordinator, storage=None,
-                 read_states: Optional[Callable] = None,
-                 read_stats: Optional[Callable] = None,
-                 raw_days: Optional[Callable] = None) -> None:
+    def __init__(self, hass: HomeAssistant, coordinator: Any, storage: Any = None,
+                 read_states: Optional[Callable[..., Any]] = None,
+                 read_stats: Optional[Callable[..., Any]] = None,
+                 raw_days: Optional[Callable[..., Any]] = None) -> None:
         self.hass = hass
         self.coordinator = coordinator
         self._fixed_storage = storage
@@ -304,10 +308,10 @@ class DayTagger:
             raw_days = _rd
         self._raw_days = raw_days
         self._cancelled = False
-        self._task: Optional[asyncio.Task] = None
+        self._task: Optional[asyncio.Task[Any]] = None
 
     @property
-    def storage(self):
+    def storage(self) -> Any:
         """The coordinator's storage, read when the job runs — it is
         created on the first refresh, after this tagger."""
         return self._fixed_storage or getattr(self.coordinator, "_storage", None)
@@ -322,7 +326,7 @@ class DayTagger:
             return None
 
     async def _day_states(self, key: str, day: _date,
-                          day_start: datetime) -> Optional[list]:
+                          day_start: datetime) -> Optional[list[Any]]:
         eid = self._entity_id(key)
         if not eid:
             return []
@@ -440,7 +444,7 @@ class DayTagger:
         if task is not None and not task.done():
             task.cancel()
 
-    def _needs_tag(self, rec: Optional[dict], retag_backfilled: bool) -> bool:
+    def _needs_tag(self, rec: Optional[dict[str, Any]], retag_backfilled: bool) -> bool:
         """No record yet, or a backfilled one that is out of date or could
         not judge the sky. A record the nightly job made is never touched."""
         if rec is None:
@@ -474,6 +478,7 @@ class DayTagger:
             days = max(0, min(int(days), BACKFILL_DAYS))
         except (TypeError, ValueError):
             days = BACKFILL_DAYS
+        ids: dict[str, Any]
         ids = {role: self._entity_id(key)
                for role, (key, _stat) in BACKFILL_ROLES.items()}
         ids = {role: eid for role, eid in ids.items() if eid}
@@ -541,7 +546,7 @@ class DayTagger:
         _LOGGER.info("day tags: backfill %s — %d days tagged", why, stored)
         return stored
 
-    async def _read_day_stats(self, day: _date, ids: Dict[str, str]):
+    async def _read_day_stats(self, day: _date, ids: Dict[str, str]) -> object:
         """``{role: {hour: value}}`` for ``day`` from hourly statistics;
         ``{}`` when SEM was not recording that day, ``_COULD_NOT_ASK`` when
         the recorder could not answer."""
@@ -598,7 +603,7 @@ class DayTagger:
         """00:15 local, every night: tag yesterday. Returns the unsubscribe."""
         from homeassistant.helpers.event import async_track_time_change
 
-        async def _run(_now) -> None:
+        async def _run(_now: datetime) -> None:
             # (#645) one calendar-day authority: the coordinator's own day
             # clock, never a second dt_util.now().date() here
             today = getattr(self.coordinator, "_tracker_date", None)
@@ -612,7 +617,7 @@ class DayTagger:
         return async_track_time_change(self.hass, _run, hour=0, minute=15, second=0)
 
 
-def _hourly(rows, stat: str, day_start: datetime,
+def _hourly(rows: list[Any] | None, stat: str, day_start: datetime,
             add: bool = False) -> Dict[int, float]:
     """``{hour of day: value}`` from statistics rows. A row's ``start`` is a
     UNIX timestamp on current Home Assistant, a datetime on older ones.
@@ -633,7 +638,7 @@ def _hourly(rows, stat: str, day_start: datetime,
     return out
 
 
-def start_backfill(hass, coordinator, days: int = BACKFILL_DAYS) -> None:
+def start_backfill(hass: HomeAssistant, coordinator: Any, days: int = BACKFILL_DAYS) -> None:
     """Backfill day tags once Home Assistant has started (#967), and keep
     the way to stop it on the coordinator — ``cancel_pending_recorder_work``
     calls ``cancel_backfill`` on unload."""
@@ -656,7 +661,7 @@ def start_backfill(hass, coordinator, days: int = BACKFILL_DAYS) -> None:
     coordinator._day_tag_backfill_cancel = _cancel
 
 
-def cancel_backfill(coordinator) -> None:
+def cancel_backfill(coordinator: Any) -> None:
     """Stop a pending or running backfill; harmless when there is none."""
     cancel = getattr(coordinator, "_day_tag_backfill_cancel", None)
     try:

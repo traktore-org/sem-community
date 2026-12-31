@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+from typing import Any
 
 from homeassistant.components.number import (
     NumberEntity,
@@ -12,10 +13,10 @@ from homeassistant.components.number import (
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.helpers import entity_registry as er
 
+from .entity import SEMEntity
 from .entity_sweep import report_built_keys
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
-from homeassistant.helpers.update_coordinator import CoordinatorEntity
 from homeassistant.const import (
     UnitOfPower,
     UnitOfEnergy,
@@ -29,6 +30,8 @@ from homeassistant.helpers.entity import EntityCategory
 
 from .utils.device_names import charger_display_name  # (#1053)
 from .const import DEFAULT_ELECTRICITY_IMPORT_RATE, DEFAULT_MAX_CHARGING_CURRENT
+from .consts.core import DEFAULT_EV_BATTERY_CAPACITY_KWH, OWNER_VALUE_FACTORY
+from .consts.ev_charge_modes import at_least_kwh
 from .consts.bounds import BOUNDS      # (#870) one range per field
 from .coordinator import SEMCoordinator
 from .coordinator.install_modules import kept_descriptions, presence_of
@@ -351,6 +354,12 @@ NUMBER_TYPES = [
 ]
 
 
+def _first_set(*values: Any) -> Any:
+    """(#1455) The first value that is not None: a key saved as null is unset,
+    as SEM's readers take it (``car_setting``), not a value."""
+    return next((v for v in values if v is not None), None)
+
+
 async def async_setup_entry(
     hass: HomeAssistant, entry: SEMConfigEntry, async_add_entities: AddEntitiesCallback
 ) -> None:
@@ -360,6 +369,7 @@ async def async_setup_entry(
     # (#923) Only the numbers of modules this install has — UNKNOWN keeps.
     static_descriptions = kept_descriptions(
         "number", NUMBER_TYPES, presence_of(coordinator))
+    entities: list[SEMNumberEntity | SEMPerChargerNumber | SEMPerBatteryNumber]
     entities = [
         SEMNumberEntity(coordinator, description, entry)
         for description in static_descriptions
@@ -385,7 +395,8 @@ async def async_setup_entry(
                     # dragged. Covers any practical EV battery size.
                     native_min_value=0, native_max_value=200, native_step=0.5,
                     mode=NumberMode.SLIDER,
-                ), "daily_ev_target", full_config.get("daily_ev_target", 10)),
+                    # (#1539) unset, the amount SEM charges to, from its reader
+                ), "daily_ev_target", at_least_kwh(full_config, charger_cfg)),
                 # #553 — "Vehicle Start Amps" (``initial_current``, ex
                 # ``night_initial_current`` #441) RETIRED: since the
                 # auto-discovering start-kick (beta.57, charge_stability)
@@ -418,7 +429,6 @@ async def async_setup_entry(
                     native_unit_of_measurement=UnitOfElectricCurrent.AMPERE,
                     native_min_value=6, native_max_value=80, native_step=1,
                     mode=NumberMode.SLIDER,
-                    icon="mdi:speedometer",
                 ), "ev_max_current",
                     charger_cfg.get(
                         "max_charging_current",
@@ -437,7 +447,6 @@ async def async_setup_entry(
                     native_unit_of_measurement=UnitOfElectricCurrent.AMPERE,
                     native_min_value=6, native_max_value=32, native_step=1,
                     mode=NumberMode.SLIDER,
-                    icon="mdi:car-electric",
                 ), "vehicle_min_current",
                     charger_cfg.get("vehicle_min_current") or
                     full_config.get("ev_min_current", 6)),
@@ -451,7 +460,6 @@ async def async_setup_entry(
                     # not express "no night charge". The Max ceiling matches (0–100).
                     native_min_value=0, native_max_value=100, native_step=5,
                     mode=NumberMode.SLIDER,
-                    icon="mdi:battery-charging-80",
                 ), "ev_target_soc", full_config.get("ev_target_soc", 80)),
                 # Solar ceiling (Max) = the Max handle of the EV-card range slider;
                 # defaults to full (charge freely from sun) until the user caps it (#245).
@@ -464,7 +472,6 @@ async def async_setup_entry(
                     # the range slider had zero drag room.
                     native_min_value=0, native_max_value=200, native_step=0.5,
                     mode=NumberMode.SLIDER,
-                    icon="mdi:solar-power-variant",
                 ), "daily_ev_target_max",
                     charger_cfg.get("daily_ev_target_max", 100)),
                 (NumberEntityDescription(
@@ -476,7 +483,6 @@ async def async_setup_entry(
                     # (_resolve_target), so a Max below the Min is harmless.
                     native_min_value=0, native_max_value=100, native_step=5,
                     mode=NumberMode.SLIDER,
-                    icon="mdi:battery-charging-high",
                 ), "ev_target_soc_max",
                     charger_cfg.get("ev_target_soc_max", 100)),
                 # Car battery capacity (kWh) — feeds the SOC/range math; editable
@@ -487,11 +493,12 @@ async def async_setup_entry(
                     native_unit_of_measurement=UnitOfEnergy.KILO_WATT_HOUR,
                     native_min_value=10, native_max_value=120, native_step=1,
                     mode=NumberMode.BOX,
-                    icon="mdi:car-battery",
                     entity_category=EntityCategory.CONFIG,
                 ), "ev_battery_capacity_kwh",
-                    charger_cfg.get("ev_battery_capacity_kwh",
-                                    full_config.get("ev_battery_capacity_kwh", 40))),
+                    # (#1455) what SEM falls back to (car_setting): the flat
+                    # size, else the factory size; a stored null is unset
+                    _first_set(full_config.get("ev_battery_capacity_kwh"),
+                               DEFAULT_EV_BATTERY_CAPACITY_KWH)),
                 # Per-car consumption (kWh/100km) — feeds the driving-range estimate.
                 # Individual per car, hence per charger (one car per charger). (#245)
                 (NumberEntityDescription(
@@ -500,11 +507,9 @@ async def async_setup_entry(
                     native_unit_of_measurement="kWh/100km",
                     native_min_value=8, native_max_value=50, native_step=0.5,
                     mode=NumberMode.BOX,
-                    icon="mdi:map-marker-distance",
                     entity_category=EntityCategory.CONFIG,
                 ), "ev_kwh_per_100km",
-                    charger_cfg.get("ev_kwh_per_100km",
-                                    full_config.get("ev_kwh_per_100km", 18))),
+                    _first_set(full_config.get("ev_kwh_per_100km"), 18)),
                 # Per-charger phase count (#255) — a charger hardware property (1 or 3).
                 (NumberEntityDescription(
                     key=f"charger_{cid}_ev_phases",
@@ -513,7 +518,7 @@ async def async_setup_entry(
                     mode=NumberMode.SLIDER,
                     entity_category=EntityCategory.CONFIG,
                 ), "ev_phases",
-                    charger_cfg.get("ev_phases", full_config.get("ev_phases", 3))),
+                    _first_set(full_config.get("ev_phases"), 3)),
                 # (#576) The per-charger Surplus/Shed priority steppers were
                 # retired — the drag-orderable device-priority list is now the
                 # single editor (surplus order = list position, shed order = the
@@ -522,10 +527,12 @@ async def async_setup_entry(
                 # (#604: config keys purged by the v15→v16 migration).
             ]:
                 per_charger_descriptions.append(base_desc)
+                # (#1455) the factory value, never this charger's own or the
+                # flat one: compared with itself, a saved size read "not set"
                 entities.append(SEMPerChargerNumber(
                     coordinator, base_desc, entry, cid, config_key,
-                    charger_cfg.get(config_key, default_val), cname,
-                    default=default_val,
+                    _first_set(charger_cfg.get(config_key), default_val), cname,
+                    default=OWNER_VALUE_FACTORY.get(config_key),
                 ))
 
     if per_charger_descriptions:
@@ -543,7 +550,7 @@ async def async_setup_entry(
     reserve_cfg = full_config.get("battery_reserve_socs") or []
     per_battery_descriptions = []
 
-    def _reserve_desc(key):
+    def _reserve_desc(key: str) -> NumberEntityDescription:
         return NumberEntityDescription(
             key=key,
             native_min_value=0,
@@ -585,7 +592,7 @@ async def async_setup_entry(
             coordinator, desc, entry, idx, len(batt_slugs),
             float(cur) if cur not in (None, "") else None,
             slot_list="battery_capacity_kwhs",
-            translation="battery_unit_capacity", name="Capacity",
+            translation="battery_unit_capacity",
         ))
 
     # SINGLE-battery install (#523): global ``number.sem_battery_reserve_soc``.
@@ -612,7 +619,7 @@ async def async_setup_entry(
                        for d in all_descriptions))
 
 
-def _fix_entity_ids(hass, entry, descriptions, platform):
+def _fix_entity_ids(hass: HomeAssistant, entry: SEMConfigEntry, descriptions: list[Any], platform: str) -> None:
     """Fix entity_ids from pre-translation installs."""
     try:
         registry = er.async_get(hass)
@@ -641,16 +648,16 @@ def _fix_entity_ids(hass, entry, descriptions, platform):
         _LOGGER.debug("Entity ID fix skipped: %s", e)
 
 
-class SEMNumberEntity(CoordinatorEntity, NumberEntity):
+class SEMNumberEntity(SEMEntity, NumberEntity):
     """EMS Solar Optimizer number entity."""
 
-    _attr_has_entity_name = True
+    _platform_domain = "number"
     _attr_entity_category = EntityCategory.CONFIG
 
     # Solar-ceiling (Max) entities are enabled: they are the Max handle of the
     # dual-handle range slider on the EV card (#245), and default to full
     # (100% / 100 kWh) = "charge freely from sun" until the user caps surplus.
-    DISABLED_BY_DEFAULT: set = set()
+    DISABLED_BY_DEFAULT: set[str] = set()
 
     def __init__(
         self,
@@ -659,8 +666,7 @@ class SEMNumberEntity(CoordinatorEntity, NumberEntity):
         entry: ConfigEntry,
     ) -> None:
         """Initialize the number entity."""
-        super().__init__(coordinator)
-        self.entity_description = description
+        super().__init__(coordinator, description)
         # Backward-compatible unique_id: old versions used the config key
         # (e.g. battery_capacity_kwh), not the description key (battery_capacity).
         _LEGACY_UID_MAP = {
@@ -670,8 +676,6 @@ class SEMNumberEntity(CoordinatorEntity, NumberEntity):
         self._attr_unique_id = f"{entry.entry_id}_{uid_key}"
         self._attr_translation_key = description.key
         self._attr_suggested_object_id = f"sem_{description.key}"
-        # Force stable entity ID regardless of HA language
-        self.entity_id = f"number.sem_{description.key}"
         self._entry = entry
 
         if description.key in self.DISABLED_BY_DEFAULT:
@@ -725,6 +729,8 @@ class SEMNumberEntity(CoordinatorEntity, NumberEntity):
             DEFAULT_SYSTEM_SIZE_KWP,
             DEFAULT_EV_MIN_CURRENT,
             DEFAULT_BATTERY_CAPACITY_KWH,
+            DEFAULT_EV_ENABLE_DELAY_SEC,
+            DEFAULT_EV_DISABLE_DELAY_SEC,
         )
 
         defaults = {
@@ -750,11 +756,14 @@ class SEMNumberEntity(CoordinatorEntity, NumberEntity):
             "heat_pump_cop": DEFAULT_HEAT_PUMP_COP,
             "hot_water_solar_target": 50.0,
             "legionella_target_temp": 65.0,
-            "legionella_interval_hours": 72,
+            # what SEM counts with when nothing is saved; this entity showed 72
+            "legionella_interval_hours": 168,
             "system_size_kwp": DEFAULT_SYSTEM_SIZE_KWP,
             "ev_minimum_current": DEFAULT_EV_MIN_CURRENT,
-            "ev_enable_delay_seconds": 60,
-            "ev_disable_delay_seconds": 300,
+            "ev_enable_delay_seconds": DEFAULT_EV_ENABLE_DELAY_SEC,
+            # (#1528) 180, the value the charging decision uses when the
+            # setting was never saved; this entity showed 300.
+            "ev_disable_delay_seconds": DEFAULT_EV_DISABLE_DELAY_SEC,
             "ev_phases": 3,
             "ev_kwh_per_100km": 18,
             "electricity_import_rate": DEFAULT_ELECTRICITY_IMPORT_RATE,
@@ -770,17 +779,7 @@ class SEMNumberEntity(CoordinatorEntity, NumberEntity):
         return defaults.get(key, 0)
 
     @property
-    def available(self) -> bool:
-        """Return if entity is available."""
-        return self.coordinator.last_update_success
-
-    @property
-    def device_info(self):
-        """Return device information."""
-        return self.coordinator.device_info
-
-    @property
-    def native_value(self):
+    def native_value(self) -> float | None:
         """(#1354) The battery size is ONE stored setting
         (``battery_capacity_kwh``); this entity and the options flow both
         write it. Unset, the entity showed its own default (15) while SEM
@@ -792,7 +791,11 @@ class SEMNumberEntity(CoordinatorEntity, NumberEntity):
                 stored = float(stored) if stored not in (None, "") else None
             except (TypeError, ValueError):
                 stored = None
-            if stored is None or stored <= 0:
+            # (#1518) …and the one from Home Assistant's Energy settings,
+            # which counts while the stored size is the one nobody set
+            from_energy = getattr(self.coordinator, "energy_settings_battery_kwh", None)
+            if stored is None or stored <= 0 or (
+                    callable(from_energy) and isinstance(from_energy(), float)):
                 try:
                     used = float(getattr(self.coordinator, "battery_capacity_kwh", 0) or 0)
                 except (TypeError, ValueError):
@@ -833,7 +836,7 @@ class SEMNumberEntity(CoordinatorEntity, NumberEntity):
         _LOGGER.info(f"Updated {self.entity_description.key} to {value}")
 
 
-class SEMPerChargerNumber(CoordinatorEntity, NumberEntity):
+class SEMPerChargerNumber(SEMEntity, NumberEntity):
     """Per-charger number entity that stores its value in the charger's config dict (#193).
 
     The translation key is the **bare** ``config_key``, not ``description.key``.
@@ -850,7 +853,7 @@ class SEMPerChargerNumber(CoordinatorEntity, NumberEntity):
     the friendly name translatable.
     """
 
-    _attr_has_entity_name = True
+    _platform_domain = "number"
     _attr_entity_category = EntityCategory.CONFIG
 
     def __init__(
@@ -865,48 +868,51 @@ class SEMPerChargerNumber(CoordinatorEntity, NumberEntity):
         default: float | None = None,
     ) -> None:
         """Initialize per-charger number entity."""
-        super().__init__(coordinator)
+        super().__init__(coordinator, description, charger_id=charger_id)
         self._factory_default = default
         self._set_here = False
-        self.entity_description = description
         self._attr_unique_id = f"{entry.entry_id}_{description.key}"
         self._attr_translation_key = config_key
         self._attr_translation_placeholders = {"charger": charger_name}
         self._attr_suggested_object_id = f"sem_{description.key}"
-        self.entity_id = f"number.sem_{description.key}"
         self._entry = entry
         self._charger_id = charger_id
         self._config_key = config_key
         self._attr_native_value = initial_value
 
     @property
-    def available(self) -> bool:
-        """Return if entity is available."""
-        return self.coordinator.last_update_success
-
-    @property
-    def device_info(self):
-        """Return device information."""
-        return self.coordinator.device_info
-
-    @property
-    def extra_state_attributes(self) -> dict[str, bool]:
-        """(#1321) Whether the value is the owner's own: a stored value that is
-        not the factory default, or one written here. The card shows an
-        unset default as unknown ("Up to full"), not as a measured size."""
+    def extra_state_attributes(self) -> dict[str, bool] | None:
+        """(#1321) Whether the value is the owner's own: one SEM uses that is
+        not the factory value, or one written here. The card shows an unset
+        default as unknown ("Up to full"), not as a measured size. (#1455) A
+        number with no factory value (``OWNER_VALUE_FACTORY``) makes no claim."""
+        if self._factory_default is None:
+            return None
         return {"set_by_user": self._set_here or self._stored_as_owner()}
 
     def _stored_as_owner(self) -> bool:
         """(#1321) The owner wrote it (a stored flag, set with the value), or
-        a stored value differs from the default. A stored default alone is
-        what the setup form writes for everyone, so it stays unknown."""
-        chargers = (getattr(self.coordinator, "config", None) or {}).get("ev_chargers") or []
+        the value SEM uses differs from the factory value. The factory value
+        alone is what the setup form writes for everyone, so it stays unknown.
+
+        (#1455) The value SEM uses is the one ``car_setting`` reads: this
+        charger's own, else the flat key. It is compared with the factory
+        value, never with a default built from the stored value itself (that
+        compare always said "same", so a saved 81 kWh read "not set")."""
+        config = getattr(self.coordinator, "config", None) or {}
+        chargers = config.get("ev_chargers") or []
+        # the entry this entity was built from: the build names an id-less one "ev_charger"
         mine = next((c for c in chargers
-                     if isinstance(c, dict) and c.get("id") == self._charger_id), {})
+                     if isinstance(c, dict) and c.get("id", "ev_charger") == self._charger_id), {})
         if mine.get(f"{self._config_key}_by_owner"):
             return True
-        stored = mine.get(self._config_key)
-        return stored is not None and stored != self._factory_default
+        used = _first_set(mine.get(self._config_key), config.get(self._config_key))
+        if used is None:
+            return False
+        try:
+            return float(used) != float(self._factory_default)  # type: ignore[arg-type]  # a None raises and is caught below
+        except (TypeError, ValueError):
+            return False
 
     async def async_set_native_value(self, value: float) -> None:
         """Update the per-charger setting value."""
@@ -930,7 +936,7 @@ class SEMPerChargerNumber(CoordinatorEntity, NumberEntity):
         )
 
 
-class SEMPerBatteryNumber(CoordinatorEntity, NumberEntity):
+class SEMPerBatteryNumber(SEMEntity, NumberEntity):
     """Per-battery reserve-SOC NUMBER (#523), persisted positionally into
     the ``battery_reserve_socs`` list key (idx-aligned to
     ``battery_power_list``).
@@ -939,7 +945,7 @@ class SEMPerBatteryNumber(CoordinatorEntity, NumberEntity):
     — writes through :func:`persist_per_battery_option` (no reload).
     """
 
-    _attr_has_entity_name = True
+    _platform_domain = "number"
     _attr_entity_category = EntityCategory.CONFIG
 
     def __init__(
@@ -947,34 +953,24 @@ class SEMPerBatteryNumber(CoordinatorEntity, NumberEntity):
         coordinator: SEMCoordinator,
         description: NumberEntityDescription,
         entry: ConfigEntry,
-        idx: int,
+        idx: int | None,
         count: int,
         initial_value: float | None,
         *,
         slot_list: str = "battery_reserve_socs",
         translation: str = "battery_reserve_soc",
-        name: str = "Reserve SOC",
     ) -> None:
-        super().__init__(coordinator)
-        self.entity_description = description
+        super().__init__(coordinator, description, battery_id=f"b{idx + 1}" if idx is not None else None)
         self._list_key = slot_list
         self._attr_unique_id = f"{entry.entry_id}_{description.key}"
+        # (#1523) the name comes from strings.json ("Reserve SOC",
+        # "Capacity"), so it is translated; the entity id does not use it
         self._attr_translation_key = translation
-        self._attr_name = name
         self._attr_suggested_object_id = f"sem_{description.key}"
-        self.entity_id = f"number.sem_{description.key}"
         self._entry = entry
         self._idx = idx
         self._count = count
         self._attr_native_value = initial_value
-
-    @property
-    def available(self) -> bool:
-        return self.coordinator.last_update_success
-
-    @property
-    def device_info(self):
-        return self.coordinator.device_info
 
     async def async_set_native_value(self, value: float) -> None:
         """Persist the reserve SOC (no reload). ``idx is None`` is the

@@ -24,7 +24,7 @@ def _verdicts(**kw):
     base = dict(now=NOW, tariff_level="normal", upcoming=[], export_rate=0.075, export_rate_known=True,
                 export_guard_enabled=False, house_sink_enabled=False,
                 morning_window_enabled=False, departure=None, morning_hours=2.0,
-                forecast_refills_pack=False, pacing_horizon_end=None)
+                forecast_refills_pack=False)
     base.update(kw)
     return sink_verdicts(**base)
 
@@ -98,31 +98,22 @@ class TestNextClosedWindow:
         assert next_closed_window(NOW, ups) == (NOW.replace(hour=13), NOW.replace(hour=14))
 
 
-class TestBatteryHeadroom:
-    def test_held_when_a_closed_window_starts_inside_the_pacing_horizon(self):
-        ups = [_pp(12, "normal"), _pp(15, "negative"), _pp(16, "negative")]
-        v = _verdicts(upcoming=ups, export_guard_enabled=True,
-                      pacing_horizon_end=NOW.replace(hour=19))
-        assert v["battery"].state == HELD
-        assert v["battery"].until == NOW.replace(hour=15)
+class TestBattery:
+    def test_the_battery_sink_is_always_open(self):
+        """(#1529) Nothing holds battery headroom any more: charge pacing,
+        the only reader of the old "hold headroom" value, is removed."""
+        closing_soon = [_pp(12, "normal"), _pp(15, "negative"), _pp(16, "negative")]
+        for kw in ({}, {"export_guard_enabled": True},
+                   {"export_guard_enabled": True, "export_rate_known": False}):
+            v = _verdicts(upcoming=closing_soon, **kw)
+            assert v["battery"].state == OPEN, kw
+            assert v["battery"].until is None, kw
+            assert "headroom" not in v["battery"].reason
 
-    def test_open_when_the_closed_window_is_past_the_horizon(self):
-        ups = [_pp(20, "negative")]
-        v = _verdicts(upcoming=ups, export_guard_enabled=True,
-                      pacing_horizon_end=NOW.replace(hour=19))
-        assert v["battery"].state == OPEN
-
-    def test_open_when_the_guard_is_off(self):
-        """No guard, no closure to hold headroom for — #926 rides on #955."""
-        ups = [_pp(15, "negative")]
-        v = _verdicts(upcoming=ups, pacing_horizon_end=NOW.replace(hour=19))
-        assert v["battery"].state == OPEN
-
-    def test_open_when_the_price_is_unknown(self):
-        ups = [_pp(15, "negative")]
-        v = _verdicts(upcoming=ups, export_guard_enabled=True, export_rate_known=False,
-                      pacing_horizon_end=NOW.replace(hour=19))
-        assert v["battery"].state == OPEN
+    def test_the_old_input_is_gone(self):
+        import inspect
+        assert "pacing_horizon_end" not in inspect.signature(
+            sink_verdicts).parameters
 
 
 class TestHouse:
@@ -185,7 +176,6 @@ class TestTheDictIsComplete:
         """The inert default: no switch on ⇒ no sink ever HELD or CLOSED."""
         for level in ("negative", "cheap", "normal", "expensive", None):
             v = _verdicts(tariff_level=level, upcoming=[_pp(13, "negative")],
-                          pacing_horizon_end=NOW.replace(hour=19),
                           departure=NOW + timedelta(hours=1), forecast_refills_pack=True)
             assert {sv.state for sv in v.values()} == {OPEN}, level
 

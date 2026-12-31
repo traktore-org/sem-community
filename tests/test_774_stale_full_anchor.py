@@ -59,11 +59,15 @@ class TestTheMeterRefutesTheAnchor:
         assert plan_car_fullness(det) is None  # no opinion → the plan asks
 
     def test_rounding_noise_does_not_unseat_a_real_anchor(self) -> None:
-        """A genuinely full pack trickling a few Wh keeps its reference."""
+        """A genuinely full pack trickling a few Wh keeps its reference.
+        (#1470) The anchor survives; "full" as a decision now needs this
+        plug-in's own evidence, so it reads not full after the unplug."""
         det = _full_car()
         _deliver(det, 0.05, cycles=5)
 
-        assert det.still_full is True
+        assert det._soc_anchored is True
+        assert det._energy_since_full < 0.1
+        assert det.still_full is False
 
     def test_a_real_deficit_is_spent_before_the_anchor_is_questioned(self) -> None:
         """The normal charge: 5 kWh into a pack believed 15 kWh empty walks

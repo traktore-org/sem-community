@@ -10,7 +10,7 @@ So the arc's one model is a per-cycle verdict per destination a kWh can take:
     CLOSED — it may not; for the grid this is ENFORCED by the export guard
 
 Computed ONCE per cycle here, threaded into ``FleetCycleState``, and consumed
-by the routers (surplus, decide_battery, pacing, the plan). No consumer
+by the routers (surplus, decide_battery, the plan). No consumer
 re-derives a verdict from a price. Pure: no hass, no clock of its own.
 
 An UNKNOWN price is OPEN, never CLOSED (#925, class 86): "I could not ask" is
@@ -21,10 +21,14 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
-from typing import Any, Callable, Dict, Optional, Tuple
+from typing import Any, Callable, Dict, Optional, Tuple, TYPE_CHECKING, cast
+from collections.abc import Mapping
 from .price_view import CHEAP_WORDS, answer_for_level  # (#1372)
 from ..tariff.value_layer import DEFAULT_EXPORT_VALUE_THRESHOLD, export_not_worth
 from . import reason_codes as RC
+
+if TYPE_CHECKING:
+    from .battery_adapters.base import BatteryControlAdapter
 
 OPEN = "open"
 HELD = "held"
@@ -50,18 +54,64 @@ class SinkVerdict:
     reason_params: Dict[str, Any] = field(default_factory=dict, compare=False)
 
     def to_dict(self) -> Dict[str, Any]:
-        return {"sink": self.sink, "state": self.state, "reason": self.reason,
-                "until": self.until.isoformat() if self.until else None}
+        out = {"sink": self.sink, "state": self.state, "reason": self.reason,
+               "until": self.until.isoformat() if self.until else None}
+        # (#1362) why, for a card that words one hold apart from the next;
+        # the house only, and left out when it names no code: every other
+        # verdict reads as before
+        if self.reason_code and self.sink == "house":
+            out["code"] = self.reason_code
+        return out
 
 
-def house_keeps_pack(house_sink_enabled: bool, cheap: bool) -> bool:
+def keep_full_tonight(enabled: bool, sun_refills_pack: Optional[bool]) -> bool:
+    """(#1439) Keep the battery full until the cheap hours end: the switch is
+    on and the coming sun does NOT refill the pack (``False``, or no forecast
+    to ask). When the sun refills it anyway the house may use it in the cheap
+    hours, and the sun fills the room again. Computed once per cycle by the
+    coordinator and handed to the live verdict and to the plan."""
+    return bool(enabled) and sun_refills_pack is not True
+
+
+def keeps_for_dear_hour(rate_cheap: bool, level_cheap: bool,
+                        sun_fits: Optional[bool]) -> bool:
+    """(#1362) An hour at the tariff's cheap RATE on a day that holds one
+    price: a weekend under a two-rate tariff. The day has no
+    dearer hour, so its level is "flat" (#994) and the pack fed the house
+    at the cheap rate, then stood empty on Monday morning at the dear one.
+
+    Kept when a dearer hour comes (the tariff has one: it has a cheap rate)
+    and the sun that arrives before it still fits into the pack
+    (``dear_hold.sun_fits_pack``, tracked once per cycle as ``DearHold``). An
+    unread forecast keeps nothing: exactly as before. A tariff with one
+    rate has no cheap rate, so it never waits (#994 stays fixed). An hour
+    whose own day calls it cheap is the #879 hold, not this one."""
+    return bool(rate_cheap) and not bool(level_cheap) and sun_fits is True
+
+
+def house_keeps_pack(house_sink_enabled: bool, cheap: bool,
+                     keep_full: bool = False) -> bool:
     """(#879) When the house sink keeps the pack: the switch is on and the
     hour is cheap. (#1362) ONE rule for two readers: the live verdict below
     and the plan's battery walk (``energy_planner.build_night_ledger``).
     The plan let the pack cover the house in a cheap hour the live rule
     kept it in, so the Plan card showed "battery to the house" while SEM
-    held the battery and the house bought from the grid."""
-    return bool(house_sink_enabled) and bool(cheap)
+    held the battery and the house bought from the grid.
+
+    (#1439) ``keep_full`` (``keep_full_tonight``) keeps it the same way in a
+    cheap hour; the first hour that is not cheap ends the hold."""
+    return (bool(house_sink_enabled) or bool(keep_full)) and bool(cheap)
+
+
+def keeps_full_by_charge(adapter: BatteryControlAdapter, config: Mapping[str, Any] | None = None) -> bool:
+    """(#1439) A pack SEM cannot cap but whose grid charge sets a target
+    number (a backup reserve): its charge settings can stay on
+    to keep it full. The charge path's own writes, nothing new."""
+    if adapter is None or not getattr(adapter, "supports_forced_charge", False):
+        return False
+    cfg = config if isinstance(config, dict) else (
+        getattr(adapter, "config", None) or {})
+    return bool(str(cfg.get("battery_target_soc_entity") or "").strip())
 
 
 #: (#1362) the battery modes whose decision reaches the house sink's hold
@@ -69,7 +119,7 @@ def house_keeps_pack(house_sink_enabled: bool, cheap: bool) -> bool:
 _HOLD_MODES = ("auto", "self_consumption", "allow_arbitrage")
 
 
-def plan_house_sink(config, adapters=None) -> bool:
+def plan_house_sink(config: Mapping[str, Any], adapters: Any = None, keep_full: bool = False) -> bool:
     """(#1362) Does the plan keep the pack in cheap hours? The switch is on,
     every battery's mode reaches the hold, and every battery SEM has a
     control for can take a 0 W limit. A pack SEM leaves to the inverter
@@ -77,10 +127,32 @@ def plan_house_sink(config, adapters=None) -> bool:
     select, a hold refused lately) is not held live, so a fleet with one
     such pack is planned as before (the walk is fleet-wide). ``adapters``:
     the battery controls by id; none built yet (the first cycles) is no
-    gap."""
+    gap.
+
+    (#1439) ``keep_full`` (``keep_full_tonight``) keeps the pack too; then a
+    pack that cannot take a 0 W limit is still held when its grid charge
+    sets a target number (``keeps_full_by_charge``)."""
     cfg = config or {}
-    if not bool(cfg.get("battery_house_sink_enabled", False)):
+    sink = bool(cfg.get("battery_house_sink_enabled", False))
+    if not (sink or keep_full):
         return False
+    return _fleet_holds(cfg, adapters, keep_full=keep_full)
+
+
+def plan_peak_hold(config: Any, adapters: Any = None) -> bool:
+    """(#970, #1460) Does the plan keep the pack for the peak limit? The
+    switch is on and the fleet can be held the way the house sink is
+    (``_fleet_holds``): a pack SEM leaves to the inverter, drives by hand or
+    cannot cap is not held live, so it is not planned held."""
+    cfg = config or {}
+    if not bool(cfg.get("battery_peak_hold_enabled", False)):
+        return False
+    return _fleet_holds(cfg, adapters, keep_full=False)
+
+
+def _fleet_holds(cfg: Mapping[str, Any], adapters: Any, *, keep_full: bool) -> bool:
+    """Every battery's mode reaches the live hold and every battery SEM has
+    a control for can take a 0 W limit (or, keeping full, set a target)."""
     one = cfg.get("battery_mode") or "auto"
     modes = cfg.get("battery_modes")
     if not isinstance(modes, (list, tuple)) or not modes:
@@ -94,28 +166,30 @@ def plan_house_sink(config, adapters=None) -> bool:
         except Exception:  # noqa: BLE001 — a control that cannot say cannot hold
             return False
         if isinstance(gap, str) and gap:
+            if keep_full and keeps_full_by_charge(adapter):
+                continue
             return False
     return True
 
 
-def _money(v) -> str:
+def _money(v: Any) -> str:
     """(#1174) A per-kWh value as the sentence shows it: up to 3 decimals."""
     return f"{round(float(v), 3):g}"
 
 
-class _Verdicts(dict):
+class _Verdicts(dict[str, Any]):
     """A plain dict with one convenience for readers and tests."""
 
     def state_of(self, sink: str) -> str:
-        return self[sink].state
+        return cast(str, self[sink].state)
 
 
-def _level(p) -> str:
+def _level(p: Any) -> str:
     lv = getattr(p, "level", None)
     return str(getattr(lv, "value", lv) or "").lower()
 
 
-def next_closed_window(now: datetime, upcoming,
+def next_closed_window(now: datetime, upcoming: Any,
                        closed_at: Optional[Callable[[datetime], bool]] = None,
                        ) -> Optional[Tuple[datetime, datetime]]:
     """The first run of NEGATIVE slots at or after ``now`` as ``(start, end)``.
@@ -136,6 +210,8 @@ def next_closed_window(now: datetime, upcoming,
     gaps = [b.timestamp - a.timestamp for a, b in zip(pts, pts[1:], strict=False)
             if b.timestamp > a.timestamp]
     slot = min(gaps) if gaps else timedelta(hours=1)
+    start: Any
+    end: Any
     start = end = None
     for p in pts:
         if p.timestamp + slot <= now:
@@ -174,6 +250,25 @@ def peak_hold_target_w(verdict: Any) -> Optional[float]:
         return None
 
 
+def peak_hold_keeps(*, dear: bool, target_w: Optional[float],
+                    pack_soc: Optional[float], release_soc: float,
+                    sun_refills_pack: Optional[bool], released: bool) -> bool:
+    """(#970, #1460) THE peak-hold rule, for both readers: the live house
+    verdict below and the plan's battery walk (``build_night_ledger``). The
+    plan ignored the hold, so the Plan card showed the pack covering the
+    house while SEM kept it and the house bought.
+
+    Keeps the pack: a limit is set, the hour is not dear, the pack level was
+    read, and the pack is not high with the coming sun (or no forecast)
+    to let it go. The live verdict also needs this quarter hour's import
+    budget; a plan slot has none yet, so that is a live-only check."""
+    if target_w is None or float(target_w) <= 0.0 or dear or pack_soc is None:
+        return False
+    mark = float(release_soc) - (PEAK_HOLD_RELEASE_BAND_SOC if released else 0.0)
+    return not (float(pack_soc) >= mark
+                and (sun_refills_pack is None or sun_refills_pack is True))
+
+
 def peak_hold_verdict(*, level: str, target_w: Optional[float],
                       allowance_known: bool, pack_soc: Optional[float], release_soc: float,
                       sun_refills_pack: Optional[bool], released: bool) -> SinkVerdict:
@@ -202,15 +297,19 @@ def peak_hold_verdict(*, level: str, target_w: Optional[float],
         return SinkVerdict("house", OPEN,
                            "battery level not read — not holding on a guess",
                            reason_params={"peak_hold": "unread"})
-    mark = float(release_soc) - (PEAK_HOLD_RELEASE_BAND_SOC if released else 0.0)
-    if float(pack_soc) >= mark and sun_refills_pack is None:
-        # No forecast to wait for: a pack above its buffer is spendable.
-        return SinkVerdict(
-            "house", OPEN,
-            f"battery at {float(pack_soc):.0f}%, above its buffer, and no "
-            "solar forecast to wait for — the pack covers the house",
-            reason_params={"peak_hold": "released"})
-    if float(pack_soc) >= mark and sun_refills_pack is True:
+    if not peak_hold_keeps(
+            dear=False, target_w=target_w, pack_soc=pack_soc,
+            release_soc=release_soc, sun_refills_pack=sun_refills_pack,
+            released=released):
+        # (#1460) the one rule above let it go: a high pack, and the sun
+        # refills it or there is no forecast to wait for
+        if sun_refills_pack is None:
+            # No forecast to wait for: a pack above its buffer is spendable.
+            return SinkVerdict(
+                "house", OPEN,
+                f"battery at {float(pack_soc):.0f}%, above its buffer, and no "
+                "solar forecast to wait for — the pack covers the house",
+                reason_params={"peak_hold": "released"})
         return SinkVerdict(
             "house", OPEN,
             f"battery at {float(pack_soc):.0f}% and the coming sun refills it "
@@ -224,13 +323,12 @@ def peak_hold_verdict(*, level: str, target_w: Optional[float],
                                       "target_w": float(target_w)})
 
 
-def sink_verdicts(*, now: datetime, tariff_level: Optional[str], upcoming,
+def sink_verdicts(*, now: datetime, tariff_level: Optional[str], upcoming: Any,
                   export_rate: Optional[float], export_rate_known: bool,
                   export_guard_enabled: bool,
                   house_sink_enabled: bool, morning_window_enabled: bool,
                   departure: Optional[datetime], morning_hours: float,
                   forecast_refills_pack: bool,
-                  pacing_horizon_end: Optional[datetime],
                   export_threshold: float = DEFAULT_EXPORT_VALUE_THRESHOLD,
                   export_at: Optional[Callable[[datetime], Any]] = None,
                   peak_hold_enabled: bool = False,
@@ -240,6 +338,12 @@ def sink_verdicts(*, now: datetime, tariff_level: Optional[str], upcoming,
                   peak_hold_release_soc: float = 75.0,
                   sun_refills_pack: Optional[bool] = False,
                   peak_hold_released: bool = False,
+                  keep_full: bool = False,
+                  rate_cheap: bool = False,
+                  sun_fits: Optional[bool] = None,
+                  dear_from: Optional[datetime] = None,
+                  saved_for_dearer: bool = False,
+                  dearer_from: Optional[datetime] = None,
                   ) -> Dict[str, SinkVerdict]:
     """One verdict per sink. Unknown is OPEN, never CLOSED.
 
@@ -247,6 +351,12 @@ def sink_verdicts(*, now: datetime, tariff_level: Optional[str], upcoming,
     ``export_not_worth`` says so against ``export_threshold``. ``export_at``
     (the value per slot) moves the closed window onto the same rule; without
     it the window follows the NEGATIVE level, as before.
+
+    (#1506) ``saved_for_dearer``: the pack cannot cover every hour until the
+    sun refills it and this hour is cheaper than the ones it reaches
+    (``save_for_dear.SaveForDear.saves``); ``dearer_from``: the hour it
+    waits for. Read only with the house sink on, and only where neither
+    the cheap-hour hold nor the peak hold has answered.
     """
     level = str(tariff_level or "").lower()
     out: _Verdicts = _Verdicts()
@@ -260,9 +370,9 @@ def sink_verdicts(*, now: datetime, tariff_level: Optional[str], upcoming,
     # At the default 0.0 that is the old ``< 0.0`` — zero still exports.
     export_negative = readable and bool(export_not_worth(export_rate, export_threshold))
 
-    def _value_closed_at(ts) -> bool:
+    def _value_closed_at(ts: datetime) -> bool:
         try:
-            return bool(export_not_worth(export_at(ts), export_threshold))
+            return bool(export_not_worth(export_at(ts), export_threshold))  # type: ignore[misc]  # used only when export_at is given
         except Exception:  # noqa: BLE001 — an unread slot is OPEN
             return False
     win = (next_closed_window(
@@ -296,13 +406,10 @@ def sink_verdicts(*, now: datetime, tariff_level: Optional[str], upcoming,
             until=win[0] if win else None,
             reason_code=RC.EXPORT_RELEASED)
 
-    # battery — HELD headroom when a CLOSED window starts inside the pacing horizon (#926)
-    if win and pacing_horizon_end is not None and win[0] < pacing_horizon_end:
-        out["battery"] = SinkVerdict(
-            "battery", HELD, "hold headroom — the meter closes before the day ends",
-            until=win[0])
-    else:
-        out["battery"] = SinkVerdict("battery", OPEN, "fill as the day model says")
+    # battery — always OPEN. (#1529) It was HELD ("hold headroom") when a
+    # CLOSED window started before the day's sun ended (#926); only charge
+    # pacing acted on that, and it is removed, so nothing holds any more.
+    out["battery"] = SinkVerdict("battery", OPEN, "fill as the day model says")
 
     # house — spent on the house in EXPENSIVE hours, kept in CHEAP/NEGATIVE ones (#879)
     # (#970) …and, by its own switch, kept for the peak limit: the house buys
@@ -316,11 +423,43 @@ def sink_verdicts(*, now: datetime, tariff_level: Optional[str], upcoming,
         allowance_known=peak_allowance_known, pack_soc=pack_soc,
         release_soc=peak_hold_release_soc, sun_refills_pack=sun_refills_pack,
         released=peak_hold_released) if peak_hold_enabled else None)
-    if house_keeps_pack(house_sink_enabled, answer_for_level(level).is_cheap):
+    _cheap = answer_for_level(level).is_cheap
+    # (#1362) a cheap-rate hour on a one-price day, with a dearer hour ahead
+    _wait = keeps_for_dear_hour(rate_cheap, _cheap, sun_fits)
+    if house_keeps_pack(house_sink_enabled, _cheap or _wait, keep_full):
+        # (#1439) kept by "keep full until the cheap hours end" alone: its
+        # own sentence, so the row says why the pack waits
+        _kf = bool(keep_full) and not house_sink_enabled
+        _hour = (("cheap rate until " + dear_from.strftime("%a %d.%m %H:%M"))
+                 if dear_from is not None else "cheap rate, a dearer hour ahead"
+                 ) if _wait else f"{level} hour"
         out["house"] = SinkVerdict(
-            "house", HELD, f"{level} hour — let the house import, keep the pack")
+            "house", HELD,
+            (f"{_hour}, little sun coming — keep the battery full until "
+             "the cheap hours end") if _kf else
+            f"{_hour} — let the house import, keep the pack",
+            # The Plan card reads ``until`` (and the code) to say "cheap
+            # rate until Monday 06:00". A tariff that cannot name the hour
+            # (a holiday read from a sensor) leaves it empty.
+            until=dear_from if _wait else None,
+            reason_code=(RC.BATTERY_KEEP_FULL if _kf
+                         else RC.BATTERY_KEPT_FOR_DEAR if _wait else ""))
     elif _peak is not None:
         out["house"] = _peak
+    elif house_sink_enabled and saved_for_dearer:
+        # (#1506) the house sink's own hold, after the two above: "keep
+        # full" alone never starts it, and the peak hold keeps its answer.
+        # CAUSE: `saved_for_dearer` is this cycle's `SaveForDear.saves` for
+        # the price now: half the house's expected need until the sun covers
+        # it is more than the pack holds above its reserve, and this price
+        # is under the cut; `dearer_from` is the next slot at the cut.
+        _from = ("dearer hours from " + dearer_from.strftime("%H:%M")
+                 if dearer_from is not None else "dearer hours ahead")
+        out["house"] = SinkVerdict(
+            "house", HELD,
+            f"{_from} and the pack is too small for them all — let the "
+            "house import, keep the pack",
+            until=dearer_from, reason_code=RC.BATTERY_SAVED_FOR_DEARER)
     elif not house_sink_enabled:
         out["house"] = SinkVerdict(
             "house", OPEN, "house sink off — inverter self-consumption rule")

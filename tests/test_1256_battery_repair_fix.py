@@ -13,7 +13,7 @@ new battery with nothing set. Now:
 """
 from __future__ import annotations
 
-import importlib.util
+from custom_components.solar_energy_management.tests import ha_plugin
 from unittest.mock import patch
 
 import pytest
@@ -38,10 +38,10 @@ from custom_components.solar_energy_management.ha_energy_reader import (
     EnergyDashboardConfig,
 )
 
-_HAS_PHACC = importlib.util.find_spec("pytest_homeassistant_custom_component") is not None
+_HAS_PHACC = ha_plugin.SPEC is not None
 real_ha = pytest.mark.skipif(
     not _HAS_PHACC,
-    reason="pytest-homeassistant-custom-component not installed; CI runs these",
+    reason="no Home Assistant test plugin installed; CI runs these",
 )
 
 A, B = "sensor.pack_a_power", "sensor.pack_b_power"
@@ -221,7 +221,7 @@ def test_a_replacement_keeps_its_list_slot():
 # ── the Repair, end to end ─────────────────────────────────────────────────
 
 def _entry(hass, **options):
-    from pytest_homeassistant_custom_component.common import MockConfigEntry
+    from custom_components.solar_energy_management.tests.ha_plugin import MockConfigEntry
     entry = MockConfigEntry(domain=DOMAIN, data={}, options=options)
     entry.add_to_hass(hass)
     return entry

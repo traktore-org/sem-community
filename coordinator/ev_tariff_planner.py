@@ -24,7 +24,8 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
-from typing import Optional
+from typing import Optional, Any, cast
+from collections.abc import Callable, Sequence
 from .price_view import LEVEL_RANK, answer_for_level  # (#1372)
 
 
@@ -78,7 +79,7 @@ class NightChargePlan:
     # measured, or measured on another phase count) and the nameplate W/A.
     # The departure wait proves itself with this same model, because the
     # floor is what charges when a wait fails.
-    wpa_table: Optional[dict] = None
+    wpa_table: Optional[dict[int, float]] = None
     watts_per_amp: float = 0.0
     hours_to_deadline: Optional[float] = None
     remaining_kwh: float = 0.0
@@ -163,7 +164,7 @@ def window_charge_end(departure: Optional[datetime],
                             window_start + timedelta(days=1), finish_by_departure)
 
 
-def _measured_amps(wpa_table, watts: float, watts_per_amp: float,
+def _measured_amps(wpa_table: dict[int, float], watts: float, watts_per_amp: float,
                    max_amps: int) -> int:
     """(#1415) The smallest setpoint whose measured draw reaches ``watts``;
     ``max_amps`` when none does. Above the measured range the nameplate
@@ -190,7 +191,7 @@ def _hours_between(start: datetime, end: datetime) -> float:
     return (end - start).total_seconds() / 3600.0
 
 
-def _is_expensive(level) -> bool:
+def _is_expensive(level: Any) -> bool:
     """``PriceLevel`` or its string value → is this an hour to hold through?
 
     (#994) One vocabulary: ``price_signal`` owns which words are dear, so
@@ -209,7 +210,7 @@ _LEVEL_RANK = LEVEL_RANK      # (#1372) the price view's order of the words
 UNPRICED_RANK = 10 ** 6
 
 
-def _rank(level) -> int:
+def _rank(level: Any) -> int:
     name = str(getattr(level, "value", level) or "").lower()
     if not name:
         return UNPRICED_RANK
@@ -217,7 +218,7 @@ def _rank(level) -> int:
 
 
 def affordable_start(now: datetime, deadline: datetime, need_kwh: float,
-                     rate_kw: float, level_at) -> Optional[datetime]:
+                     rate_kw: float, level_at: Callable[[datetime], Any], edges: Sequence[Any] = ()) -> Optional[datetime]:
     """(#967) When a cheap-hours charge that is not yet planned should start.
 
     Walks the hours between ``now`` and ``deadline`` and keeps the ones that
@@ -237,20 +238,26 @@ def affordable_start(now: datetime, deadline: datetime, need_kwh: float,
 
     Never earlier than ``now``; whole minutes, because the plan strip and the
     card strip both drop seconds and must name the same moment. Pure: no
-    clock, no provider, no config. Hour edges are the tariff's own (2.0TD,
-    Nord Pool and EPEX all change on the hour); the slot holding ``now``
-    contributes only what is left of it.
+    clock, no provider, no config. The slot holding ``now`` contributes
+    only what is left of it.
+
+    (#1456) Hours are cut where the level changes inside them (``edges``,
+    sorted, from ``day_ledger.tariff_edges``). 2.0TD and hourly spot
+    markets change on the hour, but a calendar's off-peak may end at 06:30
+    and a 15-minute market changes each quarter. Read at the hour's start,
+    such an hour counted its dear half as cheap.
     """
     if need_kwh <= 0.0 or rate_kw <= 0.0 or deadline <= now:
         return None
+    from .day_ledger import next_slot_end
     slots = []
-    t = now.replace(minute=0, second=0, microsecond=0)
+    t = now
     while t < deadline:
-        s_start, s_end = max(t, now), min(t + timedelta(hours=1), deadline)
+        s_end = next_slot_end(t, deadline, 3600, edges)
         level = level_at(t)
-        if s_end > s_start and not _is_expensive(level):
-            slots.append((s_start, s_end, _rank(level)))
-        t += timedelta(hours=1)
+        if s_end > t and not _is_expensive(level):
+            slots.append((t, s_end, _rank(level)))
+        t = s_end
     if not slots:
         return None
     need_h = need_kwh / rate_kw
@@ -268,7 +275,7 @@ def affordable_start(now: datetime, deadline: datetime, need_kwh: float,
         span_h = (s_end - s_start).total_seconds() / 3600.0
         if span_h >= remaining_h:
             latest = s_end - timedelta(hours=remaining_h)
-            return latest.replace(second=0, microsecond=0)
+            return cast("Optional[datetime]", latest.replace(second=0, microsecond=0))
         remaining_h -= span_h
     return None
 
@@ -284,12 +291,13 @@ def plan_night_charge(
     night_end: Optional[str] = None,
     tariff_optimized: bool = False,
     peak_managed_amps: Optional[int] = None,
-    level_at=None,
+    level_at: Callable[[datetime], Any] | None = None,
     deadline_at: Optional[datetime] = None,
     night_start: Optional[str] = None,
     finish_by_departure: bool = False,
     night_over: bool = False,
-    wpa_table=None,
+    wpa_table: dict[int, float] | None = None,
+    level_edges: Sequence[Any] = (),
 ) -> NightChargePlan:
     """Decide this cycle's night-charging action for one charger.
 
@@ -325,6 +333,9 @@ def plan_night_charge(
             had to rise in the last half hour. The night is unchanged. The
             caller passes it only when it was measured on the phases
             ``watts_per_amp`` counts; the plan keeps both (review 3).
+        level_edges: (#1456) where the tariff changes inside an hour,
+            sorted (``day_ledger.tariff_edges``), so ``affordable_start``
+            does not read a half-dear hour by its start.
         peak_managed_amps: Realistic current (A) the charger can sustain under
             the peak limit given expected (average) home consumption, clamped to
             [min, max]. This is the rate non-forcing night charging actually runs
@@ -450,7 +461,8 @@ def plan_night_charge(
     if (tariff_optimized and level_at is not None and charge_end is not None
             and plan.reachable and not plan.deadline_active):
         start = affordable_start(
-            now, charge_end, remaining_to_min_kwh, effective_rate_kw, level_at)
+            now, charge_end, remaining_to_min_kwh, effective_rate_kw, level_at,
+            level_edges)
         if start is not None and start > now and _is_expensive(level_at(now)):
             plan.should_wait_for_cheap = True
             plan.next_cheap_start = start

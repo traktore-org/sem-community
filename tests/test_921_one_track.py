@@ -8,8 +8,8 @@ sites, and an observer surface where they clobbered each other under one key
 — which is how the cut came out invisible on .175.
 
 **What this file claims, and what it does not.** SEM does NOT have a single
-universal rule that every write goes through a decide layer: ``charge_pacing``
-and ``load_management`` call services directly today, and a ruflo review
+universal rule that every write goes through a decide layer:
+``load_management`` calls services directly today, and a ruflo review
 refuted that broader framing when this arc first asserted it. The claim here
 is narrower and true: the two axes that share the battery adapters — the
 battery itself and the house's meter limit — each have ONE producer of their

@@ -259,6 +259,8 @@ def shedder(mock_hass):
         discovery.return_value = disc
         lm = LoadManagementCoordinator(mock_hass, entry)
         lm._device_discovery = disc
+        # (#1460) a legacy row is switched through ``_send``, the one seam
+        mock_hass.services.async_call = AsyncMock()
         disc.get_device_current_state = MagicMock(
             return_value={"is_on": True, "current_power": BOILER_W})
         state = MagicMock()
@@ -310,7 +312,7 @@ async def test_off_is_not_shed_for_the_peak(shedder):
     _shed_row(shedder, "off")
     await _emergency(shedder)
     assert shedder._devices_shed == []
-    shedder._device_discovery.turn_off_device.assert_not_awaited()
+    shedder.hass.services.async_call.assert_not_awaited()
 
 
 @pytest.mark.asyncio

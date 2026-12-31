@@ -534,7 +534,11 @@ class TestTheLiveGate:
 
 @pytest.mark.unit
 class TestTheCoordinatorPlumbing:
-    def _stamp(self, monkeypatch, *, optimized=True, kwh=6.0):
+    def _stamp(self, monkeypatch, *, optimized=True, kwh=6.0,
+               at="2026-12-02 14:00:00"):
+        # (#1463) the plan reads the clock: pin it, or the test fails
+        # around the morning hours when the night's priced hours are over.
+        from freezegun import freeze_time
         from unittest.mock import MagicMock
         from custom_components.solar_energy_management.coordinator import (
             ev_night_targets,
@@ -553,12 +557,14 @@ class TestTheCoordinatorPlumbing:
             c.setdefault("charge_mode", "solar_plus_cheap")
         fake._export_price_known = (
             lambda: SEMCoordinator._export_price_known(fake))
-        assert SEMCoordinator._shadow_energy_plan(
-            fake, _scheduler(), energy=MagicMock(), power=_power())
+        with freeze_time(at):
+            assert SEMCoordinator._shadow_energy_plan(
+                fake, _scheduler(), energy=MagicMock(), power=_power())
         return fake, SEMCoordinator
 
-    def test_the_stamp_keeps_the_plans_own_hours_per_charger(self, monkeypatch):
-        fake, _ = self._stamp(monkeypatch)
+    @pytest.mark.parametrize("at", ["2026-12-02 14:00:00", "2026-12-02 21:00:00"])
+    def test_the_stamp_keeps_the_plans_own_hours_per_charger(self, monkeypatch, at):
+        fake, _ = self._stamp(monkeypatch, at=at)
         refs = fake._thin_sun_refs["ev_charger"]
         assert isinstance(refs, ThinSunRefs)
         assert refs.dark, "the night's priced hours are the reference"

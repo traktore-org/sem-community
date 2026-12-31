@@ -202,4 +202,4 @@ def test_no_third_party_import():
     src = (Path(__file__).resolve().parent.parent / "utils" / "xlsx.py").read_text()
     imports = {line.split()[1].split(".")[0] for line in src.splitlines()
                if line.startswith(("import ", "from "))}
-    assert imports <= {"__future__", "datetime", "io", "re", "zipfile", "xml"}
+    assert imports <= {"__future__", "datetime", "io", "re", "typing", "zipfile", "xml"}

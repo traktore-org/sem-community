@@ -88,12 +88,15 @@ class TestNoSignal:
         assert not book.yielding("charger:c1")
         assert book.rows()[0]["steered"] is False
 
-    def test_a_picked_signal_that_is_not_there_yet_is_still_not_steered(self):
-        """#1079's restart rule stays: a signal that cannot be read changes
-        nothing. Only a field left empty means "all the time"."""
+    def test_a_picked_signal_that_is_not_there_yet_holds_until_read(self):
+        """(#1479) A picked signal not read yet is not "nobody steers": the
+        yield holds until it is read. Only a field left empty means "all
+        the time"; a read "off" hands the charger back."""
         book = ExternalControlBook()
-        book.update(_hass(), {"charger:c1": Spec(MODE_YIELD, "binary_sensor.x", "")},
-                    0.0, NOW)
+        picked = {"charger:c1": Spec(MODE_YIELD, "binary_sensor.x", "")}
+        book.update(_hass(), picked, 0.0, NOW)
+        assert book.yielding("charger:c1")
+        book.update(_hass(**{"binary_sensor.x": "off"}), picked, 10.0, NOW)
         assert not book.yielding("charger:c1")
 
     def test_a_signal_picked_later_takes_over_after_the_hold(self):
@@ -216,7 +219,7 @@ class TestStartLadderForgotten:
 async def _start(hass, sem_config_entry, mode):
     """The real setup, observer mode off, a car on an always_max charger,
     the charger's mode for another party set to ``mode`` with no signal."""
-    from pytest_homeassistant_custom_component.common import MockConfigEntry
+    from custom_components.solar_energy_management.tests.ha_plugin import MockConfigEntry
     from custom_components.solar_energy_management.const import DOMAIN
     from .test_services_real import _seed_sem_input_sensors, _setup_sem
 
@@ -320,7 +323,7 @@ async def test_the_cards_save_reaches_the_cycle(sem_real_hass, sem_config_entry)
 async def _two_chargers(hass, base, *, left_draw_w):
     """8 kW of sun, a 1 kW house, the left charger yielded (no signal) and
     first in the order, the right one on sun only and plugged in."""
-    from pytest_homeassistant_custom_component.common import MockConfigEntry
+    from custom_components.solar_energy_management.tests.ha_plugin import MockConfigEntry
     from .test_services_real import _seed_sem_input_sensors, _setup_sem
 
     _seed_sem_input_sensors(hass)

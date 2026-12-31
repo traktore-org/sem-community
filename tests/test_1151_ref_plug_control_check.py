@@ -73,7 +73,7 @@ async def _ref_made_before_1142(hass, **change):
     from custom_components.solar_energy_management import (
         build_discovered_charger_storage,
     )
-    from pytest_homeassistant_custom_component.common import MockConfigEntry
+    from custom_components.solar_energy_management.tests.ha_plugin import MockConfigEntry
     from custom_components.solar_energy_management.const import DOMAIN
     await _zaptec(hass, with_limit=False)
     found = [c for c in hd.discover_all_ev_chargers_from_registry(hass)

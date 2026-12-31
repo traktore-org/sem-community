@@ -541,7 +541,8 @@ def test_coordinator_wires_one_cycle_evaluation_and_both_actuation_paths():
         and isinstance(node.func, ast.Name)
         and node.func.id == "filter_charger_decision"
     ]
-    assert len(calls) == 2
+    # (#1462) one charger pipeline: a single charger runs the fleet loop
+    assert len(calls) == 1
     for call in calls:
         assert [ast.unparse(arg) for arg in call.args] == ["self", "decision"]
         keywords = {item.arg: ast.unparse(item.value) for item in call.keywords}
@@ -549,7 +550,10 @@ def test_coordinator_wires_one_cycle_evaluation_and_both_actuation_paths():
         # switch must tighten the per-phase clamp at once; absent belief
         # (the legacy path, installs without switching) falls back to the
         # nameplate, byte-for-byte.
-        assert set(keywords) == {"adapter", "power", "believed_phases"}
+        # (#1420) and the charger's settings — its "lower before the stop"
+        # switch for a charger another app runs
+        assert set(keywords) == {"adapter", "power", "believed_phases",
+                                 "charger_cfg"}
         assert keywords["adapter"] == "adapter"
         assert keywords["power"] == "view.power"
         assert "_phase_believed" in keywords["believed_phases"]
@@ -571,8 +575,9 @@ def test_coordinator_wires_one_cycle_evaluation_and_both_actuation_paths():
         and isinstance(node.func, ast.Name)
         and node.func.id == "actuate"
     ]
-    assert len(actuations) == 2
-    assert len(calls) == len(actuations) == 2
+    # (#1462) one charger pipeline: one guard filter, one actuate
+    assert len(actuations) == 1
+    assert len(calls) == len(actuations) == 1
     assert max(call.lineno for call in updates) < min(call.lineno for call in calls)
     guard_lines = sorted(call.lineno for call in calls)
     actuation_lines = sorted(call.lineno for call in actuations)

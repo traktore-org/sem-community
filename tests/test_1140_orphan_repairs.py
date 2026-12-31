@@ -59,6 +59,18 @@ def _ids(hass):
 #: Every Repair keyed on one thing (an entity, a device, a contact) → what
 #: clears it once that thing leaves SEM. A new keyed Repair must answer.
 KEYED = {
+    "raise_sign_direction":
+        "#1525: keyed on the unit (grid, battery, battery_b<N>), never on "
+        "an entity. The reader clears it when the doubt ends or the unit is "
+        "no longer read, and on its first look after a reload; non-persistent",
+    "raise_price_not_read":
+        "#1487: keyed on the side (import or export), never on an entity. "
+        "The price checks clear it when the price is read again, and on "
+        "their first look after a reload; non-persistent, a restart drops it",
+    "raise_dashboard_price_differs":
+        "#1487: keyed on the side (import or export). The price checks clear "
+        "it when the two prices agree or one side no longer holds a typed "
+        "price, and on their first look after a reload; non-persistent",
     "raise_shared_meter_two_prices":
         "#1417: the coordinator clears it when the meter's devices agree or "
         "it is no longer shared; the Repair is non-persistent, a restart drops it",
@@ -66,6 +78,10 @@ KEYED = {
     "raise_sensor_stale": "#1140 sweep: the entities the reader reads",
     "raise_battery_control_write_not_taken":
         "#1140 sweep: the battery entities the config names",
+    "raise_battery_option_not_listed":
+        "#1140 sweep: the battery entities the config names (non-persistent)",
+    "raise_battery_limit_not_followed":
+        "#1140 sweep: the battery entities the config names (non-persistent)",
     "raise_battery_force_discharge_unsupported":
         "#1140 sweep: the battery entities the config names",
     "raise_charge_select_stuck":
@@ -131,6 +147,11 @@ RAISE = {
     "raise_battery_control_write_not_taken": ("battery", lambda h, x: (
         ri.raise_battery_control_write_not_taken(
             h, entity_id=x, wanted="1 W", seen="0 W", strikes=3))),
+    "raise_battery_option_not_listed": ("battery", lambda h, x: (
+        ri.raise_battery_option_not_listed(h, x, wanted="a", options="b"))),
+    "raise_battery_limit_not_followed": ("battery", lambda h, x: (
+        ri.raise_battery_limit_not_followed(
+            h, x, limit="250 W", power="780 W"))),
     "raise_battery_force_discharge_unsupported": ("battery", lambda h, x: (
         ri.raise_battery_force_discharge_unsupported(h, x, error="e"))),
     "raise_charge_select_stuck": ("battery", lambda h, x: (

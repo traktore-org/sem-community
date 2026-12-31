@@ -56,6 +56,7 @@ from custom_components.solar_energy_management.coordinator.surplus_controller im
 )
 from custom_components.solar_energy_management.coordinator.plan_verdict import PlanVerdict
 from custom_components.solar_energy_management.devices.base import DeviceControlMode
+from custom_components.solar_energy_management.tests._coordinator_source import coordinator_source  # (#1463)
 
 _SC = Path(__file__).resolve().parent.parent / "coordinator" / "surplus_controller.py"
 
@@ -190,7 +191,6 @@ def _load(device_id="pump", priority=1, min_power=731, *,
     d.daily_targets_met = False
     d.daily_max_runtime_reached = False
     d.stop_condition_met = False
-    d.is_deadline_approaching = False
     d.start_reserve_w = 0.0
     d.comfort_state = ""
     d.__class__ = MagicMock
@@ -572,23 +572,22 @@ class TestSourceGuards:
         # (#1335) One engine: layer 1 decides start and stop alike from the
         # finish window; ``update`` no longer carries a pass of its own.
         assert "grid_top_up_defers_to_sun" not in _calls(_func("update"))
-        assert "grid_top_up_defers_to_sun" in _calls(_func("compute_load_intent"))
+        assert "grid_top_up_defers_to_sun" in _calls(_func("_compute_load_intent_core"))
 
     def test_the_intent_path_consults_it_too(self):
         assert "grid_top_up_defers_to_sun" in _calls(
-            _func("compute_load_intent"))
+            _func("_compute_load_intent_core"))
 
     def test_the_one_wrapper_is_the_only_door_to_the_window(self):
         # Every caller goes through grid_top_up_defers_to_sun, so the comfort
         # exemption cannot be forgotten at one of the three sites.
-        for name in ("update", "compute_load_intent"):
+        for name in ("update", "compute_load_intent", "_compute_load_intent_core"):
             assert "sun_can_still_finish" not in _calls(_func(name)), name
         assert "sun_can_still_finish" in _calls(
             _func("grid_top_up_defers_to_sun"))
 
     def test_the_coordinator_feeds_the_window_from_the_time_manager(self):
-        coord = Path(__file__).resolve().parent.parent / "coordinator" / "coordinator.py"
-        tree = ast.parse(coord.read_text(encoding="utf-8"))
+        tree = ast.parse(coordinator_source())
         for node in ast.walk(tree):
             if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) \
                     and node.func.attr == "update" \

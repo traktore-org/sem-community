@@ -52,18 +52,24 @@ import logging
 import math
 from dataclasses import asdict, dataclass
 from datetime import datetime, time
-from typing import Any, Optional
+from typing import Any, Optional, TYPE_CHECKING, cast
 from uuid import uuid4
 
 from homeassistant.util import dt as dt_util
 
-from ..charger_types import BatteryIntent, ExportIntent
+from ..charger_types import BatteryIntent, ExportIntent, ExportNotNow
+from ...utils.answered_call import (
+    SLOW_ANSWER_TIMEOUT_S, AnotherWriteOut, async_call_answered, write_out)
+from ...utils.select_option import unlisted_options
 from .base import BatteryControlAdapter
 from .deye_schedule import (
     DeyeScheduleError,
     compile_deye_charge_window,
     validate_deye_boundaries,
 )
+
+if TYPE_CHECKING:
+    from homeassistant.core import HomeAssistant, State
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -146,7 +152,7 @@ class DeyeControlSnapshot:
 class DeyeBatteryAdapter(BatteryControlAdapter):
     """Fail-closed Deye battery control with transactional restoration."""
 
-    def __init__(self, hass, config: dict) -> None:
+    def __init__(self, hass: HomeAssistant, config: dict[str, Any]) -> None:
         super().__init__(hass, config)
         self._grid_charge_switch = self._clean_string(
             config.get("deye_grid_charge_switch"),
@@ -268,16 +274,16 @@ class DeyeBatteryAdapter(BatteryControlAdapter):
         return value.strip() if isinstance(value, str) else ""
 
     @staticmethod
-    def _finite_gt0(value):
+    def _finite_gt0(value: float | None) -> float | None:
         """Return ``float(value)`` if it is finite and > 0, else None."""
         try:
-            v = float(value)
+            v = float(value)  # type: ignore[arg-type]  # a None raises and is caught below
         except (TypeError, ValueError):
             return None
         return v if math.isfinite(v) and v > 0 else None
 
     @staticmethod
-    def _finite_geq0(value, default):
+    def _finite_geq0(value: Any, default: float) -> float:
         """Return ``float(value)`` if finite and >= 0, else ``default``."""
         try:
             v = float(value)
@@ -285,7 +291,7 @@ class DeyeBatteryAdapter(BatteryControlAdapter):
             return default
         return v if math.isfinite(v) and v >= 0 else default
 
-    def _get_state(self, entity_id: str):
+    def _get_state(self, entity_id: str) -> State | None:
         """Return the HA state for ``entity_id`` or None (fail-closed)."""
         if not entity_id:
             return None
@@ -304,7 +310,7 @@ class DeyeBatteryAdapter(BatteryControlAdapter):
             return None
         return str(state.state)
 
-    def _state_age_s(self, state, now: datetime) -> Optional[float]:
+    def _state_age_s(self, state: State, now: datetime) -> Optional[float]:
         """Age of a state in seconds (None if no timestamp -> treat as stale)."""
         ts = getattr(state, "last_updated", None) or getattr(
             state, "last_changed", None
@@ -318,7 +324,7 @@ class DeyeBatteryAdapter(BatteryControlAdapter):
         return age if age >= 0 else None
 
     @staticmethod
-    def _state_is_usable(state) -> bool:
+    def _state_is_usable(state: State | None) -> bool:
         """Reject Home Assistant sentinel states everywhere, fail-closed."""
         raw = getattr(state, "state", None)
         return not (
@@ -328,7 +334,7 @@ class DeyeBatteryAdapter(BatteryControlAdapter):
             })
         )
 
-    def _program_slots(self):
+    def _program_slots(self) -> list[dict[str, str] | None]:
         """Return the 6 program slots as a list of ``{time, soc, charge}``.
 
         Resolves from the documented list shape (``deye_program_groups``)
@@ -336,6 +342,7 @@ class DeyeBatteryAdapter(BatteryControlAdapter):
         1-indexed). A slot is only complete when all three keys are present.
         Missing/partial slots come back as ``None`` entries.
         """
+        slots: list[Any]
         slots = []
         groups = self._config.get("deye_program_groups")
         if isinstance(groups, list) and groups:
@@ -430,7 +437,7 @@ class DeyeBatteryAdapter(BatteryControlAdapter):
                 "SEM selects the mode, the inverter chooses the power")
 
     async def command_force_discharge(self, watts: float,
-                                      floor_soc=None) -> bool:
+                                      floor_soc: float | None = None) -> bool:
         """(#827) The brand's FIRST discharge surface: flip the export
         policy to Selling First. ``watts`` is advisory here — see
         discharge_rate_caveat — and the prior mode is captured for the
@@ -441,6 +448,7 @@ class DeyeBatteryAdapter(BatteryControlAdapter):
             return False
         err = self._validate_system_work_mode()
         if err:
+            self._last_error: str | None
             self._last_error = err
             return False
         state = self._get_state(self._system_work_mode_entity)
@@ -476,18 +484,45 @@ class DeyeBatteryAdapter(BatteryControlAdapter):
         target = (self._system_work_mode_options or {}).get("zero_export_to_load")
         if not ent or not target:
             raise NotImplementedError("no Deye system work mode select configured")
+        if write_out(getattr(self, "_hass", None), ent):
+            # (#1496) A write of SEM's to this select is still out (a slow
+            # put-back), so what it shows says nothing yet. Before, a new
+            # cut read SEM's old cut there and took itself as made; the
+            # put-back then landed and the meter stood open under a guard
+            # that read "engaged". Nothing is sent and nothing is kept: the
+            # guard asks again next cycle, and the cut goes out once the
+            # write has landed.
+            raise ExportNotNow(
+                f"{ent}: SEM's last write has had no answer yet")
         current = self._select_option(ent)
         if current == target:
             self._last_export_limit_w = 0.0
             return
-        if current and current in self._system_work_mode_options.values():
+        if not (current and current in self._system_work_mode_options.values()):
+            # (#1498) the generic adapter's rule: a cut over a mode SEM
+            # cannot read has nothing to put back, so the release would
+            # leave the inverter at zero export for good
+            raise NotImplementedError(
+                f"{ent} is unreadable — nothing to restore to")
+        self._export_mode_prior: str | None
+        held = getattr(self, "_export_mode_prior", None)
+        if not (held and self.holds_export_cut()):
+            # (#1496) only a first cut reads the mode to put back. A cut
+            # over one SEM still holds (its put-back was refused, or the
+            # cut itself met a "no") keeps the mode SEM found before it.
             self._export_mode_prior = str(current)
-        if not await self._write_and_verify(ent, target, "select"):
+        # (#1496) SEM's from the moment it is sent: a write that was refused
+        # or did not read back may still land, so its put-back must go out
+        # when the price comes back (the release writes only when the select
+        # no longer reads the old mode).
+        self._last_export_intent = ExportIntent.LIMIT
+        await self._export_cut_leaves()
+        if not await self._write_and_verify(ent, target, "select",
+                                            answer_s=SLOW_ANSWER_TIMEOUT_S):
             raise RuntimeError("Deye work mode write did not verify")
         self._last_export_limit_w = 0.0
-        self._last_export_intent = ExportIntent.LIMIT
 
-    def export_release_recipe(self):
+    def export_release_recipe(self) -> dict[str, Any] | None:
         ent = self._system_work_mode_entity
         prior = getattr(self, "_export_mode_prior", None)
         if not ent or not prior:
@@ -495,23 +530,35 @@ class DeyeBatteryAdapter(BatteryControlAdapter):
         return {"domain": "select", "service": "select_option",
                 "data": {"entity_id": ent, "option": prior}}
 
-    def adopt_export_prior(self, recipe) -> None:
+    def adopt_export_prior(self, recipe: dict[str, Any]) -> None:
         self._export_mode_prior = (recipe or {}).get("data", {}).get("option") or None
         self._last_export_limit_w = 0.0
+        # (#1495) the cut is SEM's, as on the base and generic adapters: the
+        # disable hand-back and the saved record skipped a cut adopted here
+        self._last_export_intent = ExportIntent.LIMIT
 
     async def command_release_export(self) -> None:
         ent = self._system_work_mode_entity
         prior = getattr(self, "_export_mode_prior", None)
         if not ent:
             raise NotImplementedError("no Deye system work mode select configured")
+        if prior and write_out(getattr(self, "_hass", None), ent):
+            # (#1496) SEM's cut has not landed yet, so the select still
+            # shows the old mode and says nothing about the cut. Before,
+            # that read as "nothing to put back": the old mode was dropped,
+            # the cut landed later and stayed. The put-back stays owed and
+            # goes out again; no write may cross one that is still out.
+            raise AnotherWriteOut(
+                f"{ent}: SEM's last write has had no answer yet")
         if prior and self._select_option(ent) != prior:
-            if not await self._write_and_verify(ent, prior, "select"):
+            if not await self._write_and_verify(ent, prior, "select",
+                                                answer_s=SLOW_ANSWER_TIMEOUT_S):
                 raise RuntimeError("Deye work mode restore did not verify")
         self._export_mode_prior = None
         self._last_export_limit_w = None
         self._last_export_intent = ExportIntent.RELEASE
 
-    def export_dry_run(self, intent, watts: float) -> dict:
+    def export_dry_run(self, intent: Any, watts: float) -> dict[str, Any]:
         """(#955) The work-mode select that WOULD be written — see the base class."""
         if not self._system_work_mode_control:
             return {"service": None, "data": None,
@@ -522,6 +569,12 @@ class DeyeBatteryAdapter(BatteryControlAdapter):
             return {"service": None, "data": None,
                     "why": "no Deye system work mode select configured"}
         if intent is ExportIntent.LIMIT:
+            current = self._select_option(ent)
+            if current != target and not (
+                    current and current in self._system_work_mode_options.values()):
+                return {"service": None, "data": None,
+                        "why": f"{ent} is unreadable — nothing to restore to"}
+            option: str | None
             option = target
         else:
             # the prior the real release restores — captured, else what the
@@ -721,13 +774,13 @@ class DeyeBatteryAdapter(BatteryControlAdapter):
         )
 
     @staticmethod
-    def _parse_number(raw):
+    def _parse_number(raw: Any) -> float | None:
         try:
             return float(raw)
         except (TypeError, ValueError):
             return None
 
-    def _validate_slot(self, slot: dict, idx: int) -> str:
+    def _validate_slot(self, slot: dict[str, Any], idx: int) -> str:
         """Validate one program slot; return a reason string or ''."""
         # SOC entity: number/input_number, unit %, min<=0 and max>=100.
         soc_eid = slot.get("soc", "")
@@ -851,7 +904,7 @@ class DeyeBatteryAdapter(BatteryControlAdapter):
             return False
         return None
 
-    async def _store_call(self, method: str, *args):
+    async def _store_call(self, method: str, *args: dict[str, Any]) -> Any:
         if self._snapshot_store is None:
             raise RuntimeError("Deye snapshot store is not configured")
         fn = getattr(self._snapshot_store, method, None)
@@ -1003,8 +1056,10 @@ class DeyeBatteryAdapter(BatteryControlAdapter):
         charging: list[str] = []
         for slot in slots:
             assert slot is not None
+            time_state: Any
             time_state = self._get_state(slot["time"])
             soc_state = self._get_state(slot["soc"])
+            charge_state: Any
             charge_state = self._get_state(slot["charge"])
             if not all(
                 self._state_is_usable(state)
@@ -1077,12 +1132,23 @@ class DeyeBatteryAdapter(BatteryControlAdapter):
 
     async def _write_and_verify(
         self, entity_id: str, value: Any, kind: str,
+        answer_s: float | None = None,
     ) -> bool:
+        """``answer_s``: (#1496) the export cut and its put-back. The write
+        joins the record of writes still out and waits this long for its
+        answer; a slower one goes on alone and still lands. Sent as a plain
+        call, nothing knew the cut was out once its cycle had moved on."""
         domain = entity_id.split(".", 1)[0]
         if kind == "switch":
             service = "turn_on" if bool(value) else "turn_off"
+            data: dict[str, Any]
             data = {"entity_id": entity_id}
         elif kind == "select":
+            if unlisted_options(self._hass, entity_id, value, exact=True):
+                # (#1544) refused on every try: not sent. The setup check
+                # names it in its own Repair (deye_system_work_mode_invalid)
+                self._last_error = f"{entity_id} does not list '{value}'"
+                return False
             service = "select_option"
             data = {"entity_id": entity_id, "option": value}
         elif kind == "time":
@@ -1094,9 +1160,13 @@ class DeyeBatteryAdapter(BatteryControlAdapter):
         try:
             if self._session_first_write_at is None:
                 self._session_first_write_at = dt_util.utcnow().timestamp()
-            await self._hass.services.async_call(
-                domain, service, data, blocking=True,
-            )
+            if answer_s is not None:
+                await async_call_answered(
+                    self._hass, domain, service, data, timeout_s=answer_s)
+            else:
+                await self._hass.services.async_call(
+                    domain, service, data, blocking=True,
+                )
         except Exception as err:  # noqa: BLE001
             self._last_error = f"write failed for {entity_id}: {err}"
             return False
@@ -1188,7 +1258,7 @@ class DeyeBatteryAdapter(BatteryControlAdapter):
     @property
     def max_discharge_power_w(self) -> float:
         """Safe finite discharge config, else 0 (never a state read)."""
-        return self._max_discharge_w
+        return cast(float, self._max_discharge_w)
 
     def force_charge_blocked_why(self) -> str:
         """(#992, class 99) WHICH gate is shut, or "" when none is.

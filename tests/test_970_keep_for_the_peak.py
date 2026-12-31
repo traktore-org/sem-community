@@ -25,6 +25,8 @@ from types import SimpleNamespace
 
 import pytest
 
+from custom_components.solar_energy_management.tests._forecast_real import real_reader
+
 from custom_components.solar_energy_management.coordinator import reason_codes as RC
 from custom_components.solar_energy_management.coordinator.actuate_battery import (
     actuate_battery,
@@ -69,8 +71,7 @@ def _house(**kw):
         now=NOW, tariff_level="flat", upcoming=None, export_rate=None,
         export_rate_known=False, export_guard_enabled=False,
         house_sink_enabled=False, morning_window_enabled=False,
-        departure=None, morning_hours=2.0, forecast_refills_pack=False,
-        pacing_horizon_end=None)
+        departure=None, morning_hours=2.0, forecast_refills_pack=False)
     base.update(kw)
     return sink_verdicts(**base)["house"]
 
@@ -452,7 +453,8 @@ def _cycle_coord(config, *, allowed_w=2500.0, limit_kw=LIMIT_KW, store=None,
                        if warning_kw else None),
         _peak_hold_pack_soc=SEMCoordinator._peak_hold_pack_soc,
         _PEAK_HOLD_TARGET_RATIO=SEMCoordinator._PEAK_HOLD_TARGET_RATIO)
-    for name in ("_peak_hold_inputs", "_peak_hold_target_w",
+    # (#1559) the hold's level never passes the live allowance's cap
+    for name in ("_peak_hold_inputs", "_peak_hold_target_w", "_shed_ceiling_w",
                  "_peak_hold_was_released", "_note_peak_hold"):
         setattr(c, name, getattr(SEMCoordinator, name).__get__(c))
     return c
@@ -563,11 +565,9 @@ def _coord(*, remaining, tomorrow, home_w, cap=10.0, available=True,
     )
     day = NOW.replace(hour=0, minute=0)
     c = SimpleNamespace(
-        _forecast_reader=(SimpleNamespace(
-            available=available,
-            forecast_data=SimpleNamespace(
-                forecast_remaining_today_kwh=remaining,
-                forecast_tomorrow_kwh=tomorrow)) if reader else None),
+        _forecast_reader=(real_reader(
+            available=available, remaining=remaining,
+            tomorrow=tomorrow) if reader else None),
         battery_capacity_kwh=cap, config={"battery_reserve_soc": 20.0},
         _pacing_day_start=lambda: day.replace(hour=8),
         _pacing_horizon_end=lambda: day.replace(hour=17),
@@ -641,5 +641,8 @@ def test_the_refill_asks_the_day_ledgers_house_profile():
     from custom_components.solar_energy_management.coordinator.coordinator import (
         SEMCoordinator,
     )
-    assert calls(SEMCoordinator._sun_refills_whole_pack, "_house_kwh_between")
+    # (#1362) the sun figure moved into its own method, shared with the
+    # hold through a one-price day
+    assert calls(SEMCoordinator._sun_refills_whole_pack, "_coming_sun_net_kwh")
+    assert calls(SEMCoordinator._coming_sun_net_kwh, "_house_kwh_between")
     assert calls(SEMCoordinator._house_kwh_between, "_day_home_w_at")

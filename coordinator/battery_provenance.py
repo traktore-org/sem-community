@@ -275,7 +275,7 @@ class BatteryProvenance:
     # Deliberately fleet-level only. The per-battery twins (``stored_kwh``,
     # ``grid_fraction``, ``avg_grid_cost``) were written alongside these and
     # had no caller anywhere in production — SEM measures one fleet SOC and
-    # publishes one fleet share, so nothing could ask a single unit. The #653
+    # reads one fleet share, so nothing could ask a single unit. The #653
     # orphan guard caught them the day they were added, which is exactly what
     # it is for; they are deleted rather than kept "for later". The pools stay
     # per battery because CHARGING is per battery (#523), and what one pool
@@ -291,29 +291,6 @@ class BatteryProvenance:
         if total <= 0:
             return 0.0
         return sum(p.grid_kwh for p in self._pools.values()) / total
-
-    def fleet_grid_share_measured(self) -> Optional[float]:
-        """The published twin of :meth:`fleet_grid_fraction` — honest about
-        not knowing.
-
-        ``None`` until the pool holds energy whose origin SEM actually
-        watched arrive (the ATTRIBUTED content, solar or grid). A pool that
-        is empty, or holds only SOC-pinned UNKNOWN energy, has no opinion:
-        0.0 from it would publish "nothing was bought" with the confidence
-        of a measurement — which the .175 soak caught on the arc's own
-        first night (#755 contract 1: silence is not a measurement of
-        zero).
-
-        Autarky keeps :meth:`fleet_grid_fraction`'s 0.0 on purpose — its
-        degrade path IS the legacy full-credit answer, and the rate math
-        cannot take an ``unknown``. Only the published share may say so.
-        """
-        attributed = sum(
-            p.solar_kwh + p.grid_kwh for p in self._pools.values()
-        )
-        if attributed <= 0:
-            return None
-        return self.fleet_grid_fraction()
 
     def implied_savings_rate(self, import_rate: float) -> float:
         """Currency saved per kWh discharged from what is stored RIGHT NOW.

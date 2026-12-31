@@ -11,7 +11,7 @@ from datetime import datetime, timedelta, timezone
 from unittest.mock import patch
 
 from custom_components.solar_energy_management.coordinator.types import (
-    BatterySessionData, PowerFlows, PowerReadings,
+    BatterySessionData, PowerReadings,
 )
 
 _MOD = "custom_components.solar_energy_management.coordinator.coordinator"
@@ -28,19 +28,17 @@ def _coordinator(interval_s=10):
     coord._battery_session = BatterySessionData()
     coord._battery_session_idle_count = 0
     coord._battery_session_opposite_count = 0
-    coord._energy_calculator = type("Calc", (), {"_import_rate": 0.30})()
     return coord
 
 
 def _run(coord, cycles, *, discharge_w=0.0, charge_w=0.0, interval_s=10, jitter_s=0.003):
     """One update per interval; the clock reads a few ms after each tick."""
     power = PowerReadings(battery_charge_power=charge_w, battery_discharge_power=discharge_w)
-    flows = PowerFlows(solar_to_battery=charge_w)
     seen = []
     for n in range(cycles):
         now = _T0 + timedelta(seconds=n * interval_s + jitter_s)
         with patch(f"{_MOD}.dt_util.now", return_value=now):
-            coord._update_battery_session_tracking(power, flows)
+            coord._update_battery_session_tracking(power)
         seen.append(coord._battery_session.avg_power_w)
     return seen
 

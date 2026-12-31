@@ -160,7 +160,6 @@ def _comfort_dev(*, willing=True, active=False):
     dev.has_runtime_deficit = False
     dev.daily_max_runtime_reached = False
     dev.stop_condition_met = False
-    dev.is_deadline_approaching = False
     dev.daily_targets_met = False
     dev.battery_eligible_overnight = False
     # (#1102) a Keep at run is bought only with the grid allowed
@@ -233,10 +232,10 @@ class TestTheLegacySurfacesAreGone:
         """(#1335) Every install runs the three layers: the banking run
         lives in layer 1, the one place a run reason docks."""
         from custom_components.solar_energy_management.coordinator.surplus_controller import (
-            compute_load_intent,
+            _compute_load_intent_core,
         )
         from custom_components.solar_energy_management.tests.ast_contracts import (
             reads_attribute,
         )
-        assert reads_attribute(compute_load_intent, "plan", "comfort_in_block")
-        assert reads_attribute(compute_load_intent, "RC", "LOAD_COMFORT_GOAL")
+        assert reads_attribute(_compute_load_intent_core, "plan", "comfort_in_block")
+        assert reads_attribute(_compute_load_intent_core, "RC", "LOAD_COMFORT_GOAL")

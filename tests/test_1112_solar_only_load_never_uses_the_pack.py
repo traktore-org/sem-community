@@ -40,6 +40,7 @@ from custom_components.solar_energy_management.devices.base import (
     DeviceControlMode,
     SwitchDevice,
 )
+from custom_components.solar_energy_management.tests._coordinator_source import coordinator_source  # (#1463)
 
 _ROOT = Path(__file__).resolve().parent.parent
 BOILER_W = 3000.0
@@ -200,7 +201,7 @@ class TestTheDeficitCountsThePack:
 @pytest.mark.unit
 class TestTheCoordinatorPassesTheDischarge:
     def test_the_pool_call_carries_the_sustained_discharge(self):
-        tree = ast.parse((_ROOT / "coordinator" / "coordinator.py").read_text())
+        tree = ast.parse(coordinator_source())
         calls = [n for n in ast.walk(tree) if isinstance(n, ast.Call)
                  and getattr(n.func, "id", None) == "solar_bounded_surplus"]
         assert calls, "the coordinator no longer builds the pool"

@@ -35,7 +35,6 @@ export const BATTERY_QUESTIONS = {
     assist_max: { entity: 'number.sem_battery_assist_max_power', kind: 'number', key: 'bq_assist_max', sub: 'bq_assist_max_sub' },
     discharge_max: { entity: 'number.sem_battery_max_discharge_power', kind: 'number', key: 'bq_discharge_max', sub: 'bq_discharge_max_sub' },
     may_export: { entity: 'switch.sem_battery_may_export', kind: 'switch', key: 'bq_may_export', sub: 'bq_may_export_sub' },
-    pacing: { entity: 'switch.sem_battery_charge_pacing_enabled', kind: 'switch', key: 'bq_pacing', sub: 'bq_pacing_sub' },
     reserve: { kind: 'number', key: 'bq_reserve', sub: 'bq_reserve_sub' },
 };
 
@@ -59,8 +58,10 @@ export function zoneBands(levels) {
  * What the battery does now and what comes next, from what the engine
  * publishes: its power (+ charge / − discharge), its scheduler state and
  * target, and tonight's floor. `{now:{key,params}, next:{key,params}|null}`.
+ * (#1569) "It sells to the grid now" only while the battery status says
+ * selling: a sale the scheduler wants is not one SEM sent.
  */
-export function batterySays({ powerW, schedulerState, schedulerTarget, floorPct, socPct } = {}) {
+export function batterySays({ powerW, schedulerState, schedulerTarget, floorPct, socPct, status } = {}) {
     const w = finite(powerW);
     const kw = (x) => (Math.abs(x) / 1000).toFixed(1);
     let now;
@@ -76,7 +77,7 @@ export function batterySays({ powerW, schedulerState, schedulerTarget, floorPct,
         next = { key: 'bq_next_grid_charge', params: { target: Math.round(target) } };
     } else if (st === 'charging' && target !== null && target > 0) {
         next = { key: 'bq_next_charging_to', params: { target: Math.round(target) } };
-    } else if (st === 'discharging_arbitrage') {
+    } else if (st === 'discharging_arbitrage' && String(status || '').toLowerCase() === 'selling') {
         next = { key: 'bq_next_selling', params: {} };
     } else if (floor !== null && floor > 0 && !(finite(socPct) !== null && finite(socPct) < floor)) {
         // (#1321) "keeps 100 % for the morning" at 20 % is false: below the floor it keeps nothing
@@ -94,7 +95,36 @@ export function batterySaysFromStates(states) {
         schedulerTarget: s('sensor.sem_battery_scheduler_target_soc'),
         floorPct: s('sensor.sem_battery_dynamic_floor_pct'),
         socPct: s('sensor.sem_battery_soc'),
+        status: s('sensor.sem_battery_status'),
     });
+}
+
+/** (#1569) The verb a battery's row says when SEM cannot send what the mode asks. */
+const CANNOT = { force_discharge: 'no_sale', force_charge: 'no_charge' };
+/** (#1571) The reasons of a row whose setpoint sign the entity does not take. */
+const SIGN_CODES = {
+    no_sale: ['battery_sale_no_minus', 'battery_sale_no_plus'],
+    no_charge: ['battery_charge_sign'],
+};
+
+/**
+ * (#1569) Why the mode's own hint is not true: the `why_reason_*` key when SEM
+ * cannot send what `mode` asks on any battery, else ''. `perBattery` is the
+ * battery status sensor's `per_battery_last_decision`. A battery that sends it
+ * keeps the hint: then SEM does sell or charge.
+ */
+export function modeCannotKey(mode, perBattery) {
+    const verb = CANNOT[String(mode || '')];
+    if (!verb) return '';
+    const recs = Object.values(perBattery || {}).filter((r) => r && typeof r === 'object');
+    const verbOf = (r) => String(r.new || '').split(' ')[0];
+    const cannot = recs.filter((r) => verbOf(r) === verb);
+    if (!cannot.length) return '';
+    if (recs.some((r) => verbOf(r) === mode)) return '';
+    // (#1571) a sign the entity does not take: the row's own reason names the setting
+    const own = cannot.map((r) => r.reason_code).find((c) => SIGN_CODES[verb].includes(c));
+    if (own) return `why_reason_${own}`;
+    return verb === 'no_sale' ? 'why_reason_battery_no_sale' : 'why_reason_battery_no_charge';
 }
 
 /**

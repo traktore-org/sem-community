@@ -1,11 +1,11 @@
-"""Canary smoke test for the ``pytest-homeassistant-custom-component`` bootstrap.
+"""Canary smoke test for the Home Assistant test plugin bootstrap.
 
 Phase 1 of the testing-framework adoption (see
 ``/home/sem/.claude/plans/are-we-taking-about-distributed-token.md``).
 
 What this test proves
 ---------------------
-1. ``pytest-homeassistant-custom-component`` is installed and importable.
+1. A Home Assistant test plugin is installed (``tests/ha_plugin.py``).
 2. The ``hass`` fixture spins up a real ``HomeAssistant`` instance
    (state machine, registries, service dispatch — not a MagicMock).
 3. The ``sem_config_entry`` fixture constructs a ``MockConfigEntry`` at
@@ -38,10 +38,12 @@ from custom_components.solar_energy_management.const import DOMAIN
 # ---------------------------------------------------------------------------
 
 
-def test_pytest_homeassistant_custom_component_installed() -> None:
-    """The framework package must be importable."""
-    import pytest_homeassistant_custom_component  # noqa: F401
-    from pytest_homeassistant_custom_component.common import (  # noqa: F401
+def test_ha_test_plugin_installed() -> None:
+    """One of Home Assistant's test plugins must be importable (#1313)."""
+    from custom_components.solar_energy_management.tests import ha_plugin
+
+    assert ha_plugin.HAS_PLUGIN, "no Home Assistant test plugin in this venv"
+    from custom_components.solar_energy_management.tests.ha_plugin import (  # noqa: F401
         MockConfigEntry,
         async_test_home_assistant,
     )
@@ -78,7 +80,7 @@ def test_sem_config_entry_uses_current_schema_version(sem_config_entry) -> None:
     If SEM bumps its config-entry version, this test fails and the
     fixture must be updated to keep parity. That's the signal we want.
     """
-    from pytest_homeassistant_custom_component.common import MockConfigEntry
+    from custom_components.solar_energy_management.tests.ha_plugin import MockConfigEntry
 
     assert isinstance(sem_config_entry, MockConfigEntry)
     assert sem_config_entry.domain == DOMAIN

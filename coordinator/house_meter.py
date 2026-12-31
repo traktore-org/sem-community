@@ -23,14 +23,17 @@ from __future__ import annotations
 
 import logging
 import math
-from typing import Optional
+from typing import Optional, TYPE_CHECKING
 
 from .units import power_state_to_watts
+
+if TYPE_CHECKING:
+    from homeassistant.core import HomeAssistant
 
 _LOGGER = logging.getLogger(__name__)
 
 
-def read_house_meter(hass, entity_id: Optional[str]) -> Optional[float]:
+def read_house_meter(hass: HomeAssistant, entity_id: Optional[str]) -> Optional[float]:
     """The house in watts as ``entity_id`` reports it, or ``None``.
 
     ``None`` is every way of not having a number — nobody configured one,

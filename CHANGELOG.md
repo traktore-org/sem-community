@@ -13,6 +13,289 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 # [Unreleased]
 
+# [2.4.0] — 31.12.2026
+
+## 📦 Stable Release
+
+_Changes since [2.3.1](https://github.com/traktore-org/sem-community/releases/tag/v2.3.1)_
+
+The fourth stable release of the 2.x line. It needs Home Assistant 2026.12 or newer. SEM's screens now read their energy numbers from Home Assistant's Energy settings, so set those up first. New optional features start off.
+
+### ⚠️ Breaking
+
+- **SEM needs Home Assistant 2026.12 or newer** (#1531). On an older Home Assistant you keep the SEM you have.
+- **49 sensors are gone** (#1522, #1527). Home Assistant's Energy settings hold the same numbers. Troubleshooting lists each one and what to use instead.
+- **Chargers, battery, inverter and heat pump each get their own device** (#1547). Entity ids stay; "SEM Battery Power" is now "Battery Power".
+- **With several chargers, each in Sun buys its "At least" at night** (#1539). Never set means 10 kWh. Set 0 for none.
+- **One charger in Sun with "At least" never set follows the night plan** (#1539). It gets its 10 kWh in the planned hours.
+- **Battery charge pacing, VPP dispatch, the curtailment probe and hints are removed** (#1529). All were off by default.
+- **Four actions are removed** (#1529): `schedule_appliance`, `cancel_appliance_schedule`, `sync_priorities_from_dashboard`, `backfill_forecast_ledger`.
+- **The "Fixed per month" feed-in fee and the charger's "Start current" field are gone** (#1529, #1528). SEM used neither.
+
+### 🚀 Features and enhancements
+
+- **Energy numbers come from Home Assistant's Energy settings** (#1527). A missing counter shows where to set it up.
+- **SEM can add what it found to Home Assistant's Energy settings** (#1526). System screen, one confirm; it only adds.
+- **New sensors follow the direction set in Home Assistant's Energy settings** (#1525). Existing homes read as before.
+- **Home Assistant's Energy dashboard can use SEM's price** (#1487), so both count money with one price.
+- **Plan: past hours show what was measured** (#1478), next to what was planned. Today's sun shows what was made so far (#1458).
+- **Keep the battery full until cheap hours end** (#1439). Off by default: on low-sun nights the house buys cheap power instead.
+- **The battery can charge in cheap day hours** (#1362). Off by default.
+- **A small battery is saved for the dearest hours** (#1506), with hourly prices and "House as a battery sink" on.
+- **Sun + tariff: the car charges now when no later hour is cheaper** (#1469). The home battery stays for the house.
+- **The phase guard can lower a charger another app runs before it stops it** (#1420). Off by default; per charger, under More.
+- **Your AI assistant can say why a load is on or off, and walk you through setup** (#1535). It changes settings only after your yes.
+- **SEM finds the Marstek Venus battery's sensors and limits by itself** (#1549), with the Marstek Venus Modbus integration.
+- **SEM uses the battery size from Home Assistant's Energy settings** (#1518) while its own size is left at 15 kWh.
+- **A Repair tells you one release ahead when a sensor you use will go** (#1522).
+- **Insights → Forecast shows the expected sun for the whole day** (#1557), not only up to now.
+- **An air conditioner's mode has its row again on Devices** (#1323): Heat, Cool or By outdoor forecast.
+
+### 🐛 Bugfixes
+
+Fixed since 2.3: a car that charged at the high rate after a restart or while asleep; a restart that stopped a charging car; a battery left on hold or on grid charge by a slow cloud; export that stayed at 0 W after a refused write; a plan that counted half of the day's sun; Norwegian that stayed English; and a one-phase charger counted as three. Each beta section below lists its fixes.
+
+## 🙏 Thanks to our sponsors and contributors
+
+Sponsors: @Schariez, @markvdp, @Dioko1981, @fjbruwer, @RienduPre, and one private sponsor. You pay for the real hardware SEM is tested on.
+
+Testers and reporters of this release: @ViperRNMC, @bjasiewicz, @bekovan, @fburgod, @matekogon, @luebbe, @R4ndyyyy, @RienduPre, @appel1, @kris-tant, @nuki47, @vandalon, and everyone who tested the betas.
+
+# [2.4.0-beta.24] — 30.12.2026
+
+- 🐛 **A go-e reads its own power, not the home battery's** (#1576). SEM took a value the box only echoes. Thanks to luebbe.
+- 🐛 **The Plan card says why a kept battery still gives power** (#1566). It helps when the house is near the peak limit. Thanks to ViperRNMC.
+- 🐛 **The forecast day count moves again after a day with a solar gap** (#1569). The next day was skipped too. Thanks to bjasiewicz.
+- 📝 **Cycle cost: the docs said to set double** (#1574). The value is the wear each way. Its row now has a help text.
+- 🐛 **No grid charge smaller than Min deficit** (#1575). A full battery was charged again at night for 0.3 kWh. Thanks to bjasiewicz.
+- 🐛 **Discharge no longer sends 0 W when the sign setting does not fit** (#1571). The card says what to pick. Thanks to bjasiewicz.
+
+# [2.4.0-beta.23] — 29.12.2026
+
+- 🐛 **The car waits for cheap hours when its level drops after the plan** (#1509). It charged at the high rate before. Thanks to bekovan.
+- 🐛 **The plan no longer plans a sale for a battery that cannot sell** (#1570). No sale block, no money, and the Plan card says why.
+- 🐛 **Discharge no longer says "Selling to grid" when SEM cannot sell** (#1569). The card says so and names the field. Thanks to bjasiewicz.
+- 🐛 **The battery no longer stops its night grid charge too early** (#1566). It stopped at 57 % while the hour was still cheap. Thanks to ViperRNMC.
+
+# [2.4.0-beta.22] — 28.12.2026
+
+- 🐛 **SEM reads prices kept as a map of hour to price** (#1562), such as Energy Hub Poland, to buy and sell. Thanks to bjasiewicz.
+- 🐛 **A price that is not a number is left out of the price list** (#1562). Before, "nan" counted as a price.
+- 🐛 **Arrows in the flow picture point the way the energy moves** (#1564): down while the battery charges. Thanks to bjasiewicz.
+- 🐛 **Each price field says if it is to buy or to sell** (#1563), on How I pay and in Configure. Thanks to bjasiewicz.
+- 🐛 **The plan shows the battery giving power in expensive day hours** (#1566), with Keep the battery for the peak limit on. Thanks to ViperRNMC.
+
+# [2.4.0-beta.21] — 28.12.2026
+
+- 🐛 **The battery comes back after a hold on a cloud inverter** (#1362). SEM now checks that it gives power again. Thanks to matekogon.
+
+# [2.4.0-beta.20] — 27.12.2026
+
+- ⚠️ **Chargers, battery, inverter and heat pump each get their own device** (#1547). Ids stay; "SEM Battery Power" is now "Battery Power". Thanks to ViperRNMC.
+- 🐛 **A heat pump set below 2000 W boosts on that much spare sun** (#1409). Before, it waited for 2 kW. Thanks to R4ndyyyy.
+- 🐛 **The power you set for a heat pump or hot water is used as set** (#1409). Before, lowering it did nothing.
+- ✨ **A Repair says when a load draws much more than the power you set** (#1409). SEM keeps your number.
+- 🐛 **A Deye inverter no longer stays at zero export** (#1496) when the export guard is switched off while its cut is still being sent.
+- 🐛 **A heat pump gets the strong SG-Ready signal (state 4) only on spare sun** (#1409). On bought power it gets state 3.
+
+# [2.4.0-beta.19] — 26.12.2026
+
+- ✨ **A small battery is saved for the dearest hours** (#1506), with hourly prices and "House as a battery sink" on. Thanks to appel1.
+- 🐛 **Norwegian users get SEM in Norwegian** (#1561). Home Assistant calls the language `nb`; SEM named its files `no`, so everything stayed English.
+- 🐛 **Under a peak limit, the car keeps a steady current instead of dropping to its minimum every few minutes** (#1559). Thanks to kris-tant.
+- 🐛 **With several chargers, each car waits for its cheap night hours** (#1553). Before, the others charged at once when the first was done.
+- 🐛 **A Marstek Venus battery that charges no longer shows as discharging** (#1549), with the Marstek Venus Modbus integration. Thanks to ViperRNMC.
+- ✨ **SEM uses the battery size from Home Assistant's Energy settings** (#1518) while its own size is left at 15 kWh. A size you set stays.
+- ✨ **Insights → Forecast shows the expected sun for the whole day** (#1557), not only up to now. Thanks to nuki47.
+
+# [2.4.0-beta.18] — 25.12.2026
+
+- ✨ **Ask your AI assistant why the heat pump, hot water or another load is on or off** (#1535). It reads what the Devices screen shows.
+- ✨ **SEM finds the Marstek Venus battery's sensors and limits by itself** (#1549), with the Marstek Venus Modbus integration. Thanks to ViperRNMC.
+- 🐛 **"Step down when power is short" now also works when the heat pump's room is above its maximum** (#1536). Thanks to RienduPre.
+
+# [2.4.0-beta.17] — 24.12.2026
+
+- ⚠️ **With several chargers, each in Sun now buys its "At least" at night** (#1539). Never set means 10 kWh. Set 0 for none.
+- ⚠️ **One charger in Sun with "At least" never set follows the night plan** (#1539). It gets its 10 kWh in the planned hours.
+- ⚠️ **A charger with "At least" never set no longer copies the first charger's** (#1539). It uses the number on its card, usually 10 kWh.
+- ✨ **An air conditioner's mode has its row again on Devices** (#1323): Heat, Cool or By outdoor forecast.
+- 🐛 **A slow cloud can no longer leave a battery charging from the grid** (#1362). SEM undoes its own late start command for 30 minutes.
+- 🐛 **"Watch only" stays on after a restart on Home Assistant 2026.12** (#1523). Before, a few homes could start with SEM in control.
+- 🐛 **A home without a charger no longer keeps 10 kWh of tomorrow's sun for a car** (#1539).
+- 🐛 **The hours between Legionella runs show what SEM does** (#1521). Never set, the screen showed 72 hours; SEM heats every 168.
+- 🐛 **SEM keeps the battery size it measured over the winter** (#1540). Before, it fell back to the size typed at setup.
+- 🐛 **SEM keeps the car's charge level over a restart** (#1509). It charged a sleeping car at the high rate, or past its target.
+- 🐛 **A restart no longer stops a car that charges** (#1538). It keeps its current until sensors and plan are ready, ten minutes at most.
+- 🐛 **SEM no longer sends a battery select an option it does not have** (#1544). A notice names the options it has.
+- 🐛 **A hold option that makes the battery discharge or charge is not used** (#1544). The setting and the setup list say why.
+- 🐛 **A notice says when the battery ignores its discharge limit** (#1544). Often the entity sets a forced discharge.
+- 🌍 **Two notices use the names on the screen** (#1521): "Never colder than", and what works without a solar forecast.
+- 📝 **README and user docs match the screens again** (#1521). They say which numbers need Home Assistant's Energy settings.
+
+# [2.4.0-beta.16] — 23.12.2026
+
+- ✨ **SEM's screens now read their energy numbers from Home Assistant's Energy settings** (#1527). A missing counter shows where to set it up.
+- ⚠️ **28 more sensors that only repeated those numbers are gone** (#1527). Troubleshooting lists each one and what to use instead.
+
+- ✨ **New sensors follow the direction set in Home Assistant's Energy settings** (#1525). Existing homes read as before. A Repair says when kWh counters disagree.
+
+- 🐛 **Picking another battery or grid sensor no longer keeps the old sensor's direction** (#1520). SEM learns the new one.
+- 🔧 **New installs start with 8 rarely used diagnostic sensors switched off** (#1523). Existing installs keep theirs. Switch one on under Settings → Entities.
+- ✨ **An AI assistant can walk you through SEM's setup** (#1535). It shows each open step and changes a setting only after your yes.
+- ✨ **SEM can add what it found to Home Assistant's Energy settings** (#1526). System screen, one confirm; it only adds.
+- ⚠️ **21 sensors that no SEM screen used are gone** (#1522). An automation of your own that read one must change.
+- ⚠️ **Battery charge pacing is removed** (#1529). It was off by default. A charge limit it set is put back.
+- 📣 **A Repair tells you when SEM could not put the battery's charge limit back** (#1529). It names the entity to set by hand.
+- ⚠️ **The "Fixed per month" feed-in fee can no longer be chosen** (#1529). SEM counted it nowhere. A saved one reads as no fee.
+- ⚠️ **VPP dispatch, the curtailment probe and hints are removed** (#1529). All were off by default. A Home Assistant automation can follow grid events.
+- ⚠️ **Four actions are removed** (#1529): `schedule_appliance`, `cancel_appliance_schedule`, `sync_priorities_from_dashboard`, `backfill_forecast_ledger`. An automation can start an appliance.
+- ⚠️ **The "Start current" field is gone from the charger pages** (#1528). SEM had stopped reading it. Charging starts as before.
+
+- ✨ **A device now says when its Mode ignores the goals you set** (#1536). With Off or Peak only, SEM does not use them.
+- 🐛 **The setup list no longer shows a solved problem after a restart** (#1535). It stood there as a code.
+- 🐛 **Insights shows one number for the car** (#1527). "Where the energy went" could show less than the car's own total.
+- 🐛 **A charger's keep-alive write is no longer skipped** (#1530). It could be skipped after a slow cycle; then twice the time passed between two writes.
+- 🐛 **A SEM action that fails now says so** (#1523). Some failed without a word. Now an automation or the dashboard shows the error.
+- 🐛 **A car waits for cheap hours once it reports its charge level** (#1509). A car asleep since a restart charged at the high rate.
+
+- 📝 **SEM's device now shows as a service** (#1523). Its maker reads traktore-org, not Home Assistant. Entities and history stay as they are.
+
+# [2.4.0-beta.15] — 22.12.2026
+
+- ⚠️ **SEM now needs Home Assistant 2026.12 or newer** (#1531). On an older Home Assistant you keep your current SEM until you update.
+
+- 📝 **SEM no longer calls itself "platinum" on Home Assistant's quality scale** (#1523). It reaches no tier yet; the checklist now says what is missing.
+
+- 🐛 **The day plan now counts all the sun that is left** (#1533). After the morning it expected about half of it.
+
+- 📣 **SEM tells you one release ahead when a sensor you use will go** (#1522). A Repair names it and where it is used.
+- 🐛 **A battery set up per direction in the Energy dashboard now has its kWh counted** (#1517). SEM read only the old in and out counters.
+- 🧹 **370 dashboard texts that no screen used are gone** (#1522). The language files are smaller.
+
+# [2.4.0-beta.14] — 21.12.2026
+
+- 🐛 **A heat pump you also list in the Energy settings now shows once** (#1409). SEM knows it by its Home Assistant device, not one sensor.
+- 🐛 **SEM no longer stops a stopped charger every minute** (#1515). A car's "Charging" sensor read on, and each stop woke the Tesla.
+- 🐛 **A slow cloud no longer flips the battery mode every minute during a grid charge** (#1362). SEM tries again; the charge stays planned.
+- 🐛 **A cloud's "no" on a battery's grid-charge permit no longer cancels the charge for a day** (#1516). SEM waits, then tries again.
+
+# [2.4.0-beta.13] — 18.12.2026
+
+- 🐛 **The price chart now shows future prices with your taxes and fees** (#1501), like past prices. Before, the line dropped at "now".
+- 🐛 **After a restart, SEM no longer warns about the solar forecast while it loads** (#1502). It warns once a day if the forecast stays empty.
+- 🐛 **After a restart, the battery plan waits up to 10 minutes for the solar forecast** (#1503). Before, it could plan a grid charge without it.
+- 🐛 **After a restart, the car and load plan waits for the solar forecast too** (#1503). Before, it could plan grid charging without it.
+- 🐛 **After a restart, SEM uses the same solar forecast every time** (#1507). Before, it kept whichever forecast loaded first.
+- 🐛 **A forecast source name SEM does not know no longer logs a line on every update** (#1507).
+- 🐛 **In its first days, SEM no longer plans with far too little house use** (#1508). It divided by the date, not the hours it saw.
+- 🐛 **In its first days, SEM no longer reads house use too high after an outage** (#1511). With grid meters, the hours now include the outage.
+- 🐛 **A slow cloud no longer keeps the battery from going back to normal** (#1362). SEM cut its own write after 10 seconds.
+- 🐛 **A meter removed from the Energy Dashboard while SEM was off no longer makes today's grid kWh drop** (#1512).
+- 🐛 **A battery discharge limit no longer says "stops powering the car"** (#1510). Homes without a charger see no car in battery texts.
+
+# [2.4.0-beta.12] — 15.12.2026
+
+- 🐛 **A Huawei export cut now always puts the inverter's old mode back** (#1496), also after a restart or an unreadable mode.
+- 🐛 **On a home without a battery, the first update after a start no longer runs battery control** (#1499).
+- 🐛 **A refused export cut now reads "refused", not "engaged"** (#1496). A slow inverter no longer pauses control, and a late cut is undone.
+- 🐛 **SEM sends the battery's old charge power again when the inverter refuses it** (#1497), so the battery no longer stays capped after pacing.
+- 🐛 **After a restart, SEM puts the old export limit back on the right inverter** (#1498), not a "no limit" on another one.
+- 🐛 **SEM sends the old export limit again when the inverter refuses it** (#1495), so export no longer stays at 0 W.
+- 🐛 **A refused switch back from a battery hold is sent again** (#1362), so the house no longer stays on the grid for hours.
+
+# [2.4.0-beta.11] — 14.12.2026
+
+- 🐛 **A charger set to one phase no longer shows "2 phases"** (#1494), so SEM plans its charge on one phase again.
+
+# [2.4.0-beta.10] — 13.12.2026
+
+- ⚠️ **SEM now needs Home Assistant 2026.10 or newer** (#1491). Update Home Assistant first; older versions get no new SEM releases.
+- 🧪 **SEM is now tested on Home Assistant 2026.12** (#1313), with Home Assistant's own test package. The 2026.11 test run is gone.
+- 🐛 **The battery waits through a cheap-rate weekend for Monday's expensive hours** (#1362). Needs "House as a battery sink". It first makes room for Sunday's sun.
+- 🐛 **Two battery packs on one inverter: SEM no longer stops keeping the battery** when one pack feeds the other (#1362).
+
+# [2.4.0-beta.9] — 12.12.2026
+
+- 🐛 **Faster start on Home Assistant 2026.12** (by @vandalon in #1488). SEM no longer asks child devices for a model, which slowed the scans.
+
+# [2.4.0-beta.8] — 11.12.2026
+
+- 🚀 **HA's Energy dashboard can use SEM's price** (#1487). Both price sensors now say CHF/kWh (your currency), so both count money with one price.
+- 🚀 **Two new Repairs about the price** (#1487): SEM cannot read your price sensor, or SEM and the Energy Dashboard hold different typed prices.
+- 🐛 **The price sensors show no value while SEM cannot read the price** (#1487). Before, they showed an average or the flat rate.
+- 🐛 **Insights shows one house total** (#1487). "Where the energy went" now uses the same house figure as "House by source".
+- 🐛 **The year's kWh now holds the months before SEM's year began** (#1486). They come from the Energy dashboard, kWh and cost from the same months.
+- 🐛 **The year's money counts every day** (#1486). A month record cut short no longer lowers it, and a counter that jumped adds nothing.
+
+# [2.4.0-beta.7] — 09.12.2026
+
+- 🐛 **After a restart, SEM waits for the "another party" signal before it acts** (#1479). Until it reads, SEM sends the battery or charger nothing.
+
+# [2.4.0-beta.6] — 08.12.2026
+
+- 🚀 **Plan: past hours show what was measured** (#1478). Battery, grid and car, hour by hour, next to what was planned.
+- 🐛 **A charger that restarts no longer charges the next car for a few seconds** (#1474). SEM now sets "Don't charge" back.
+- 🐛 **Auto phases: SEM reads the phase the charger is set to** (#1475). A charger left on one phase goes back to three at night.
+- 🐛 **A one-phase charger is no longer counted as three** (#1476). The power check, budget, export floor and next charger's share use real phases.
+- 🐛 **Budget amps follow the charger's own maximum, not 16 A** (#1477). SEM now also reads the first charger's control limit.
+- 🐛 **Two batteries with their own reserve: the plan and day charge use it** (#1362). SEM warns when a battery runs below the reserve you set.
+- 🐛 **Day charge: no false "no forecast available" warning** (#1362). It filled the log every 30 minutes by day.
+
+# [2.4.0-beta.5] — 06.12.2026
+
+- 🚀 **Sun + tariff: the car charges now when no later hour is cheaper** (#1469). From the grid; the home battery stays for the house.
+- 🐛 **Decisions today: a charge start says why the car starts** (#1472), and says when a new car day began.
+
+# [2.4.0-beta.4] — 05.12.2026
+
+- 🐛 **With no car, the charging text says only that** (#1471). It no longer adds a solar hint.
+
+- 🐛 **Decisions list: each charge start has its own row and time** (#1424). Before, it was hidden in a "changed N times" row.
+- 🐛 **A car without a charge sensor no longer reads full after driving** (#1470). Only its own taper in this plug-in makes it full.
+- 🐛 **Charger "Now until" a time ends at the home's time, not the phone's** (#1467). Voice charging now ends on time on clock-change nights.
+- 🐛 **The health check no longer warns of a double-counted solar string when the inverter total dips for one reading** (#1468).
+
+# [2.4.0-beta.3] — 04.12.2026
+- 🐛 **Keep the battery full: an empty battery no longer turns grid charging on** (#1439). A later night charge still ends on time.
+- 🐛 **Keep the battery full: after a restart, a night charge no longer runs on between its planned hours** (#1465).
+- 🐛 **Insights, year view: each month's bar now holds only that month's days** (#1464). Before, the 17th to the 31st went into the next month.
+
+# [2.4.0-beta.2] — 03.12.2026
+- 🚀 **Plan: today's sun shows what was made so far, and the day's total by evening** (#1458). Without a forecast, only the made figure.
+
+- 🐛 **A charger without its own power sensor reads 0 W, not the other chargers' total** (#1462). Its session no longer starts on a sibling's charge.
+- 🐛 **A load you set to Off while it was shed stays off** (#1463). A restore no longer switches it back on.
+- 🐛 **Watch-only shows the live holds** (#1463). A load its minimum run keeps on is no longer listed as stopping.
+
+- 🐛 **A charger SEM yields to gets no night stop** (#1460). The night check no longer erases the yield before it writes.
+- 🐛 **No load gets a service on an alarm panel, siren, camera or lock** (#1460), whichever path writes it.
+- 🐛 **The export cut writes nothing while SEM yields to another party** (#1460), as the battery already did.
+- 🐛 **The plan keeps the battery where the peak hold keeps it** (#1460, #970). The Plan card showed the pack covering the house.
+- 🐛 **No load writes a charger's charge-mode select, phase switch, failsafe or start service** (#1460), on any write path.
+- 🐛 **The plan and the battery scheduler read the same sun** (#1461). A short forecast gap keeps the last forecast, for up to 6 h.
+- 🐛 **Battery advice uses the scheduler's wear cost** (#1461). It still needs 0.05 per kWh margin before it suggests a cycle.
+
+- 🐛 **Two chargers share the sun by their priority again** (#1459). The flow split read a priority nothing ever set.
+- 🐛 **One battery with a dark level no longer makes the other battery count as dark** (#1459).
+- 🐛 **Wallbox: the pause switch is found from the charger's current entity again** (#1459).
+- 🐛 **Diagnostics list the voltage and current pairs of PV strings; each charger shows its minutes to full** (#1459).
+
+- 🐛 **Keep-full and peak holds read the real weather forecast** (#1439, #970). They saw no forecast and never let go on a sunny one.
+
+- 🐛 **The Plan's sun label says what was made today** (#1458). It showed the forecast as "kWh today". Now it shows both, each with its word.
+- 🚀 **The battery can charge in cheap day hours** (#1362). Off by default: for a G12w 13:00–15:00, sized for the dear evening.
+
+# [2.4.0-beta.1] — 01.12.2026
+
+- 🚀 **The phase guard can lower a charger another app runs before it stops it** (#1420). Off by default; per charger, under More.
+- 🐛 **The heat cost table shows the heat pump's own price** (#1081). It showed the house price, so skipped hours looked cheaper.
+
+- 🚀 **Keep the battery full until cheap hours end** (#1439). Off by default: on low-sun nights the house buys cheap power instead.
+- 🐛 **Calendar tariffs: the plan sees a change at half past** (#1456). Off-peak that ends at 06:30 no longer makes 06:30–07:00 cheap.
+- 🐛 **No battery grid charge in peak hours** (#1362). What the cheap hours cannot hold is left out, and the plan says why.
+- 🐛 **A saved car battery size shows on Devices** (#1455). The row said "not set" while SEM used it. OK on the same number saves it.
+
 # [2.3.1] — 30.11.2026
 
 ## 📦 Stable patch release

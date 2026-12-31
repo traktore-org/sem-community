@@ -18,18 +18,50 @@ register in ``adapter_for()``.
 """
 from __future__ import annotations
 
+import copy
 import logging
 from abc import ABC, abstractmethod
-from typing import Optional
+from typing import Optional, Any, TYPE_CHECKING, cast
 
 from ..charger_types import BatteryIntent, ExportIntent
 from ..power_control import entity_max_watts
-from ...utils.select_option import listed_option
+from ...utils.log_gate import log_on_change
+from ...utils.select_option import listed_option, unlisted_options
+
+if TYPE_CHECKING:
+    from homeassistant.core import HomeAssistant
 
 _LOGGER = logging.getLogger(__name__)
 
 
-def unload_release_reason(adapter, was_observer: bool) -> Optional[str]:
+def export_recipe_well_formed(recipe: dict[str, Any]) -> bool:
+    """(#1498) A saved export put-back that can be sent as it is:
+    ``{"domain": str, "service": str, "data": dict}``."""
+    return (isinstance(recipe, dict)
+            and isinstance(recipe.get("domain"), str) and bool(recipe["domain"])
+            and isinstance(recipe.get("service"), str) and bool(recipe["service"])
+            and isinstance(recipe.get("data", {}), dict))
+
+
+def another_holds_export_cut(adapters: dict[str, Any] | None, battery_id: str) -> bool:
+    """(#1498) Does an adapter other than ``battery_id``'s hold SEM's cut?
+
+    One cut is made through one adapter. A saved put-back offered while
+    another adapter already holds a cut stays saved and is sent as saved:
+    a second holder was never asked by the release, which goes to one
+    adapter, so its cut stayed on the inverter."""
+    for bid, adapter in (adapters or {}).items():
+        if str(bid) == str(battery_id):
+            continue
+        try:
+            if adapter.holds_export_cut():
+                return True
+        except Exception:  # noqa: BLE001 — a brand that cannot answer holds nothing
+            continue
+    return False
+
+
+def unload_release_reason(adapter: Any, was_observer: bool) -> Optional[str]:
     """(#936) Why THIS adapter must be commanded once more on unload — or
     ``None``: leave the battery exactly as found.
 
@@ -61,6 +93,9 @@ def unload_release_reason(adapter, was_observer: bool) -> Optional[str]:
     charge = getattr(adapter, "_charge_adapter", None)
     if charge is not None and bool(getattr(charge, "is_active", False)):
         return "a forced charge SEM started is still active"
+    if charge is not None and getattr(charge, "owes_stop", False) is True:
+        # (#1362) a start the cloud refused may still have landed
+        return "a forced charge start SEM sent may still have landed"
     if (getattr(adapter, "_sem_forced_charge", None) is True
             or getattr(adapter, "_sem_forced_discharge", None) is True):
         return "a forced charge or sale SEM started has not been seen to stop"
@@ -76,7 +111,7 @@ def unload_release_reason(adapter, was_observer: bool) -> Optional[str]:
     return None
 
 
-async def async_release_batteries_on_unload(coordinator) -> dict:
+async def async_release_batteries_on_unload(coordinator: Any) -> dict[str, Any]:
     """(#936 — rule, 08.09.2026: *"on uninstall SEM should go to observation
     mode on and then uninstall"*.) Flip the coordinator to observer mode
     FIRST, so no cycle still in flight commands anything, then hand back only
@@ -90,8 +125,16 @@ async def async_release_batteries_on_unload(coordinator) -> dict:
         coordinator._observer_mode = True
     except Exception:  # noqa: BLE001 — a read-only stand-in in tests
         pass
-    outcome: dict = {}
+    outcome: dict[str, Any] = {}
     adapters = getattr(coordinator, "_battery_adapters", {}) or {}
+    hass = getattr(coordinator, "hass", None)
+    if adapters and hass is not None and not was_observer:
+        # (#1362) a write of SEM's still out answers first: a hold that
+        # lands after the hand-back would stay, and a put-back sent while
+        # it is out is refused
+        from ...utils.answered_call import (
+            SLOW_ANSWER_TIMEOUT_S, async_settle_writes)
+        await async_settle_writes(hass, SLOW_ANSWER_TIMEOUT_S)
     for bid, adapter in adapters.items():
         # (#1178) a cycle still running may have left another battery as
         # this one's limit writer; the hand-back is every battery's own.
@@ -130,19 +173,19 @@ class _OwnCeiling:
     smaller one refused the bigger value and was never returned to normal.
     Reads the entity each time; no entity or no ``max`` keeps the setting."""
 
-    def __set_name__(self, owner, name) -> None:
+    def __set_name__(self, owner: Any, name: str) -> None:
         self._raw = f"{name}_raw"
 
-    def __get__(self, obj, objtype=None):
+    def __get__(self, obj: Any, objtype: Any = None) -> Any:
         if obj is None:
             return self
         raw = getattr(obj, self._raw, 0.0)
-        own = entity_max_watts(getattr(obj, "_hass", None),
+        own = entity_max_watts(cast(Any, getattr(obj, "_hass", None)),
                                getattr(obj, "_discharge_control_entity", ""),
                                percent_of_w=getattr(obj, "_percent_base_w", None))
         return raw if own is None else min(raw, own)
 
-    def __set__(self, obj, value) -> None:
+    def __set__(self, obj: Any, value: Any) -> None:
         setattr(obj, self._raw, value)
 
 
@@ -173,7 +216,7 @@ class BatteryControlAdapter(ABC):
     FORCE_DISCHARGE_RETRY_S: float = 600.0
 
     @classmethod
-    def expected_operating_modes(cls):
+    def expected_operating_modes(cls) -> set[str] | None:
         """(#845) The inverter operating-policy states SEM's model assumes,
         or ``None`` when this brand has no known expectation (the watch then
         publishes the mode and never judges it). Observe-only: nothing in
@@ -228,7 +271,7 @@ class BatteryControlAdapter(ABC):
     _limit_writer: "Optional[str]" = None
     #: (#1178) The ``(watts, force)`` of the limit write held back this
     #: cycle — sent after all if the writer's sale did not go out.
-    _limit_withheld: "Optional[tuple]" = None
+    _limit_withheld: 'Optional[tuple[Any, ...]]' = None
     #: (#1178) This cycle's command sent a stop that the device must not
     #: get a write right after (Huawei's one write per cycle). Reset by the
     #: pipeline each cycle.
@@ -251,6 +294,9 @@ class BatteryControlAdapter(ABC):
     #: (#1182) The zero held back was a stop on a device that takes no
     #: write right after one: sent after all, it is still that stop.
     _stop_withheld: bool = False
+    #: (#1571) The last setpoint write was refused because the entity's
+    #: range does not take its sign: the text that says so, else "".
+    _sign_cut_refused: str = ""
 
     def sale_setpoint_entity(self) -> str:
         """(#1182) The sale power entity this adapter's commands write, or
@@ -282,6 +328,108 @@ class BatteryControlAdapter(ABC):
         return (self._last_discharge_limit_w >= 0
                 and abs(watts - self._last_discharge_limit_w) < 100.0)
 
+    # ── (#1544) an option the select does not list ───────────────────
+    def _select_takes(self, entity_id: str, wanted: Any) -> bool:
+        """(#1544) May ``wanted`` go to this select? False: the select lists
+        its options and this is none of them, so Home Assistant refuses it
+        on every try. Nothing is sent, ``last_error`` says so, and it is kept
+        for the Repair. Asked at every write, so a changed list or a new
+        choice works at once."""
+        options = unlisted_options(self._hass, entity_id, wanted)
+        kept = self._kept_misfits()
+        if options is None:
+            kept.pop((entity_id, wanted), None)
+            if str(self._last_error or "").startswith(f"{entity_id} does not list"):
+                self._last_error = None
+            return True
+        kept[(entity_id, wanted)] = tuple(options)
+        self._last_error = (f"{entity_id} does not list '{wanted}' "
+                            f"(it lists: {', '.join(options)})")
+        log_on_change(_LOGGER, f"option_unlisted:{entity_id}:{wanted}",
+                      logging.WARNING, "Battery: %s — not sent (#1544)",
+                      self._last_error)
+        return False
+
+    def _kept_misfits(self) -> dict[tuple[str, str], tuple[str, ...]]:
+        kept = getattr(self, "_select_misfits", None)
+        if not isinstance(kept, dict):
+            self._select_misfits: dict[tuple[str, str], tuple[str, ...]]
+            kept = self._select_misfits = {}
+        return kept
+
+    def _picked_options(self) -> list[tuple[str, str]]:
+        """(#1544) ``(select, option)`` pairs the user picked that this
+        adapter writes and checks itself. Default: none."""
+        return []
+
+    def select_misfits(self) -> dict[str, tuple[tuple[str, ...], tuple[str, ...]]]:
+        """(#1544) ``{select: (options SEM needs, options it lists)}`` for
+        every option SEM held back, read again now. A select that cannot be
+        read keeps its last answer. Reads only."""
+        kept = self._kept_misfits()
+        for pair in [*kept, *self._picked_options()]:
+            options = unlisted_options(self._hass, *pair)
+            if options is not None:
+                kept[pair] = tuple(options)
+            elif self._lists_options(pair[0]):
+                kept.pop(pair, None)
+        out: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {}
+        for (entity, wanted), options_now in kept.items():
+            before = out.get(entity, ((), ()))[0]
+            out[entity] = (before + (wanted,), options_now)
+        return out
+
+    def _lists_options(self, entity_id: str) -> bool:
+        state = self._hass.states.get(entity_id)
+        return bool(getattr(state, "attributes", {}).get("options"))
+
+    # ── (#1544) a limit the battery does not follow ──────────────────
+    #: SEM asked for a limit this cycle, live (not watch-only, not yielded)
+    _limit_live: bool = False
+    #: how far the shown value may be from the one SEM sent, in W
+    LIMIT_SHOWN_WITHIN_W: float = 50.0
+
+    def limit_ignored(self) -> bool:
+        """(#1544) True: the entity shows SEM's discharge limit and the
+        battery has given clearly more, for minutes. False once the limit is
+        lifted or raised, or the battery gives no more than it for as long.
+        Reads only.
+
+        Judged only while a limit of SEM's is in force, live, and shown in
+        watts: not in a sale, in watch-only, for a limit in percent (its
+        watts rest on a typed rating) or in amps, and not while the #915
+        read-back still waits for the entity."""
+        from .limit_watch import LimitWatch
+        watch = getattr(self, "_limit_watch", None)
+        if not isinstance(watch, LimitWatch):
+            watch = self._limit_watch = LimitWatch()
+        if (not self._limit_live
+                or not getattr(self, "_discharge_control_entity", "")
+                or self._last_intent is not BatteryIntent.LIMIT_DISCHARGE
+                or self._sem_forced_discharge is True):
+            watch.lifted()
+        elif not getattr(self, "_pending_write", None):
+            limit_w = self._shown_limit_w()
+            if limit_w is None:
+                watch.forget()              # another value: not judged
+                watch.not_judged()
+            else:
+                watch.step(limit_w, self._pack_w)
+        return watch.ignored
+
+    def _shown_limit_w(self) -> "Optional[float]":
+        """SEM's limit as the entity shows it, or None when it does not."""
+        from ..power_control import is_percent_control
+        from ..units import power_state_to_watts
+        entity = getattr(self, "_discharge_control_entity", "")
+        sent = self.last_discharge_limit_w
+        if sent < 0 or is_percent_control(self._hass, entity):
+            return None
+        shown = power_state_to_watts(self._hass.states.get(entity))
+        if shown is None or abs(shown - sent) > self.LIMIT_SHOWN_WITHIN_W:
+            return None
+        return max(shown, sent)
+
     def _note_pending_write(self, entity_id: str, watts: float) -> None:
         import time as _time
         pending = getattr(self, "_pending_write", None)
@@ -293,10 +441,11 @@ class BatteryControlAdapter(ABC):
             return
         # monotonic for the grace, wall-clock to compare with HA's
         # ``last_reported`` (a datetime); both taken at the same instant
+        self._pending_write: tuple[str, float, float, float] | None
         self._pending_write = (entity_id, float(watts), _time.monotonic(),
                                _time.time())
 
-    def verify_pending_write(self):
+    def verify_pending_write(self) -> bool | None:
         import time as _time
         pending = getattr(self, "_pending_write", None)
         if not pending:
@@ -390,6 +539,11 @@ class BatteryControlAdapter(ABC):
     #: the unload hand-back stopped it).
     _sem_forced_charge: "Optional[bool]" = None
     _sem_forced_discharge: "Optional[bool]" = None
+    #: (#1439 r3) The forced charge in force is the keep-full hold (True)
+    #: or another charge (False); None: none landed. Written by
+    #: ``actuate_battery._note_hold_or_charge`` and, for a charge adopted
+    #: after a restart (#1465), by :meth:`async_adopt_running_charge`.
+    _charge_is_hold: "Optional[bool]" = None
     #: (#1066) cycles in a row a stop has not landed while a flag is True
     _sem_stop_misses: int = 0
 
@@ -409,6 +563,9 @@ class BatteryControlAdapter(ABC):
     #: (#1362) this battery's own power this cycle (SEM's sign), set by the
     #: actuator from the decision; None = no reading
     _pack_w: "Optional[float]" = None
+    #: (#1362) the pack's level when it sent nothing while the house bought
+    #: from the grid with no sun (``decide_battery.pack_reading``), else None
+    _pack_idle_soc: "Optional[float]" = None
     #: (#1362) how ``last_error`` names a hold that did not go out or back
     HOLD_ERROR = "hold by select"
 
@@ -536,12 +693,12 @@ class BatteryControlAdapter(ABC):
 
     _max_discharge_w = _OwnCeiling()
 
-    def __init__(self, hass, config: dict) -> None:
+    def __init__(self, hass: HomeAssistant, config: dict[str, Any]) -> None:
         self._hass = hass
         self._config = config
         self._last_intent: "Optional[BatteryIntent]" = None
-        self._last_error: "Optional[str]" = None
-        self._last_discharge_limit_w: float = -1.0
+        self._last_error = None
+        self._last_discharge_limit_w = -1.0
         """Last applied discharge limit — used by command_limit_discharge
         to de-dup consecutive same-value writes. Mirrors today's
         100 W hysteresis (formerly BatteryProtectionMixin)
@@ -627,7 +784,9 @@ class BatteryControlAdapter(ABC):
         a live gate. The night plan is stamped once, so a charge that one
         flaky read would refuse must still be planned; the actuator drops
         and explains it then. Default: ``supports_forced_charge``, which is
-        a configuration answer for adapters that read no live state."""
+        a configuration answer for adapters that read no live state.
+        (#1571) The generic one reads the setpoint's min/max, which do not
+        change; no state yet is no cut, so the charge is still planned."""
         return self.supports_forced_charge
 
     def _raise_force_discharge_repair(
@@ -666,8 +825,16 @@ class BatteryControlAdapter(ABC):
         still advertising the capability would be the worse half of a fix: the
         actuator would go on issuing FORCE_DISCHARGE and the planner would go
         on budgeting an export that can never happen, silently. Withdrawing it
-        makes the loss of function explicit to every consumer at once."""
+        makes the loss of function explicit to every consumer at once.
+
+        (#1571) Also False when the sign setting makes a sale a number the
+        entity's range does not take (:meth:`forced_sign_cut`): the clamp
+        sent it as 0 W, and every reader took it as a sale."""
         if not self._force_discharge_entity:
+            return False
+        if self.forced_sign_cut(BatteryIntent.FORCE_DISCHARGE):
+            # (#1571) the sign setting makes a sale a number the entity's
+            # range does not take: it would go out as 0 W
             return False
         return self._force_discharge_failures < self.FORCE_DISCHARGE_FAILURE_LIMIT
 
@@ -706,16 +873,16 @@ class BatteryControlAdapter(ABC):
         target_soc: float,
         charge_power_w: float,
         duration_min: int,
-    ) -> None:
+    ) -> Any:
         """Start a forced grid → battery charge."""
 
     @abstractmethod
-    async def command_stop_force_charge(self) -> None:
+    async def command_stop_force_charge(self) -> Any:
         """Cancel an active forced charge."""
 
     async def command_force_discharge(
         self, power_w: float, floor_soc: float,
-    ) -> None:
+    ) -> Any:
         """Sell to grid: set the configured forcible-discharge power
         (#523), clamped to the brand's max discharge. Brand-agnostic —
         any battery with a discharge-power number entity can use it.
@@ -785,9 +952,11 @@ class BatteryControlAdapter(ABC):
             self._last_error = None
             self._last_intent = BatteryIntent.FORCE_DISCHARGE
         else:
-            self._last_error = "write_force_discharge failed"
+            # (#1571) a sale the sign setting cut keeps its own text
+            self._last_error = (self._sign_cut_refused
+                                or "write_force_discharge failed")
 
-    async def command_stop_force_discharge(self) -> None:
+    async def command_stop_force_discharge(self) -> Any:
         """Stop selling — zero the forcible-discharge power and restore
         the brand default discharge limit.
 
@@ -825,7 +994,26 @@ class BatteryControlAdapter(ABC):
         """Put the feed-in limit back to what SEM found."""
         raise NotImplementedError("this battery adapter has no export control")
 
-    def export_release_recipe(self):
+    #: (#1496) Set by the coordinator before a cut: saves the cut and its
+    #: put-back in the store. Awaited by ``_export_cut_leaves``.
+    _export_before_send: Any
+    _export_before_send = None
+
+    async def _export_cut_leaves(self) -> None:
+        """(#1496) A brand's cut calls this after it marks the cut as its
+        own and before the write leaves. The cut waits for its answer (up
+        to a minute on a slow inverter), and a restart in that time never
+        runs SEM's unload: saved only after the answer, a cut that landed
+        was forgotten and stayed at 0 W. Never raises."""
+        hook = self._export_before_send
+        if hook is None:
+            return
+        try:
+            await hook()
+        except Exception:  # noqa: BLE001 — a store never costs the cut
+            _LOGGER.debug("export cut not saved before it was sent", exc_info=True)
+
+    def export_release_recipe(self) -> dict[str, Any] | None:
         """(#955) How to undo THIS adapter's export cut without the adapter —
         ``{"domain","service","data"}`` — persisted so a restart can adopt the
         cut and a removal can replay the release. None = nothing to undo."""
@@ -835,9 +1023,12 @@ class BatteryControlAdapter(ABC):
     #: ONLY record of what that lifetime found, so it outranks anything this
     #: one can read back — by the time we adopt, the inverter is already
     #: showing SEM's own cut.
+    _adopted_recipe: Any
     _adopted_recipe = None
+    _last_error: Optional[str]
+    _last_discharge_limit_w: float
 
-    def adopt_export_prior(self, recipe) -> None:
+    def adopt_export_prior(self, recipe: dict[str, Any]) -> None:
         """(#955) A previous lifetime engaged the cut; take over its prior so
         ``command_release_export`` restores what SEM originally found.
 
@@ -851,6 +1042,25 @@ class BatteryControlAdapter(ABC):
         self._last_export_intent = ExportIntent.LIMIT
         if isinstance(recipe, dict) and recipe.get("service"):
             self._adopted_recipe = dict(recipe)
+
+    def replays_export_prior(self, recipe: dict[str, Any]) -> bool:
+        """(#1498) Would this adapter's release send exactly ``recipe``?
+
+        A saved put-back belongs to an adapter only if so. Asked on a copy,
+        so nothing is adopted here. A generic battery built before its brand
+        loads cannot send a Huawei put-back: before, it took the saved
+        value, kept nothing of it, and the Huawei adapter built later found
+        nothing, so the release took the cap off instead of the mode SEM
+        found. A brand with no export control sends nothing at all.
+        """
+        if not export_recipe_well_formed(recipe):
+            return False
+        try:
+            probe = copy.copy(self)
+            probe.adopt_export_prior(recipe)
+            return probe.export_release_recipe() == recipe
+        except Exception:  # noqa: BLE001 — an adapter that cannot say does not take it
+            return False
 
     def export_control_wired(self) -> bool:
         """(#1183) Does this adapter have something to cut export with?
@@ -877,7 +1087,7 @@ class BatteryControlAdapter(ABC):
         """
         return self._last_export_intent is ExportIntent.LIMIT
 
-    def export_dry_run(self, intent, watts: float) -> dict:
+    def export_dry_run(self, intent: Any, watts: float) -> dict[str, Any]:
         """(#955) What the export verb WOULD send this cycle, without sending.
 
         The export axis's half of #855: an observer rig is judged on what
@@ -890,6 +1100,15 @@ class BatteryControlAdapter(ABC):
         """
         return {"service": None, "data": None,
                 "why": "this battery adapter has no export control"}
+
+    async def _undo_late_start(self) -> None:
+        """(#1362) After Off SEM sends one thing only: the put-back of its
+        own start write, when a slow cloud did it after the stop."""
+        if getattr(getattr(self, "_charge_adapter", None), "owes_stop", False) is True:
+            try:
+                await self._stop_own_charge()
+            except Exception as err:  # noqa: BLE001 — asked again next cycle
+                _LOGGER.debug("the late start's put-back after Off: %s", err)
 
     async def command_off(self) -> None:
         """#523 (RienduPre): SEM hands-off this battery.
@@ -905,6 +1124,7 @@ class BatteryControlAdapter(ABC):
         If the internal ``command_normal`` fails, OFF is NOT recorded so
         the next cycle retries the clean handoff."""
         if self._last_intent is BatteryIntent.OFF:
+            await self._undo_late_start()
             return  # already handed off — stay completely silent
         await self.command_normal()
         # Only record OFF if command_normal succeeded (it sets NORMAL on
@@ -961,6 +1181,7 @@ class BatteryControlAdapter(ABC):
                 self._sem_forced_charge = False
             if adopted:
                 self._sem_forced_charge = True
+                self._charge_is_hold = await self._adopted_kind(charge)
                 # An Off or a stop recorded before the charge could be seen
                 # (its actuator not loaded yet) no longer says what the pack
                 # was last told: without this, Off stays silent and the
@@ -970,6 +1191,35 @@ class BatteryControlAdapter(ABC):
                     self._last_intent = None
         except Exception:  # noqa: BLE001 — a record never costs a cycle
             _LOGGER.debug("forced charge not adopted", exc_info=True)
+
+    @staticmethod
+    async def _adopted_kind(charge: Any) -> bool:
+        """(#1465) The kind of a charge adopted after a restart, as the
+        record saved it. The keep-full hold may take over only its own
+        charge or one that reached its target: the select path writes no
+        lower target, so a night charge taken over in the gap between two
+        plan blocks ran on to its 100 %. A kind not saved (a record from
+        before #1465, a save that failed) is not known to be the hold:
+        False, so the hold stops the charge first and starts from the
+        level on the next cycle."""
+        kind_of = getattr(charge, "kind_of", None)
+        try:
+            kind = await kind_of() if kind_of is not None else None
+        except Exception:  # noqa: BLE001 — a record never costs a cycle
+            kind = None
+        return kind if isinstance(kind, bool) else False
+
+    async def async_note_charge_kind(self, is_hold: bool) -> None:
+        """(#1465) Save the kind of the charge that landed with SEM's
+        record of it, so the next lifetime knows it. Never raises."""
+        note = getattr(getattr(self, "_charge_adapter", None), "note_kind",
+                       None)
+        if note is None:
+            return
+        try:
+            await note(bool(is_hold))
+        except Exception:  # noqa: BLE001 — the charge runs regardless
+            _LOGGER.debug("charge kind not saved", exc_info=True)
 
     async def _stop_own_charge(self) -> bool:
         """(#1181) A forced charge SEM started, stopped by the hand-back.
@@ -991,7 +1241,11 @@ class BatteryControlAdapter(ABC):
         #1066 protection cycle must still write its limit) and only records
         no NORMAL / OFF, so the next cycle tries the stop again (#589)."""
         charge = getattr(self, "_charge_adapter", None)
-        if charge is None or not bool(getattr(charge, "is_active", False)):
+        if charge is None or not (
+                bool(getattr(charge, "is_active", False))
+                # (#1362) a start the cloud refused may still have landed:
+                # its record stays, and the stop looks at the select
+                or getattr(charge, "owes_stop", False) is True):
             return True
         from .force_charge import ChargeCommandStatus
         status = await charge.stop_forced_charge()
@@ -1056,6 +1310,62 @@ class BatteryControlAdapter(ABC):
             return sign * abs(wire)
         return wire
 
+    # ── (#1571) a setpoint whose sign the entity cannot take ─────────────
+    def _setpoint_sign_cut(self, watts: float) -> str:
+        """(#1571) What the sale power entity's range lacks for a setpoint
+        of ``watts`` (SEM's sign: + sells, − charges) once the sign setting
+        turned it into the wire value: ``power_control.SIGN_NO_MINUS`` /
+        ``SIGN_NO_PLUS``, or ``""`` when it fits or nothing is known. Reads
+        only."""
+        entity = self.sale_setpoint_entity()
+        if not entity:
+            return ""
+        from ..power_control import setpoint_sign_cut
+        st = self._hass.states.get(entity)
+        attrs = getattr(st, "attributes", None) if st is not None else None
+        return setpoint_sign_cut(attrs, self._setpoint_to_wire(float(watts)))
+
+    def forced_sign_cut(self, intent: BatteryIntent) -> str:
+        """(#1571) What the sale power entity's range lacks for the setpoint
+        this forced op writes, or ``""``. A sale writes plus watts through
+        the sign setting to :meth:`sale_setpoint_entity` (none: a brand that
+        sells another way). A charge writes no setpoint here; a brand that
+        charges through it answers for itself. Reads only: the actuator, the
+        plan and watch-only ask it before a sale is shown or sent."""
+        if intent is not BatteryIntent.FORCE_DISCHARGE:
+            return ""
+        return self._setpoint_sign_cut(1.0)
+
+    def sign_cut_text(self, cut: str, intent: BatteryIntent) -> str:
+        """(#1571) The log and ``last_error`` text for a cut: what the
+        entity lacks and the setting that fixes it. The sale's advice fits
+        the 120 characters a decision row keeps; the entity comes last."""
+        from ..power_control import SIGN_NO_MINUS
+        entity = self.sale_setpoint_entity()
+        lacks = "minus" if cut == SIGN_NO_MINUS else "plus"
+        if intent is BatteryIntent.FORCE_DISCHARGE:
+            pick = ("Plus discharges, minus charges" if cut == SIGN_NO_MINUS
+                    else "Plus charges, minus discharges")
+            return (f"the sale power entity takes no {lacks} numbers: set "
+                    f"'How SEM sends the power value' to '{pick}' — {entity} "
+                    f"(#1571)")
+        # the advice first: a decision row keeps 120 characters. (review)
+        # The other sign setting only moves the cut to the sale: an entity
+        # that takes one sign cannot both sell and charge on its sign.
+        return (f"grid charge cannot go out: the sale power entity takes no "
+                f"{lacks} numbers. Turn off 'Bidirectional setpoint (charge = "
+                f"negative)' — {entity} (#1571)")
+
+    def _say_sign_cut(self, cut: str, intent: BatteryIntent) -> str:
+        """(#1571) Set ``last_error`` to the cut's text and log it once per
+        cut and direction. Returns the text."""
+        text = self.sign_cut_text(cut, intent)
+        self._last_error = text
+        log_on_change(
+            _LOGGER, f"sign_cut:{self._battery_id}:{intent.value}", logging.WARNING,
+            "Battery: %s", text)
+        return text
+
     async def _direction_ready(self, watts: float) -> bool:
         """``direction_select`` only: True when the select READS the
         direction ``watts`` needs. Otherwise write it (once per wanted
@@ -1084,7 +1394,10 @@ class BatteryControlAdapter(ABC):
             return True
         sent = getattr(self, "_direction_sent", None)
         if sent is None:
+            self._direction_sent: dict[Any, Any]
             sent = self._direction_sent = {}
+        if not self._select_takes(ent, want):           # (#1544)
+            return False
         if sent.get(ent) != want:
             try:
                 await self._hass.services.async_call(
@@ -1150,6 +1463,7 @@ class BatteryControlAdapter(ABC):
         Returns True on success (including benign no-ops), False only on
         an exception from the HA service call. Callers must check the
         return value and NOT record intent when False (#589)."""
+        self._sign_cut_refused = ""
         if not self._force_discharge_entity:
             return True  # no-op needed — benign success
         if self._setpoint_writer is not None:
@@ -1163,17 +1477,29 @@ class BatteryControlAdapter(ABC):
         # native unit (a kW setpoint gets 3.0, not 3000 — which its range
         # clamp would otherwise turn into full tilt). Refusal is loud and
         # returns False so the caller never records intent (#589).
-        from ..power_control import native_power_scale
+        from ..power_control import control_state_readable, native_power_scale
         scale = native_power_scale(self._hass, self._force_discharge_entity)
         if scale is None or scale <= 0:
             self._fd_unit_refusals += 1
-            if not getattr(self, "_fd_unit_refused_logged", False):
+            if not control_state_readable(self._hass,
+                                          self._force_discharge_entity):
+                # (#1479) Not loaded yet, or unavailable: the entity may be
+                # right, so do not send the user to pick another one.
+                if not getattr(self, "_fd_unreadable_logged", False):
+                    self._fd_unreadable_logged = True
+                    _LOGGER.info(
+                        "Battery: forcible-discharge write to %s held — the "
+                        "entity cannot be read now (not loaded yet or "
+                        "unavailable). SEM tries again next cycle",
+                        self._force_discharge_entity,
+                    )
+            elif not getattr(self, "_fd_unit_refused_logged", False):
                 self._fd_unit_refused_logged = True
                 _LOGGER.warning(
                     "Battery: forcible-discharge write to %s REFUSED — the "
-                    "entity's unit is not a supported power unit (or its "
-                    "state is unreadable). Pick a W/kW power setpoint for "
-                    "'Forcible-discharge power entity' (#749)",
+                    "entity's unit is not a supported power unit. Pick a "
+                    "W/kW power setpoint for 'Forcible-discharge power "
+                    "entity' (#749)",
                     self._force_discharge_entity,
                 )
             return False
@@ -1196,6 +1522,16 @@ class BatteryControlAdapter(ABC):
         # bug this exists to avoid.
         sign = 1.0 if watts >= 0 else -1.0
         wire = self._setpoint_to_wire(watts)
+        # (#1571) A setpoint the range cuts to 0 W, or turns the other way,
+        # is no write. Sent, it was a sale (or charge) that never went out,
+        # and every reader took it as one. Not the device's fault: no strike.
+        from ..power_control import setpoint_sign_cut
+        cut = setpoint_sign_cut(attrs, wire)
+        if cut:
+            self._sign_cut_refused = self._say_sign_cut(
+                cut, BatteryIntent.FORCE_DISCHARGE if watts > 0
+                else BatteryIntent.FORCE_CHARGE)
+            return False
         if isinstance(attrs, dict):
             # (#749) the entity's min/max are NATIVE units — scale them to
             # watts so the clamp, the de-dup and every log stay in W; only
@@ -1213,7 +1549,7 @@ class BatteryControlAdapter(ABC):
                 "[%s, %s] — check battery_max_charge/discharge_power vs the "
                 "unit's rating",
                 _requested, watts, self._force_discharge_entity,
-                attrs.get("min"), attrs.get("max"),
+                attrs.get("min"), attrs.get("max"),  # type: ignore[union-attr]  # a clamp needs the entity's range
             )
         # (#840) The device has refused enough times to settle the question.
         # Ask again only occasionally, and silently: a firmware update or a

@@ -56,7 +56,7 @@ def _percharger_cfg_keys() -> set[str]:
     # (``_this=charger_cfg``) and an exact-string anchor turned that into two
     # red tests. A keyword added to the helper is not the rename this guard
     # exists to catch — ``def _cfg`` disappearing is.
-    start = src.index("def _cfg(key, default=None")
+    start = src.index("def _cfg(key: str, default:")
     # The per-charger registration block; generous window, the regex is anchored
     # on ``_cfg("...")`` which only exists inside it.
     region = src[start:start + 40000]

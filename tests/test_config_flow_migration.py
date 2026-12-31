@@ -47,7 +47,7 @@ What the dict-mocked tests CAN'T see and these tests DO:
 from __future__ import annotations
 
 import pytest
-from pytest_homeassistant_custom_component.common import MockConfigEntry
+from custom_components.solar_energy_management.tests.ha_plugin import MockConfigEntry
 
 from custom_components.solar_energy_management import async_migrate_entry
 from custom_components.solar_energy_management.config_flow import SolarEnergyManagementConfigFlow

@@ -27,6 +27,8 @@ cycle. It is now offered ``remaining`` alone.
 """
 from __future__ import annotations
 
+from custom_components.solar_energy_management.tests._coordinator_source import coordinator_source  # (#1463)
+
 import ast
 from datetime import date
 from pathlib import Path
@@ -233,7 +235,6 @@ def _boiler():
     d.status = MagicMock()
     d.control_mode = DeviceControlMode.SURPLUS
     d._sem_owned = True
-    d.is_deadline_approaching = False
     d._offpeak_forced = False
     d._offpeak_forced_date = None
     d._batt_overnight_forced = False
@@ -570,7 +571,7 @@ class TestCoordinatorWiringGuard:
     load ranked above a charger whenever the car imports)."""
 
     def setup_method(self):
-        self.tree = ast.parse(_COORD.read_text(encoding="utf-8"))
+        self.tree = ast.parse(coordinator_source())
 
     def _calls(self, name):
         return [n for n in ast.walk(self.tree)
@@ -950,12 +951,12 @@ class TestAPaidRunIsNotSteeredBySun:
 
 def _stuck(device_id, draw, priority, *, refuses_stop):
     """A running load the deficit pass cannot end this cycle:
-    ``refuses_stop`` — a started appliance run (``ScheduleDevice`` ignores
-    ``deactivate``); otherwise its minimum run time is not over."""
+    ``refuses_stop`` — a load that ignores ``deactivate``; otherwise its
+    minimum run time is not over."""
     d = _load(device_id, draw, priority)
     if refuses_stop:
         d.deactivate = AsyncMock()          # stays on
-        # (#1335) …and says so where the walk asks, as ScheduleDevice does
+        # (#1335) …and says so where the walk asks
         d.can_deactivate = MagicMock(return_value=False)
     else:
         d.can_deactivate = MagicMock(return_value=False)

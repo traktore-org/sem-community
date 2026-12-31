@@ -133,11 +133,14 @@ class TestNightIsSolarOnlysContract:
         assert d.mode == "solar_plus_battery"
         assert "never grid-charges" not in d.reason
 
-    def test_the_679_gate_needs_a_per_charger_floor(self):
-        """A seeded global default is not an opt-in (#679) — the mode
-        inherits solar_only's gate wholesale."""
+    def test_the_gate_follows_the_amount_on_the_screen(self):
+        """(#1539) The mode inherits solar_only's gate wholesale: 0 is never
+        from the grid, never set is the default the screen shows."""
         assert mode_allows_night_charging(
-            {}, {"charge_mode": "solar_plus_battery"}) is False
+            {}, {"charge_mode": "solar_plus_battery",
+                 "daily_ev_target": 0}) is False
+        assert mode_allows_night_charging(
+            {}, {"charge_mode": "solar_plus_battery"}) is True
         assert mode_allows_night_charging(
             {}, {"charge_mode": "solar_plus_battery",
                  "daily_ev_target": 8.0}) is True

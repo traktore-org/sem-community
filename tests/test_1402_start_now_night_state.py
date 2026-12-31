@@ -170,19 +170,22 @@ class TestStartNowAtNight:
         assert res["charger_sol_charging_state"] == CS.NIGHT_CHARGING_ACTIVE
         assert res["charger_zap_charging_state"] == CS.TARIFF_WAITING_FOR_CHEAP
 
+    @pytest.mark.parametrize("own_target", [True, False])
     @pytest.mark.parametrize("sol_first", [True, False])
     async def test_a_forced_charger_that_does_not_charge_is_not_charging(
-            self, sol_first):
+            self, sol_first, own_target):
         """Car unplugged: nothing is sent, so the state must not say
-        charging — on the old draft it took the other charger's target."""
+        charging — on the old draft it took the other charger's target.
+        (#1539) It says "ready", as this charger alone does."""
         sol = _charger("sol", mode="solar_only", priority=1 if sol_first else 9)
-        sol.pop("daily_ev_target")
+        if not own_target:
+            sol.pop("daily_ev_target")
         rig = _night_rig([_charger(priority=5), sol])
         rig.hass.states.set("binary_sensor.sol_connected", "off")
         _override(rig, "sol", "force")
         res = await rig.tick()
         assert _amps_sent(rig, "sol") == []
-        assert res.get("charger_sol_charging_state") == CS.NIGHT_DISABLED
+        assert res.get("charger_sol_charging_state") == CS.NIGHT_IDLE
 
     async def test_an_off_charger_stays_hands_off(self):
         """Off outranks a one-off, as for batteries: nothing is sent."""
@@ -335,14 +338,6 @@ class TestTheGate:
         coord = self._coord()
         assert not coord._night_gate_skips(
             "z", _charger("z", mode="solar_plus_cheap"), dt_util.now())
-
-    def test_a_vpp_boost_does_not_hide_start_now(self):
-        """A grid boost turns the coordinator's mode into always_max; the
-        gate still sees the user's Solar-only mode and the override."""
-        coord = self._coord(self._forced("s"))
-        coord._vpp_ev_override = "boost"
-        cfg = _charger("s", mode="solar_only", daily_ev_target=0)
-        assert not coord._night_gate_skips("s", cfg, dt_util.now())
 
     def test_a_bad_override_store_leaves_it_out(self):
         coord = self._coord({"s": "not an override"})

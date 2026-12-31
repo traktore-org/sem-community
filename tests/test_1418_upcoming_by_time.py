@@ -145,7 +145,7 @@ def test_a_long_quarter_hour_list_slides_without_a_replan():
 # ── the real coordinator and the real sensor, as on the install ──
 
 async def _setup(hass, base, **options):
-    from pytest_homeassistant_custom_component.common import MockConfigEntry
+    from custom_components.solar_energy_management.tests.ha_plugin import MockConfigEntry
     entry = MockConfigEntry(domain=base.domain, version=base.version,
                             minor_version=base.minor_version,
                             data=dict(base.data), options=options,

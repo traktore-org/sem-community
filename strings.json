@@ -282,7 +282,6 @@
           "departure_calendar_entity": "Departure calendar",
           "ev_target_soc": "Consider full at (%)",
           "ev_battery_capacity_kwh": "EV battery capacity (kWh)",
-          "initial_current": "Start current (A)",
           "ev_min_current": "Minimum charge current (A)",
           "ev_phase_switch_entity": "Phase Switch Entity (optional)",
           "ev_phase_switch_value_1p": "Phase Switch: 1-phase value (optional)",
@@ -313,7 +312,6 @@
           "ev_kwh_per_100km": "Used to estimate driving range when no range sensor is configured.",
           "ev_target_soc": "SEM stops treating the car as needing charge once it reaches this. It is a definition of \"full\", not a limit on charging.",
           "ev_battery_capacity_kwh": "Total usable capacity of the EV battery in kWh. Used to estimate SOC and charge time.",
-          "initial_current": "Charge current SEM begins with before ramping to match available surplus.",
           "ev_min_current": "Below this SEM pauses charging instead of dropping the current further.",
           "ev_phase_switch_entity": "Select/number/switch that changes the charger between 1- and 3-phase charging (go-e 'psm', KEBA X-series, openWB). SEM only observes and validates it for now — automatic switching comes in a later release.",
           "ev_phase_switch_value_1p": "What to write to the phase-switch entity for 1-phase charging — a select's option name, a number's value, or on/off. Required for select entities; number defaults to 1, switch to off.",
@@ -349,7 +347,6 @@
           "departure_calendar_entity": "Departure calendar",
           "ev_target_soc": "Consider full at (%)",
           "ev_battery_capacity_kwh": "EV battery capacity (kWh)",
-          "initial_current": "Start current (A)",
           "ev_min_current": "Minimum charge current (A)",
           "vehicle_min_current": "Vehicle minimum current (A)",
           "ev_phase_switch_entity": "Phase Switch Entity (optional)",
@@ -381,7 +378,6 @@
           "ev_kwh_per_100km": "Used to estimate driving range when no range sensor is configured.",
           "ev_target_soc": "SEM stops treating the car as needing charge once it reaches this. It is a definition of \"full\", not a limit on charging.",
           "ev_battery_capacity_kwh": "Total usable capacity of the EV battery in kWh. Used to estimate SOC and charge time.",
-          "initial_current": "Charge current SEM begins with before ramping to match available surplus.",
           "ev_min_current": "Below this SEM pauses charging instead of dropping the current further.",
           "vehicle_min_current": "Per-vehicle current floor. The effective minimum is the higher of this and the charger minimum current.",
           "ev_phase_switch_entity": "Select/number/switch that changes the charger between 1- and 3-phase charging (go-e 'psm', KEBA X-series, openWB). SEM only observes and validates it for now — automatic switching comes in a later release.",
@@ -409,16 +405,12 @@
           "battery_priority_soc": "Below this the battery fills first (%)",
           "battery_buffer_soc": "From this the battery may help the car (%)",
           "battery_auto_start_soc": "From this the battery may help the car fully (%)",
-          "min_solar_power": "Minimum solar power — raw PV production (W)",
           "daily_ev_target": "Guarantee at least (kWh)",
           "battery_assist_max_power": "Battery assist maximum power (W)",
           "battery_assist_min_surplus": "Battery assist minimum solar surplus (W)",
           "battery_capacity_kwh": "Home battery capacity (kWh)",
           "battery_discharge_protection_enabled": "Enable battery discharge protection at night",
           "battery_max_discharge_power": "Maximum battery discharge power (W)",
-          "electricity_import_rate": "Electricity import rate (per kWh)",
-          "electricity_off_peak_rate": "Electricity NT rate (per kWh)",
-          "electricity_export_rate": "Electricity export rate (per kWh)",
           "demand_charge_rate": "Demand charge rate (CHF/kW/month)",
           "observer_mode": "Observer mode (read-only — no hardware control)",
           "battery_discharge_control_entity": "Battery discharge control entity (optional)",
@@ -438,16 +430,12 @@
           "battery_priority_soc": "Zone 1 → Zone 2 boundary. Below this SOC all solar goes to the battery and the EV is blocked. Default 30 %. The four-zone strategy (Architecture docs) needs this LOW (5–60 %) — do NOT confuse with the legacy 3-zone meaning where this was a high target.",
           "battery_buffer_soc": "Zone 2 → Zone 3 boundary. Above this SOC the battery may discharge to bridge solar deficits while charging the EV. Default 70 %.",
           "battery_auto_start_soc": "Zone 3 → Zone 4 boundary. From this SOC the battery may give the car its full help, still only with enough spare sun. Default 90 %.",
-          "min_solar_power": "Raw PV-production floor — the panel output below which 'solar is up' is false: solar_only won't start and the deep-deficit guard treats it as darkness (so charging stops quickly instead of bridging on grid). This is RAW production, NOT surplus — contrast 'Battery assist minimum solar surplus' (solar − home), which decides when the home battery may help. Default 1000 W; keep below the EV charger's hardware minimum (~4140 W 3-phase, ~1380 W 1-phase).",
           "daily_ev_target": "SEM tops up from the grid overnight so the car has at least this much by morning. This is a floor, not a limit — sunshine can add more. 0 = never use the grid.",
           "battery_assist_max_power": "Maximum power the home battery can discharge to assist the EV in Zone 3/4. Default 4500 W.",
           "battery_assist_min_surplus": "Minimum real solar surplus before the home battery may help charge the EV — in any charging mode. Below this the battery is reserved for the house (the car draws from grid + solar). Default 1200 W. Set to 0 to let the battery support the EV everywhere, including overnight.",
-          "battery_capacity_kwh": "Total usable home battery capacity (NOT the EV battery — that's a separate field on the EV step). Used by the forecast-driven charging strategy.",
+          "battery_capacity_kwh": "Total usable home battery capacity (NOT the EV battery — that's a separate field on the EV step). Used by the forecast-driven charging strategy. Left at 15 kWh, SEM uses the size from Home Assistant's Energy settings when one is set there. If your battery really has 15 kWh, set 15 there too.",
           "battery_discharge_protection_enabled": "When ON, SEM caps the inverter's discharge limit during night EV charging so the home battery only powers the house (not the EV).",
           "battery_max_discharge_power": "Hard upper limit on battery discharge enforced by the protection feature.",
-          "electricity_import_rate": "Day / flat tariff (CHF/kWh, incl. VAT). Used for cost tracking.",
-          "electricity_off_peak_rate": "Night tariff (CHF/kWh). Set equal to import rate if you don't have a dual tariff.",
-          "electricity_export_rate": "Feed-in rate paid by the utility (CHF/kWh).",
           "demand_charge_rate": "Monthly demand charge per kW of peak (CHF/kW/month). Set to 0 if your contract has no demand charge.",
           "observer_mode": "When ON, SEM monitors and calculates everything but never sends a service call to hardware. Use on a test/staging HA mirroring a production install.",
           "battery_discharge_control_entity": "Number entity that controls the inverter's discharge power limit (e.g. number.batteries_maximale_entladeleistung on Huawei). Auto-detected on install; override here if needed.",
@@ -478,15 +466,13 @@
           "daily_ev_target": "Guarantee at least (kWh)",
           "observer_mode": "Observer mode (read-only, no hardware control)",
           "minimum_solar_power": "Minimum solar power to start EV charging (W)",
-          "curtailment_probe_enabled": "Curtailment probe (harvest limited solar)",
           "export_limit_entity": "Export-limit entity (optional)"
         },
         "data_description": {
           "daily_ev_target": "SEM tops up from the grid overnight so the car has at least this much by morning. This is a floor, not a limit — sunshine can add more. 0 = never use the grid.",
           "observer_mode": "When ON, SEM monitors everything but never sends commands to hardware.",
           "minimum_solar_power": "Minimum surplus solar power (W) required before SEM starts solar EV charging.",
-          "curtailment_probe_enabled": "When your inverter caps grid export (e.g. at negative prices), production clamps to consumption and real solar stays invisible. Opt-in: SEM briefly starts the EV at minimum amps and keeps charging only if production rises to follow.",
-          "export_limit_entity": "Your inverter's export-limit entity (auto-detected for Huawei, GoodWe, SolaX, Victron and others when empty). Sharpens curtailment detection and prevents unnecessary probes."
+          "export_limit_entity": "Your inverter's export-limit entity. The export guard writes it, so pick a number entity. SEM does not pick one for you."
         }
       },
       "settings_tariff": {
@@ -495,13 +481,13 @@
         "data": {
           "tariff_mode": "Tariff mode",
           "tariff_schedule_entity": "Peak-time schedule (Calendar mode)",
-          "dynamic_tariff_entity": "Dynamic price entity (auto-detected if empty)",
-          "dynamic_forecast_entity": "Price forecast entity (optional, auto-detected if empty)",
-          "dynamic_feedin_entity": "Feed-in price entity (optional, for dynamic export rate)",
-          "electricity_import_rate": "Import rate (HT / fallback)",
-          "grid_import_surcharge": "Variable network-owner fee (currency/kWh)",
-          "electricity_off_peak_rate": "Night tariff rate (if different)",
-          "electricity_export_rate": "Export rate",
+          "dynamic_tariff_entity": "Buy price sensor (SEM finds one if empty)",
+          "dynamic_forecast_entity": "Buy price forecast sensor (optional, SEM finds one if empty)",
+          "dynamic_feedin_entity": "Sell price sensor (optional)",
+          "electricity_import_rate": "Buy price",
+          "grid_import_surcharge": "Grid fee per kWh bought",
+          "electricity_off_peak_rate": "Off-peak buy price (if different)",
+          "electricity_export_rate": "Sell price",
           "demand_charge_rate": "Demand charge rate",
           "update_interval": "Update interval (s)",
           "grid_import_power_entity": "Grid import power sensor (optional, auto-detected from Energy Dashboard)",
@@ -511,25 +497,25 @@
           "grid_co2_entity": "Grid CO₂ intensity sensor (optional)",
           "outdoor_temperature_entity": "Outdoor temperature (optional)",
           "tariff_value_preset": "Taxes and fees preset",
-          "import_price_basis": "What your import price includes",
-          "import_markup": "Supplier markup",
-          "import_energy_tax": "Energy tax",
-          "import_vat_percent": "VAT",
-          "feed_in_fee_model": "Feed-in fee",
-          "feed_in_fee": "Feed-in fee amount",
-          "feed_in_fee_tiers": "Feed-in fee tiers",
-          "export_value_threshold": "Stop exporting below"
+          "import_price_basis": "What the buy price includes",
+          "import_markup": "Markup per kWh bought",
+          "import_energy_tax": "Energy tax per kWh bought",
+          "import_vat_percent": "VAT on the buy price",
+          "feed_in_fee_model": "Fee you pay to sell",
+          "feed_in_fee": "Fee per kWh sold",
+          "feed_in_fee_tiers": "Fee tiers for kWh sold",
+          "export_value_threshold": "Stop selling below"
         },
         "data_description": {
           "tariff_mode": "Choose 'Static' for fixed rates, 'Dynamic' for real-time pricing, or 'Calendar' for time-of-use schedules.",
-          "tariff_schedule_entity": "A Home Assistant Schedule helper. Its time blocks are the peak (HT) hours; all other hours use the night rate.",
-          "dynamic_tariff_entity": "Sensor providing the current electricity import price. Auto-detected from Tibber, Nordpool, etc.",
-          "dynamic_forecast_entity": "Optional sensor with hourly price forecasts used for smart scheduling.",
-          "dynamic_feedin_entity": "Optional sensor providing the current feed-in / export price for dynamic export rate.",
-          "electricity_import_rate": "Day/flat import rate (currency/kWh incl. VAT). Used as fallback when dynamic pricing is unavailable.",
-          "grid_import_surcharge": "Optional total variable network-owner fee added to every imported kWh. May combine electricity transfer and energy tax. Use only when the dynamic price entity excludes these fees. No fixed subscription; does not affect export.",
-          "electricity_off_peak_rate": "Night/off-peak import rate (currency/kWh). Set equal to import rate if you have a flat tariff.",
-          "electricity_export_rate": "Feed-in rate paid by the utility (currency/kWh).",
+          "tariff_schedule_entity": "A Home Assistant Schedule helper. Its time blocks are the peak (HT) hours, at the buy price; all other hours use the off-peak buy price.",
+          "dynamic_tariff_entity": "The sensor with the price you pay for each kWh you buy. SEM finds Tibber, Nordpool and others by itself.",
+          "dynamic_forecast_entity": "Optional. A sensor with the buy prices of the next hours, for planning. Not the solar forecast.",
+          "dynamic_feedin_entity": "Optional. The sensor with the price you get for each kWh you sell.",
+          "electricity_import_rate": "The price you pay for each kWh you buy (currency/kWh, incl. VAT). With a buy price sensor, SEM uses it only while the sensor has no value.",
+          "grid_import_surcharge": "Optional. A fee added to each kWh you buy, such as the grid fee and energy tax. Use it only when your buy price sensor leaves these fees out. Not for fixed monthly fees. It does not change the sell price.",
+          "electricity_off_peak_rate": "The buy price in off-peak hours (currency/kWh). Set it equal to the buy price if your price is the same all day.",
+          "electricity_export_rate": "The price you get for each kWh you sell (currency/kWh).",
           "demand_charge_rate": "Monthly peak-demand charge (currency/kW/month). Set to 0 if your contract has none.",
           "update_interval": "How often SEM reads sensors and adjusts hardware (seconds). Range 10–60 s.",
           "grid_import_power_entity": "Optional sensor (W) for grid import power. Auto-detected from the Energy Dashboard; override here if needed.",
@@ -543,8 +529,8 @@
           "import_markup": "What your supplier adds per bought kWh, excl. VAT.",
           "import_energy_tax": "Energy tax per bought kWh, excl. VAT.",
           "import_vat_percent": "VAT on the bought kWh, in percent.",
-          "feed_in_fee_model": "What your supplier charges for the energy you send to the grid: per kWh, in tiers by kWh sent this year, or a fixed amount per month.",
-          "feed_in_fee": "Per kWh: the fee per kWh. Fixed monthly: the amount per month.",
+          "feed_in_fee_model": "What your supplier charges for the energy you send to the grid: per kWh, or in tiers by kWh sent this year.",
+          "feed_in_fee": "Per kWh: the fee per kWh.",
           "feed_in_fee_tiers": "For tiers only. kWh sent this year : fee per kWh, for example 0:0, 1000:0.02, 3000:0.05",
           "export_value_threshold": "When a sold kWh is worth less than this, SEM stops exporting: the battery and loads take the sun first. 0 = only below zero. Needs the Export guard switch."
         }
@@ -612,7 +598,6 @@
           "battery_charge_platform": "Battery charge platform",
           "battery_replan_interval_min": "Replan interval (min)",
           "battery_prefer_consecutive_window": "Prefer a consecutive charge window",
-          "battery_charge_power_limit_entity": "Battery charge-power limit entity (for pacing)",
           "inverter_ac_limit_w": "Inverter AC output limit"
         },
         "description": "Configure forecast-aware grid-to-battery charging during cheap hours",
@@ -621,8 +606,8 @@
           "battery_charge_platform": "Which inverter SEM commands for scheduled grid charging. Choose Deye to reveal the Deye wiring step.",
           "battery_replan_interval_min": "How often the charge schedule is recomputed against the latest forecast and prices.",
           "battery_prefer_consecutive_window": "On keeps the cheap hours in one block (fewer start/stop cycles); off picks the individual cheapest hours even if scattered.",
-          "battery_charge_power_limit_entity": "The inverter's max-charge-power number that charge pacing writes to (e.g. Huawei's 'Maximum charging power'). Leave empty to keep pacing advisory-only.",
-          "inverter_ac_limit_w": "Your inverter's maximum AC output in watts. Charge pacing opens its cap wherever solar would exceed this, so clipped sun is captured. 0 = not set."
+          "inverter_ac_limit_w": "Your inverter's maximum AC output in watts. 0 = not set.",
+          "battery_cycle_cost": "Battery wear for each kWh that goes in or comes out. A stored kWh does both, so SEM counts this value twice. To work it out: battery price ÷ (size in kWh × 2 × cycles)."
         }
       },
       "pv_naming": {
@@ -814,31 +799,28 @@
         "name": "Available Power"
       },
       "battery_capacity_drift_pct": {
-        "name": "Battery Capacity Drift"
-      },
-      "battery_charge_pacing": {
-        "name": "Battery charge pacing"
+        "name": "Capacity Drift"
       },
       "battery_charge_power": {
-        "name": "Battery Charge Power"
+        "name": "Charge Power"
       },
       "battery_cycles_estimated": {
-        "name": "Battery Cycles (Estimated)"
+        "name": "Cycles (Estimated)"
       },
       "battery_discharge_power": {
-        "name": "Battery Discharge Power"
+        "name": "Discharge Power"
       },
       "battery_dynamic_floor_pct": {
         "name": "Battery Dynamic Floor"
       },
       "battery_health_score": {
-        "name": "Battery Health Score"
+        "name": "Health Score"
       },
       "battery_measured_capacity_kwh": {
-        "name": "Battery Measured Capacity"
+        "name": "Measured Capacity"
       },
       "battery_power": {
-        "name": "Battery Power"
+        "name": "Power"
       },
       "battery_priority_status": {
         "name": "Battery Priority"
@@ -856,40 +838,19 @@
         "name": "Battery Scheduler Target SOC"
       },
       "battery_session_avg_power": {
-        "name": "Battery Session Avg Power"
-      },
-      "battery_session_cost": {
-        "name": "Battery Session Cost"
-      },
-      "battery_session_duration": {
-        "name": "Battery Session Duration"
-      },
-      "battery_session_energy": {
-        "name": "Battery Session Energy"
-      },
-      "battery_session_savings": {
-        "name": "Battery Session Savings"
-      },
-      "battery_session_solar_share": {
-        "name": "Battery Session Solar Share"
-      },
-      "battery_session_type": {
-        "name": "Battery Session Type"
+        "name": "Session Avg Power"
       },
       "battery_soc": {
-        "name": "Battery SOC"
+        "name": "SOC"
       },
       "battery_spendable_kwh": {
         "name": "Battery Spendable Tonight"
       },
       "battery_status": {
-        "name": "Battery Status"
-      },
-      "battery_stored_grid_share": {
-        "name": "Stored Energy from Grid"
+        "name": "Status"
       },
       "battery_temperature": {
-        "name": "Battery Temperature"
+        "name": "Temperature"
       },
       "best_surplus_window": {
         "name": "Best Surplus Window"
@@ -927,32 +888,17 @@
       "daily_battery_discharge_energy": {
         "name": "Today Discharge"
       },
-      "daily_battery_grid_cost": {
-        "name": "Today Grid Charge Cost"
-      },
       "daily_battery_savings": {
         "name": "Battery Savings Daily"
       },
       "daily_co2_avoided": {
         "name": "CO2 Avoided Today"
       },
-      "daily_costs": {
-        "name": "Costs Daily"
-      },
       "daily_ev_energy": {
         "name": "Today EV"
       },
-      "daily_export_revenue": {
-        "name": "Export Revenue Daily"
-      },
       "daily_grid_export_energy": {
         "name": "Today Export"
-      },
-      "daily_grid_export_negative_kwh": {
-        "name": "Exported while price negative"
-      },
-      "daily_grid_export_negative_cost": {
-        "name": "Cost of exporting at a negative price"
       },
       "export_guard_state": {
         "name": "Export guard"
@@ -962,9 +908,6 @@
       },
       "daily_home_energy": {
         "name": "Today Home"
-      },
-      "daily_net_cost": {
-        "name": "Net Cost Daily"
       },
       "daily_savings": {
         "name": "Today Savings"
@@ -1101,14 +1044,8 @@
       "flow_battery_to_grid_power": {
         "name": "Battery to Grid"
       },
-      "flow_battery_to_home_energy": {
-        "name": "Battery to Home Energy"
-      },
       "flow_battery_to_home_power": {
         "name": "Battery to Home"
-      },
-      "flow_grid_to_battery_energy": {
-        "name": "Grid to Battery Energy"
       },
       "flow_grid_to_battery_power": {
         "name": "Grid to Battery"
@@ -1119,14 +1056,8 @@
       "flow_grid_to_ev_power": {
         "name": "Grid to EV"
       },
-      "flow_grid_to_home_energy": {
-        "name": "Grid to Home Energy"
-      },
       "flow_grid_to_home_power": {
         "name": "Grid to Home"
-      },
-      "flow_solar_to_battery_energy": {
-        "name": "Solar to Battery Energy"
       },
       "flow_solar_to_battery_power": {
         "name": "Solar to Battery"
@@ -1137,14 +1068,8 @@
       "flow_solar_to_ev_power": {
         "name": "Solar to EV"
       },
-      "flow_solar_to_grid_energy": {
-        "name": "Solar to Grid Energy"
-      },
       "flow_solar_to_grid_power": {
         "name": "Solar to Grid"
-      },
-      "flow_solar_to_home_energy": {
-        "name": "Solar to Home Energy"
       },
       "flow_solar_to_home_power": {
         "name": "Solar to Home"
@@ -1207,40 +1132,37 @@
         "name": "Grid Status"
       },
       "heat_pump_energy_month": {
-        "name": "Heat Pump This Month"
+        "name": "Energy This Month"
       },
       "heat_pump_energy_shifted_today": {
-        "name": "Heat Pump Shifted Today"
+        "name": "Energy Shifted Today"
       },
       "heat_pump_energy_today": {
-        "name": "Heat Pump Today"
+        "name": "Energy Today"
       },
       "heat_pump_energy_total": {
-        "name": "Heat Pump Total"
+        "name": "Energy Total"
       },
       "heat_pump_energy_year": {
-        "name": "Heat Pump This Year"
+        "name": "Energy This Year"
       },
       "heat_pump_mode": {
-        "name": "Heat Pump Mode"
+        "name": "Mode"
       },
       "heat_pump_cost_of_heat": {
-        "name": "Heat Pump Cost of Heat"
+        "name": "Cost of Heat"
       },
       "heat_pump_registration_status": {
-        "name": "Heat Pump Registration Status"
+        "name": "Registration Status"
       },
       "heat_pump_sg_ready_state": {
-        "name": "Heat Pump SG-Ready State"
+        "name": "SG-Ready State"
       },
       "home_consumption_power": {
         "name": "Home Power"
       },
       "inverter_temperature": {
-        "name": "Inverter Temperature"
-      },
-      "lifetime_co2_avoided": {
-        "name": "Lifetime CO2 Avoided"
+        "name": "Temperature"
       },
       "lifetime_ev_battery_share": {
         "name": "Lifetime EV Battery Share"
@@ -1263,17 +1185,11 @@
       "lifetime_ev_solar_share": {
         "name": "Lifetime EV Solar Share"
       },
-      "lifetime_grid_cost": {
-        "name": "Lifetime Grid Cost"
-      },
       "lifetime_solar_yield_energy": {
         "name": "Lifetime Solar Production"
       },
       "lifetime_total_savings": {
         "name": "Lifetime Total Savings"
-      },
-      "lifetime_trees_equivalent": {
-        "name": "Lifetime Trees Equivalent"
       },
       "load_management_recommendation": {
         "name": "Load Recommendation"
@@ -1284,44 +1200,17 @@
       "loads_currently_shed": {
         "name": "Loads Shed"
       },
-      "monthly_battery_charge_energy": {
-        "name": "Monthly Charge"
-      },
-      "monthly_battery_discharge_energy": {
-        "name": "Monthly Discharge"
-      },
       "monthly_battery_savings": {
         "name": "Battery Savings Monthly"
       },
       "monthly_consecutive_peak": {
         "name": "Monthly Peak"
       },
-      "monthly_costs": {
-        "name": "Costs Monthly"
-      },
-      "monthly_ev_consumption_energy": {
-        "name": "Monthly EV"
-      },
-      "monthly_export_revenue": {
-        "name": "Export Revenue Monthly"
-      },
       "monthly_grid_export_energy": {
         "name": "Monthly Export"
       },
-      "monthly_grid_import_energy": {
-        "name": "Monthly Import"
-      },
-      "monthly_home_consumption_energy": {
-        "name": "Monthly Home"
-      },
-      "monthly_net_cost": {
-        "name": "Net Cost Monthly"
-      },
       "monthly_savings": {
         "name": "Monthly Savings"
-      },
-      "monthly_solar_yield_energy": {
-        "name": "Monthly Solar"
       },
       "night_charging_status": {
         "name": "Night Charging"
@@ -1361,9 +1250,6 @@
       },
       "pv_performance_vs_forecast": {
         "name": "PV vs Forecast"
-      },
-      "roi_annual_savings": {
-        "name": "ROI Annual Savings"
       },
       "roi_payback_years": {
         "name": "ROI Payback Years"
@@ -1434,50 +1320,14 @@
       "vehicle_soc": {
         "name": "Vehicle SOC"
       },
-      "vpp_event": {
-        "name": "VPP Event"
-      },
-      "yearly_battery_charge_energy": {
-        "name": "Yearly Battery Charge"
-      },
-      "yearly_battery_discharge_energy": {
-        "name": "Yearly Battery Discharge"
-      },
       "yearly_battery_savings": {
         "name": "Yearly Battery Savings"
-      },
-      "yearly_co2_avoided": {
-        "name": "CO2 Avoided This Year"
-      },
-      "yearly_costs": {
-        "name": "Yearly Costs"
-      },
-      "yearly_ev_energy": {
-        "name": "Yearly EV Energy"
-      },
-      "yearly_export_revenue": {
-        "name": "Yearly Export Revenue"
       },
       "yearly_grid_export_energy": {
         "name": "Yearly Grid Export"
       },
-      "yearly_grid_import_energy": {
-        "name": "Yearly Grid Import"
-      },
-      "yearly_home_consumption_energy": {
-        "name": "Yearly Home Consumption"
-      },
-      "yearly_net_cost": {
-        "name": "Yearly Net Cost"
-      },
       "yearly_savings": {
         "name": "Yearly Savings"
-      },
-      "yearly_solar_yield_energy": {
-        "name": "Yearly Solar"
-      },
-      "yearly_trees_equivalent": {
-        "name": "Trees Equivalent This Year"
       },
       "house_meter_power": {
         "name": "House meter"
@@ -1495,76 +1345,73 @@
         }
       },
       "per_charger_commanded_current": {
-        "name": "{charger} Commanded Current"
+        "name": "Commanded Current"
       },
       "per_charger_daily_energy": {
-        "name": "{charger} Daily Energy"
+        "name": "Daily Energy"
       },
       "per_charger_estimated_soc": {
-        "name": "{charger} Estimated SOC"
+        "name": "Estimated SOC"
       },
       "per_charger_flow_battery_to_ev_energy": {
-        "name": "{charger} Battery → EV Energy"
+        "name": "Battery → EV Energy"
       },
       "per_charger_flow_battery_to_ev_power": {
-        "name": "{charger} Battery → EV Power"
+        "name": "Battery → EV Power"
       },
       "per_charger_flow_grid_to_ev_energy": {
-        "name": "{charger} Grid → EV Energy"
+        "name": "Grid → EV Energy"
       },
       "per_charger_flow_grid_to_ev_power": {
-        "name": "{charger} Grid → EV Power"
+        "name": "Grid → EV Power"
       },
       "per_charger_flow_solar_to_ev_energy": {
-        "name": "{charger} Solar → EV Energy"
+        "name": "Solar → EV Energy"
       },
       "per_charger_flow_solar_to_ev_power": {
-        "name": "{charger} Solar → EV Power"
+        "name": "Solar → EV Power"
       },
       "per_charger_power": {
-        "name": "{charger} Power"
+        "name": "Power"
       },
       "per_charger_session_energy": {
-        "name": "{charger} Session Energy"
+        "name": "Session Energy"
       },
       "per_charger_session_energy_external": {
-        "name": "{charger} Session Energy (charger)"
+        "name": "Session Energy (charger)"
       },
       "per_charger_session_solar_share": {
-        "name": "{charger} Solar Share"
+        "name": "Solar Share"
       },
       "per_charger_taper_minutes_to_full": {
-        "name": "{charger} Minutes to Full"
+        "name": "Minutes to Full"
       },
       "per_charger_taper_ratio": {
-        "name": "{charger} Taper Ratio"
+        "name": "Taper Ratio"
       },
       "per_charger_taper_trend": {
-        "name": "{charger} Taper Trend"
+        "name": "Taper Trend"
       },
       "per_charger_vehicle_soc": {
-        "name": "{charger} Vehicle SOC"
-      },
-      "daily_self_consumption_value": {
-        "name": "Self-consumption value today"
-      },
-      "yearly_self_consumption_value": {
-        "name": "Self-consumption value this year"
-      },
-      "daily_export_value": {
-        "name": "Export value today"
-      },
-      "yearly_export_value": {
-        "name": "Export value this year"
-      },
-      "daily_feed_in_fees": {
-        "name": "Feed-in fees today"
-      },
-      "yearly_feed_in_fees": {
-        "name": "Feed-in fees this year"
+        "name": "Vehicle SOC"
       },
       "per_device_tariff_cost": {
         "name": "{device} tariff cost today"
+      },
+      "heat_pump_tariff_cost": {
+        "name": "Tariff cost today"
+      },
+      "per_battery_power": {
+        "name": "Power"
+      },
+      "per_battery_soc": {
+        "name": "SOC"
+      },
+      "per_battery_status": {
+        "name": "Status"
+      },
+      "per_battery_capacity": {
+        "name": "Capacity"
       }
     },
     "binary_sensor": {
@@ -1575,10 +1422,10 @@
         "name": "EV Charging"
       },
       "battery_charging": {
-        "name": "Battery Charging"
+        "name": "Charging"
       },
       "battery_discharging": {
-        "name": "Battery Discharging"
+        "name": "Discharging"
       },
       "grid_export_active": {
         "name": "Grid Export Active"
@@ -1593,10 +1440,10 @@
         "name": "Dynamic Tariff"
       },
       "heat_pump_solar_boost": {
-        "name": "Heat Pump Solar Boost"
+        "name": "Solar Boost"
       },
       "heat_pump_registered": {
-        "name": "Heat Pump Registered"
+        "name": "Registered"
       },
       "surplus_available": {
         "name": "Surplus Available"
@@ -1621,9 +1468,6 @@
       "forecast_spending_enabled": {
         "name": "Forecast-Led Spending"
       },
-      "battery_charge_pacing_enabled": {
-        "name": "Battery charge pacing"
-      },
       "export_guard_enabled": {
         "name": "Export guard"
       },
@@ -1638,6 +1482,12 @@
       },
       "battery_peak_hold_enabled": {
         "name": "Keep the battery for the peak limit"
+      },
+      "battery_keep_full_to_cheap_end": {
+        "name": "Keep the battery full until cheap hours end"
+      },
+      "battery_day_cheap_charge": {
+        "name": "Charge the battery in cheap day hours"
       },
       "ev_morning_window_enabled": {
         "name": "Morning EV window"
@@ -1693,10 +1543,10 @@
         "name": "Expensive Price Threshold"
       },
       "heat_pump_boost_offset": {
-        "name": "Heat Pump Boost Offset"
+        "name": "Boost Offset"
       },
       "heat_pump_cop": {
-        "name": "Heat Pump COP"
+        "name": "COP"
       },
       "system_size_kwp": {
         "name": "PV System Size"
@@ -1729,10 +1579,10 @@
         "name": "Battery Auto Start SOC"
       },
       "battery_capacity": {
-        "name": "Battery Capacity"
+        "name": "Capacity"
       },
       "battery_max_discharge_power": {
-        "name": "Battery Max Discharge Power"
+        "name": "Max Discharge Power"
       },
       "hot_water_solar_target": {
         "name": "Hot Water Solar Target"
@@ -1747,49 +1597,52 @@
         "name": "Surplus Event Threshold"
       },
       "daily_ev_target": {
-        "name": "{charger} Guarantee at least (kWh)"
+        "name": "Guarantee at least (kWh)"
       },
       "ev_min_current": {
-        "name": "{charger} Min Amps"
+        "name": "Min Amps"
       },
       "ev_max_current": {
-        "name": "{charger} Max Amps"
+        "name": "Max Amps"
       },
       "vehicle_min_current": {
-        "name": "{charger} Vehicle Min Amps"
+        "name": "Vehicle Min Amps"
       },
       "ev_target_soc": {
-        "name": "{charger} Consider full at (%)"
+        "name": "Consider full at (%)"
       },
       "daily_ev_target_max": {
-        "name": "{charger} Never charge past (kWh)"
+        "name": "Never charge past (kWh)"
       },
       "ev_target_soc_max": {
-        "name": "{charger} Never charge past (%)"
+        "name": "Never charge past (%)"
       },
       "ev_battery_capacity_kwh": {
-        "name": "{charger} Battery Capacity"
+        "name": "Battery Capacity"
       },
       "ev_kwh_per_100km": {
-        "name": "{charger} Consumption"
+        "name": "Consumption"
       },
       "ev_phases": {
-        "name": "{charger} Phases"
+        "name": "Phases"
       },
       "battery_unit_capacity": {
-        "name": "Battery Capacity"
+        "name": "Capacity"
+      },
+      "battery_reserve_soc": {
+        "name": "Reserve SOC"
       }
     },
     "select": {
       "ev_target_type": {
-        "name": "{charger} EV Target Type",
+        "name": "EV Target Type",
         "state": {
           "kwh": "kWh target",
           "soc": "SOC % target"
         }
       },
       "charge_mode": {
-        "name": "{charger} Charge Mode",
+        "name": "Charge Mode",
         "state": {
           "always_max": "Always (max)",
           "min_plus_solar": "Min + Solar",
@@ -1803,7 +1656,7 @@
         }
       },
       "phase_mode": {
-        "name": "{charger} Phase Mode",
+        "name": "Phase Mode",
         "state": {
           "auto": "Auto",
           "1": "1-phase",
@@ -1821,13 +1674,8 @@
           "12_hours": "12 hours"
         }
       },
-      "hints": {
-        "name": "Hints",
-        "state": {
-          "off": "Off",
-          "weekly": "Weekly note",
-          "all": "All hints"
-        }
+      "battery_mode": {
+        "name": "Mode"
       }
     },
     "button": {
@@ -1835,12 +1683,12 @@
         "name": "Rebuild battery-night history"
       },
       "pause_charging": {
-        "name": "{charger} Pause Charging"
+        "name": "Pause Charging"
       }
     },
     "time": {
       "per_charger_target_time": {
-        "name": "{charger} Charge By"
+        "name": "Charge By"
       }
     }
   },
@@ -1859,12 +1707,6 @@
     },
     "device_not_found": {
       "message": "Device {device_id} not found in surplus controller."
-    },
-    "unknown_appliance_schedule": {
-      "message": "No appliance schedule found for {device_id}. Check the device ID you used with the schedule_appliance service."
-    },
-    "invalid_deadline_format": {
-      "message": "Invalid deadline format: {deadline}. Use ISO format (YYYY-MM-DDTHH:MM:SS)."
     },
     "mapping_entity_required": {
       "message": "A control entity is required for switch, current, and input_boolean control types."
@@ -1910,6 +1752,63 @@
     },
     "security_device_not_a_load": {
       "message": "{entity} belongs to a security device (camera, alarm, lock or siren). SEM never switches security devices."
+    },
+    "energy_setup_nothing_named": {
+      "message": "Name at least one item to add. Run the check to see the items."
+    },
+    "energy_setup_not_open": {
+      "message": "These items are not open any more: {ids}. Run the check again."
+    },
+    "energy_setup_not_possible": {
+      "message": "These items cannot be added: {ids}. Their sensor reads both directions in one number. Home Assistant needs one kWh counter for each direction."
+    },
+    "energy_setup_unknown_entry": {
+      "message": "No SEM entry has the id {entry_id}."
+    },
+    "energy_setup_settings_invalid": {
+      "message": "Home Assistant's Energy settings do not pass its own check: {error}. Nothing was changed. Open the Energy settings, fix that entry and save."
+    },
+    "energy_setup_changed": {
+      "message": "The Energy settings changed since the check. Nothing was written. Run the check again. Counters made: {helpers}"
+    },
+    "energy_setup_counter_failed": {
+      "message": "The kWh counter for {sensor} could not be made: {error}. Nothing was written. Counters made: {helpers}"
+    },
+    "energy_setup_write_failed": {
+      "message": "Home Assistant did not take the new entries: {error}. Nothing was written. Counters made: {helpers}"
+    },
+    "entry_not_loaded": {
+      "message": "SEM is not running. Check it under Settings → Devices & services, then try again."
+    },
+    "backfill_no_battery": {
+      "message": "This home has no battery, so there are no battery nights to read."
+    },
+    "backfill_not_ready": {
+      "message": "SEM has not finished its first cycle yet. Try again in a minute."
+    },
+    "backfill_failed": {
+      "message": "The battery nights could not be read from your history: {error}"
+    },
+    "backfill_blocked": {
+      "message": "The battery nights could not be read: {missing} is missing. A Repair says what to add."
+    },
+    "battery_flip_name_one": {
+      "message": "This home has several batteries. Name the one to flip in “battery”: {batteries}"
+    },
+    "battery_flip_not_possible": {
+      "message": "“{battery}” cannot be flipped. The batteries that can: {batteries}"
+    },
+    "plan_override_refused": {
+      "message": "This one-off was not started: {reason}"
+    },
+    "setup_failed": {
+      "message": "SEM could not start: {error}"
+    },
+    "setup_no_first_data": {
+      "message": "SEM could not read its first data. Check that the sensors it reads exist: {error}"
+    },
+    "update_failed": {
+      "message": "SEM could not update: {error}"
     }
   },
   "issues": {
@@ -1945,7 +1844,7 @@
     },
     "no_forecast_integration": {
       "title": "No solar forecast integration detected",
-      "description": "SEM looked for a solar-forecast integration (Forecast.Solar, Solcast PV Solar, or a custom forecast sensor) for an hour after startup and didn't find one. Forecast-aware features (best-surplus-window tips, smart night charging, forecast dampening) are inactive until you install one. The issue clears automatically when SEM detects a forecast integration."
+      "description": "SEM looked for a solar-forecast integration (Forecast.Solar, Solcast PV Solar, or a custom forecast sensor) for an hour after startup and didn't find one. Forecast-aware features (best-surplus-window tips, the plan for the car and the battery, forecast dampening) are inactive until you install one. The issue clears automatically when SEM detects a forecast integration."
     },
     "no_recorder": {
       "title": "Recorder integration unavailable",
@@ -2050,6 +1949,18 @@
       "title": "A battery control write is not taken: {entity_id}",
       "description": "SEM set **`{entity_id}`** to **{wanted}**; on the next cycles it still read **{seen}**, {strikes} times running. The call did not fail — the register did not keep the value. **Fix:** set the entity by hand in Developer Tools → States. If it does not hold, it is the wrong entity for this role: pick another under **System → Battery rules**. If it holds by hand but not for SEM, tell us the brand and the entity. Clears once a write is reflected."
     },
+    "battery_option_not_listed": {
+      "title": "Battery select has no such option: {entity_id}",
+      "description": "SEM needs the option **{wanted}** on **`{entity_id}`**. The select does not have it, so SEM sends nothing. It has: **{options}**. **Fix:** under **System → Battery rules** set an option from this list, or pick another select. Clears once it fits."
+    },
+    "battery_hold_option_wrong": {
+      "title": "SEM cannot hold the battery: “{option}” makes it discharge or charge",
+      "description": "The option “{option}” of **`{entity_id}`** makes the battery discharge or charge. That does not hold it, so SEM does not use it. **Fix:** under **System → Battery rules** pick the option that stops the battery discharging, or clear the field."
+    },
+    "battery_limit_not_followed": {
+      "title": "The battery ignores the discharge limit: {entity_id}",
+      "description": "SEM set **`{entity_id}`** to **{limit}**. It shows that, but the battery gave **{power}** for minutes. It is probably the power of a forced discharge, not a limit. **Fix:** under **System → Battery rules** pick the entity for the **largest discharge power** (often “max discharge power”). None there? Clear the field. With several batteries, it may limit only one."
+    },
     "soc_zones_out_of_order": {
       "title": "Battery SOC zones are out of order",
       "description": "Your battery zones read **Priority {priority}% · Buffer {buffer}% · Auto-start {auto_start}%**, but SEM expects them to rise in that order: Priority is the reserve you never spend, Buffer is where battery assist stops, and Auto-start is where the pack is full enough to give freely.\n\nSEM is using **{used}** as the boundaries — the same three numbers, sorted — so no zone is skipped and nothing behaves unpredictably. It is telling you because the layout you typed is almost certainly not the one you meant.\n\nFix it in **System → Battery rules**. Any values are allowed as long as they ascend; wide zones are fine — 20 / 30 / 50 is a perfectly good layout on a large pack."
@@ -2099,6 +2010,26 @@
       "title": "SEM does not see all your solar or battery power",
       "description": "The Energy Dashboard counts **{energy_entity}** in kWh, and its counter keeps rising. But the power SEM reads (**{power_entity}**) does not cover it, so SEM shows too little solar or battery power. SEM takes no second power sensor from a device it already reads, because it could count the same power twice. To fix it, add a power sensor for this entry in the Energy Dashboard."
     },
+    "sign_declared_disagrees": {
+      "title": "The direction of {sensor} does not match its kWh counters",
+      "description": "Home Assistant's Energy settings say which way **{sensor}** counts, and SEM follows them. But its kWh counters have shown the opposite for hours.\n\nSEM changes nothing on its own. If SEM shows this power the wrong way round, change the direction in **Home Assistant's Energy settings** (edit the entry and pick Standard or Inverted). If SEM shows it right, the two kWh counters are swapped there.\n\nThis message goes away when the sensor and the counters agree."
+    },
+    "sign_counters_win": {
+      "title": "The Energy settings have the wrong direction for {sensor}",
+      "description": "The direction of **{sensor}** in Home Assistant's Energy settings does not match its kWh counters. SEM reads it by its counters, as it did before, so SEM's numbers are right.\n\nTo fix it, edit this entry in **Home Assistant's Energy settings**: pick Standard in place of Inverted.\n\nThis message goes away once the direction is corrected."
+    },
+    "sign_sensors_swapped": {
+      "title": "The two power sensors of a battery are swapped",
+      "description": "This battery is set up per direction in Home Assistant's Energy settings. Home Assistant makes **{sensor}** from those sensors, and for hours it has said the opposite of the battery's kWh counters.\n\nThe two sensors are swapped: in **Home Assistant's Energy settings**, put the charging sensor where the discharging one is, and the other way round. SEM changes nothing on its own.\n\nThis message goes away when the sensor and the counters agree."
+    },
+    "sign_declared_turned": {
+      "title": "The direction of {sensor} is set in two places",
+      "description": "Home Assistant's Energy settings say which way **{sensor}** counts. You also turned it in SEM with **flip sign**. SEM follows your turn, so it reads the opposite of the Energy settings.\n\nTo keep one setting: correct this entry in **Home Assistant's Energy settings**, then tap **flip sign** again under System › What SEM reads to turn it off."
+    },
+    "sign_learned_unsure": {
+      "title": "The kWh counters disagree with {sensor}",
+      "description": "For hours, the kWh counters have shown the opposite of what **{sensor}** says. SEM changes nothing on its own.\n\nCheck in **Home Assistant's Energy settings** that the two kWh counters are not swapped. If SEM shows this power the wrong way round, tap **flip sign** under System › What SEM reads.\n\nThis message goes away when the sensor and the counters agree."
+    },
     "charger_device_gone": {
       "title": "Charger {name}: its device is gone",
       "description": "Home Assistant no longer has the device behind the charger {name}. SEM cannot drive it. Remove the charger in SEM, or add the device back."
@@ -2118,6 +2049,10 @@
     "heater_no_rise": {
       "title": "Hot water tank does not warm",
       "description": "{name} drew power for {minutes} minutes and stayed at {temp} °C. Check the heating element and the tank's own thermostat or safety cut-out. This clears when the tank warms again."
+    },
+    "set_power_exceeded": {
+      "title": "{name} draws more than its set power",
+      "description": "{name} is set to {set_w} W, but its power sensor held {held_w} W. SEM starts it when {set_w} W of sun is spare and buys the rest from the grid. Raise the power in the settings if you do not want that. Ignore this if the sensor also measures something else."
     },
     "legionella_below_stop": {
       "title": "Legionella run cannot reach its target",
@@ -2166,9 +2101,57 @@
       "title": "One meter with two prices: {meter}",
       "description": "The devices {devices} share the meter {meter} but have different prices. One meter has one price, so SEM uses the price of {used} for all of them. Give them all the same price under Device tariff."
     },
+    "import_price_not_read": {
+      "title": "SEM cannot read your electricity price",
+      "description": "SEM cannot read the price sensor {entity}. Until it can, SEM counts with the average of the last prices it knows, or with your fixed price. SEM's own price sensor shows no value meanwhile. Check that {entity} has a value, or pick another sensor under System → How I pay."
+    },
+    "export_price_not_read": {
+      "title": "SEM cannot read your export price",
+      "description": "SEM cannot read the export price sensor {entity}. Until it can, SEM counts with your fixed export price, and SEM's export price sensor shows no value. Check that {entity} has a value, or pick another sensor under System → How I pay."
+    },
+    "import_price_no_sensor": {
+      "title": "SEM has no price sensor",
+      "description": "Your tariff follows a price sensor, but SEM found none. Until it has one, SEM counts with your fixed price, and SEM's own price sensor shows no value. Pick a price sensor under System → How I pay."
+    },
+    "energy_dashboard_import_price_differs": {
+      "title": "The Energy Dashboard uses another price",
+      "description": "Home Assistant's Energy Dashboard counts grid power at {dashboard} {currency}/kWh. SEM uses {sem} {currency}/kWh. So the two show different costs. Type the same price in both: in SEM under System → How I pay, in Home Assistant in the Energy Dashboard's settings."
+    },
+    "energy_dashboard_export_price_differs": {
+      "title": "The Energy Dashboard uses another export price",
+      "description": "Home Assistant's Energy Dashboard pays {dashboard} {currency}/kWh for exported power. SEM uses {sem} {currency}/kWh. So the two show different earnings. Type the same price in both: in SEM under System → How I pay, in Home Assistant in the Energy Dashboard's settings."
+    },
     "battery_hold_would_charge": {
       "title": "SEM did not hold the battery: it would charge from the grid",
       "description": "SEM holds the battery with {hold_entity}. In that mode the inverter also charges the battery from the grid when the charge source {entity_id} allows it, and it shows “{state}”. SEM found no option there that surely takes no grid, so it does not hold. Set {entity_id} to an option that never charges from the grid, or turn off House as a battery sink."
+    },
+    "battery_put_back_not_done": {
+      "title": "The battery is still held: {entity_id}",
+      "description": "SEM held the battery with **`{entity_id}`** and put it back to **{back}** several times. It shows **{shown}**, and the battery still gives the house nothing. The inverter did not follow, which happens when its cloud takes a change and does not pass it on. **Fix:** set `{entity_id}` to **{back}** by hand, in the inverter's app if needed. SEM tries once an hour for a day. Clears when the battery gives power again or the select is changed."
+    },
+    "sensors_going_away": {
+      "title": "Sensors you use will be removed",
+      "description": "These sensors will be removed in SEM {version}. You still use them in an automation, a script, a dashboard, a helper or the Energy dashboard:\n\n{uses}\n\nUse another sensor in each place. If you still need this sensor, tell us in an issue on GitHub before then."
+    },
+    "sensors_going_away_more": {
+      "title": "Sensors you use will be removed",
+      "description": "These sensors will be removed in SEM {version}. You still use them in an automation, a script, a dashboard, a helper or the Energy dashboard:\n\n{uses}\n\nAnd {more} more. Use another sensor in each place. If you still need this sensor, tell us in an issue on GitHub before then."
+    },
+    "features_going_away": {
+      "title": "Features you use will be removed",
+      "description": "These SEM features are switched on here and will be removed in SEM {version}:\n\n{uses}\n\nThey are off by default. If you still need one, tell us in an issue on GitHub before then."
+    },
+    "actions_going_away": {
+      "title": "Actions you use will be removed",
+      "description": "These SEM actions will be removed in SEM {version}. You still call them in an automation, a script or a dashboard:\n\n{uses}\n\nIf you still need one, tell us in an issue on GitHub before then."
+    },
+    "battery_charge_limit_not_put_back": {
+      "title": "The battery's charge limit was not put back",
+      "description": "SEM no longer slows battery charging. That feature had lowered the charge limit **{entity}**, and SEM could not put it back: the entity cannot be read or did not take the value. Its last known value is {current} W. Set it by hand to {target} W, or to the value you want. SEM keeps trying. Clears when the limit is back."
+    },
+    "battery_charge_limit_not_put_back_unread": {
+      "title": "The battery's charge limit was not put back",
+      "description": "SEM no longer slows battery charging. That feature had lowered the charge limit **{entity}**, and SEM could not put it back: the entity cannot be read or did not take the value. Set it by hand to {target} W, or to the value you want. SEM keeps trying. Clears when the limit is back."
     }
   },
   "selector": {
@@ -2234,8 +2217,7 @@
       "options": {
         "none": "None",
         "per_kwh": "Per kWh",
-        "tiered": "Tiers by kWh per year",
-        "fixed_monthly": "Fixed per month"
+        "tiered": "Tiers by kWh per year"
       }
     },
     "setup_grid_answer": {

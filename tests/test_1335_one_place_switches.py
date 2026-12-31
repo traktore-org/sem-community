@@ -39,6 +39,7 @@ from custom_components.solar_energy_management.features.device_registry import (
 from custom_components.solar_energy_management.tests.test_1062_hot_water_fields import (
     _Hass,
 )
+from custom_components.solar_energy_management.tests._coordinator_source import coordinator_source  # (#1463)
 
 
 def _past_min_run(dev):
@@ -675,9 +676,7 @@ class TestNoSunMeansNoSolarProduction:
     async def test_the_coordinator_hands_over_solar_with_its_dark_flag(self):
         """A dark solar sensor reads 0.0 — it must arrive as no reading."""
         import ast
-        import pathlib
-        tree = ast.parse((pathlib.Path(__file__).resolve().parent.parent
-                          / "coordinator" / "coordinator.py").read_text())
+        tree = ast.parse(coordinator_source())
         kws = [k for n in ast.walk(tree) if isinstance(n, ast.Call)
                and getattr(n.func, "attr", "") == "update"
                for k in n.keywords if k.arg == "solar_w"]

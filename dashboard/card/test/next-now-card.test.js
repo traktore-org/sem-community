@@ -72,8 +72,6 @@ function states(phase = 'holding') {
         'sensor.sem_target_peak_limit': S(6.0, { unit_of_measurement: 'kW' }),
         'sensor.sem_current_vs_peak_percentage': S(0),
         'sensor.sem_peak_margin': S(6.0),
-        'sensor.sem_daily_costs': S(5.96), 'sensor.sem_daily_savings': S(1.59), 'sensor.sem_daily_battery_savings': S(2.88),
-        'sensor.sem_monthly_costs': S(59.27), 'sensor.sem_monthly_savings': S(14.29), 'sensor.sem_monthly_battery_savings': S(8.43),
         'sensor.sem_best_surplus_window': S('13:00–15:00'),
         'sensor.sem_forecast_remaining_today_kwh': S(0),
         'sensor.sem_charging_state': S('idle', {}),
@@ -84,6 +82,9 @@ function makeCard(st) {
     const el = new (customElements.get('sem-next-now-card'))();
     el.setConfig({ type: 'custom:sem-next-now-card' });
     el.hass = { states: st, language: 'en', config: { currency: 'CHF', time_zone: 'Europe/Zurich' }, callService: async () => {}, callWS: async () => ({}) };
+    // (#1527) bought and saved come from Home Assistant's data (util/ha-energy.js)
+    el._feed = { status: 'ok', span: 'month', want() {}, ids: () => [], missing: () => [], lifetime: () => null,
+        view: (p) => ({ shares: null, co2: null, series: {}, total: p === 'month' ? { cost: 59.27, saved: 14.29, battSaved: 8.43 } : { cost: 5.96, saved: 1.59, battSaved: 2.88 } }) };
     return el;
 }
 

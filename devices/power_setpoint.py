@@ -28,14 +28,17 @@ from __future__ import annotations
 
 import logging
 from datetime import datetime
-from typing import Optional, Tuple
+from typing import Optional, Tuple, TYPE_CHECKING
 
 from homeassistant.core import HomeAssistant
 
-from ..coordinator.power_control import native_power_scale
+from ..coordinator.power_control import control_state_readable, native_power_scale
 from ..consts.core import DEFAULT_DEVICE_RATED_POWER
 from .base import ComfortBandMixin, ControllableDevice, DeviceState, DeviceType
 from ..coordinator.units import finite_float
+
+if TYPE_CHECKING:
+    from .base import SwitchDevice
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -56,7 +59,7 @@ def setpoint_domain(entity_id: Optional[str]) -> str:
     return domain if domain in SETPOINT_DOMAINS else "number"
 
 
-def device_class_for_control(entity_id: Optional[str]):
+def device_class_for_control(entity_id: Optional[str]) -> type[PowerSetpointDevice] | type[SwitchDevice]:
     """Which device class drives this control entity (#880).
 
     THE producer. It lives here, beside the class it may return, because
@@ -377,9 +380,14 @@ class PowerSetpointDevice(ComfortBandMixin, ControllableDevice):
             # refuses must not be written by the STOP path either — that is
             # how a 0 lands on an ampere knob, and on OCPP a 0 A profile is
             # persisted (#976).
+            # (#1479) "cannot be read now" is not "wrong unit": only the
+            # second is the user's to fix.
             _LOGGER.warning(
-                "Not stopping %s — %s does not read as a power setpoint",
+                "Not stopping %s — %s %s",
                 self.name, self.entity_id,
+                "does not read as a power setpoint"
+                if control_state_readable(self.hass, self.entity_id)
+                else "cannot be read now (not loaded yet or unavailable)",
             )
             return
         low, _high, _step = self._bounds(scale)

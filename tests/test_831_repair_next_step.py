@@ -32,6 +32,7 @@ DOCS_SIDE = {
     "legionella_below_stop",   # (#1369) your stop is below the Legionella target
     "legionella_above_unit_max",  # (#1396) the tank accepts less than the target
     "heater_no_rise",          # (#1369) the tank draws power but does not warm
+    "set_power_exceeded",      # (#1409) raise the power you set, or ignore it
     "split_grid_guessed",   # (#911) set the two grid power entities
     # (#947) the guess was checked against the energy counters and failed —
     # the next step is naming the real meters, which is the user's config
@@ -59,7 +60,14 @@ DOCS_SIDE = {
     # what each zone means and that any values are fine as long as they rise
     "soc_zones_out_of_order",
     "shared_meter_two_prices",           # (#1417) devices on one meter, two prices
+    # (#1487) a price SEM cannot read, and two typed prices that differ:
+    # both are the user's own settings, the docs say where
+    "import_price_not_read", "export_price_not_read",
+    "import_price_no_sensor",
+    "energy_dashboard_import_price_differs",
+    "energy_dashboard_export_price_differs",
     "battery_hold_would_charge",         # (#1362) a hold that would grid-charge
+    "battery_put_back_not_done",         # (#1362) set the mode select by hand
     "battery_platform_pinned_generic",   # (#900) the wizard pinned it — docs say how to unpin
     "battery_operating_mode_unexpected",
     "sensor_unavailable", "sensor_stale", "no_forecast_integration",
@@ -72,6 +80,10 @@ DOCS_SIDE = {
     "charger_control_entity_broken", "keba_failsafe_active",
     # (#915) the write landed nowhere — the register, not SEM, is the next step
     "battery_control_write_not_taken",
+    # (#1544) a battery entity or option the user picked does not fit: the
+    # next step is another pick, the docs say which
+    "battery_option_not_listed", "battery_hold_option_wrong",
+    "battery_limit_not_followed",
     # (#1346) the select is the user's to set back; the docs say how
     "charge_select_stuck",
     "charger_failsafe_suspected", "battery_force_discharge_unsupported",
@@ -100,6 +112,20 @@ DOCS_SIDE = {
     "load_shed_futile",
     "old_found_loads_removed",   # (#1419) a decision for the user, not a bug
     "security_devices_not_used",  # (#1419) a rule, explained in the docs
+    # (#1522) a sensor the home uses goes in the next release: the next
+    # step is the user's own automation, script or dashboard
+    "sensors_going_away", "sensors_going_away_more",
+    # (#1529) the same for a feature that is switched on, and for an action
+    # the home calls: its own switch, its own automation
+    "features_going_away", "actions_going_away",
+    # (#1529) the removed charge limit could not be put back: the next step
+    # is the user's own entity, set by hand
+    "battery_charge_limit_not_put_back",
+    "battery_charge_limit_not_put_back_unread",
+    # (#1525) the direction of a grid or battery power sensor is in doubt:
+    # the next step is the user's own Energy settings, or the flip button
+    "sign_declared_disagrees", "sign_declared_turned", "sign_learned_unsure",
+    "sign_counters_win", "sign_sensors_swapped",
 }
 REPORT_SIDE = {
     "charger_actuation_failed", "charger_stop_unenforceable",

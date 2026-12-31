@@ -122,12 +122,15 @@ test('2: "not everything fits" names who is short and by how much', (tc) => {
     assert.equal(el._fitsNo(effectivePlan(PLAN)).split('|').slice(1).join('|'), 'Sim Charger 2|8.1|10.0');
 });
 
-test('3: the sun bubble reads the day forecast the Now screen reads, with its day named', () => {
+test('3: the sun bubble reads the figures the Now screen reads, with its day named', () => {
+    // (#1527) made today: Home Assistant's solar counter, the figure Now reads too
     const el = mount('sem-next-plan-card', { 'sensor.sem_forecast_today_kwh': S(10.4), 'sensor.sem_forecast_tomorrow_kwh': S(14.5) });
+    el._feed = { status: 'ok', want() {}, ids: () => [], missing: () => [], view: () => ({ total: { solar: 3.2 } }) };
     el._tf = (k, p) => `${k}|${p.kwh}|${p.day}`;
     const noon = Date.parse('2026-11-18T12:00:00+01:00');
     const today = el._sunChip({ now: NOW, sun: { totalKwh: 10.0 } }, { s: noon - 18e5, e: noon + 18e5 });
-    assert.match(today, /next_chip_sun_day\|10\.4\|/);
+    // (#1458) "kWh today" is what was made; the forecast has its own word
+    assert.match(today, /^next_kwh_today\|3\.2\|.* · next_chip_forecast_kwh\|10\.4\|/);
     const tmw = el._sunChip({ now: NOW, sun: { totalKwh: 10.0 } }, { s: noon + 864e5 - 18e5, e: noon + 864e5 + 18e5 });
     assert.match(tmw, /\|14\.5\|/);
 });
@@ -191,12 +194,12 @@ test('8: a heater in its minimum run says so, the same as the decision', () => {
 });
 
 test('8: the decisions list merges repeats inside a day, never across midnight', () => {
-    const rec = (time, n) => ({ time, device_kind: 'battery', device_id: 'b', new: `limit_discharge ${n} W`, reason_code: 'x' });
+    const rec = (time, n) => ({ time, device_kind: 'battery', device_id: 'b', old: `limit_discharge ${n + 50} W`, new: `limit_discharge ${n} W`, reason_code: 'x' });
     const rows = mergePerDay([rec('2026-11-18T00:10:00+01:00', 600), rec('2026-11-17T23:50:00+01:00', 700), rec('2026-11-17T23:40:00+01:00', 800)], TZ);
     assert.equal(rows.length, 2);
     assert.equal(rows[0].count, undefined, 'today row stands alone');
     assert.equal(rows[1].count, 2);
-    assert.equal(commandLabel('limit_discharge 1500 W', (k) => (k === 'why_verb_limit_discharge' ? 'stops powering the car' : k)), 'stops powering the car');
+    assert.equal(commandLabel('limit_discharge 1500 W', (k) => (k === 'why_verb_limit_discharge' ? 'discharge limited' : k)), 'discharge limited');
 });
 
 test('9: one rule for on; an unavailable switch is not on', () => {

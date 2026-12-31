@@ -5,7 +5,8 @@ import { mergeRepeats } from '../src/util/why-rows.js';
 import { runningNow } from '../src/util/next-devices.js';
 import { whyLines } from '../src/util/plan-why.js';
 
-const rec = (time, nw, over = {}) => ({ time, device_kind: 'battery', device_id: 'b1', new: nw, reason_code: 'battery_car_below_floor', ...over });
+// (#1424) a nudge: the old command has the same word as the new one
+const rec = (time, nw, over = {}) => ({ time, device_kind: 'battery', device_id: 'b1', old: nw, new: nw, reason_code: 'battery_car_below_floor', ...over });
 
 test('a battery limit that swings is one row with the count and the range', () => {
     const rows = mergeRepeats([rec('08:34', 'limit_discharge 1500 W'), rec('08:33', 'limit_discharge 1750 W'), rec('08:32', 'limit_discharge 2000 W'),

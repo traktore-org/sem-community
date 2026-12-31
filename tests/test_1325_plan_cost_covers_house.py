@@ -22,6 +22,7 @@ from custom_components.solar_energy_management.coordinator.energy_planner import
     house_grid_cost,
     takeover_of,
 )
+from custom_components.solar_energy_management.tests._coordinator_source import coordinator_source  # (#1463)
 
 ROOT = Path(__file__).resolve().parent.parent
 T0 = datetime(2026, 11, 8, 19, 0, tzinfo=timezone(timedelta(hours=1)))
@@ -113,7 +114,7 @@ def test_a_kept_stamp_takes_the_fresh_house_cost():
 @pytest.mark.unit
 def test_both_plan_answers_publish_the_cost_parts():
     """The quiet night and the packed night both go through _cost_keys."""
-    tree = ast.parse((ROOT / "coordinator" / "coordinator.py").read_text())
+    tree = ast.parse(coordinator_source())
     calls = [n for n in ast.walk(tree)
              if isinstance(n, ast.Call) and getattr(n.func, "id", "") == "_cost_keys"]
     assert len(calls) == 2

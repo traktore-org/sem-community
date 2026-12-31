@@ -40,7 +40,7 @@ test('the other questions write the entities the old controls wrote', () => {
     assert.equal(BATTERY_QUESTIONS.discharge_max.entity, 'number.sem_battery_max_discharge_power');
     assert.equal(BATTERY_QUESTIONS.may_export.entity, 'switch.sem_battery_may_export');
     assert.equal(BATTERY_QUESTIONS.may_assist, undefined, '(#1381) battery help is the charger\'s switch');
-    assert.equal(BATTERY_QUESTIONS.pacing.entity, 'switch.sem_battery_charge_pacing_enabled');
+    assert.equal(BATTERY_QUESTIONS.pacing, undefined, '(#1529) charge pacing is removed');
 });
 
 test('what it does now and next comes from what the engine publishes', () => {
@@ -51,7 +51,8 @@ test('what it does now and next comes from what the engine publishes', () => {
     assert.deepEqual(batterySays({ powerW: 0, schedulerState: 'scheduled', schedulerTarget: 80 }).next,
         { key: 'bq_next_grid_charge', params: { target: 80 } });
     assert.equal(batterySays({ powerW: 0, schedulerState: 'charging', schedulerTarget: 80 }).next.key, 'bq_next_charging_to');
-    assert.equal(batterySays({ powerW: 0, schedulerState: 'discharging_arbitrage' }).next.key, 'bq_next_selling');
+    // (#1569) only a sale the battery status says goes out
+    assert.equal(batterySays({ powerW: -900, schedulerState: 'discharging_arbitrage', status: 'Selling' }).next.key, 'bq_next_selling');
     assert.deepEqual(batterySays({ powerW: 0, schedulerState: 'idle', floorPct: 90.5 }).next,
         { key: 'bq_next_keeps', params: { floor: 91 } });
     assert.equal(batterySays({ powerW: 0, schedulerState: 'idle' }).next, null);

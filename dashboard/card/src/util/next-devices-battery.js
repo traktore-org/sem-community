@@ -1,6 +1,6 @@
 /**
  * (#1321) The Devices screen's battery body: mode, stats, the zone bar
- * with its sentence, and the rows Tonight · Charge pacing · Sell window ·
+ * with its sentence, and the rows Tonight · Sell window ·
  * per battery · Evidence · Health. A function of the card; every row
  * exists only when its entity does.
  */
@@ -9,7 +9,7 @@ import { codeText } from './code-text.js';
 import { html, nothing } from '../base/sem-next-base.js';
 import { providerName, trustPct } from './forecast-evidence.js';
 import { zonesModel } from './next-devices.js';
-import { BATTERY_LEVELS, BATTERY_QUESTIONS, batteryLevels, batterySaysFromStates, batteryFloorPct, kwhAboveFloor, batteryUnits } from './battery-questions.js';
+import { BATTERY_LEVELS, BATTERY_QUESTIONS, batteryLevels, batterySaysFromStates, batteryFloorPct, kwhAboveFloor, batteryUnits, modeCannotKey } from './battery-questions.js';
 import { batterySize } from './battery-size.js';
 import { effectivePlan, planRuns } from './plan-facts.js';
 import { isBatteryIn } from './plan-why.js';
@@ -74,7 +74,10 @@ export function batteryBody(card, row) {
     const segKey = mode;
     const pick = (key) => { if (modeId) card._selectOption(modeId, key); };
     // a mode with no hint shows none, never the key
-    const hint = mode && t('battery_mode_hint_' + mode) !== 'battery_mode_hint_' + mode ? t('battery_mode_hint_' + mode) : '';
+    // (#1569) …and a mode SEM cannot carry out says so: no sale control, no "Discharging to the grid now"
+    const cannot = modeCannotKey(mode, card._attrs('sensor.sem_battery_status').per_battery_last_decision);
+    const hint = cannot ? t(cannot)
+        : mode && t('battery_mode_hint_' + mode) !== 'battery_mode_hint_' + mode ? t('battery_mode_hint_' + mode) : '';
 
     // ── stats ──
     const soc = num('sensor.sem_battery_soc');
@@ -82,7 +85,8 @@ export function batteryBody(card, row) {
     const status = (card._str('sensor.sem_battery_status') || '').toLowerCase();
     const cap = capacityKwh(card);
     const stored = soc !== null && cap ? (soc / 100) * cap : null;
-    const cin = num('sensor.sem_daily_battery_charge_energy'), cout = num('sensor.sem_daily_battery_discharge_energy');
+    // (#1527) today's kWh in and out: Home Assistant's battery counters (util/ha-energy.js)
+    const cin = card._et('battIn'), cout = card._et('battOut');
     const statusWord = status === 'selling' ? t('selling_to_grid')
         : (powerW !== null && powerW > 50) || status === 'charging' ? t('charging')
         : (powerW !== null && powerW < -50) || status === 'discharging' ? t('discharging')
@@ -124,17 +128,21 @@ export function batteryBody(card, row) {
                 unit: a.unit_of_measurement || '', onCommit: (x) => card._setNumber(id, x) }) });
     };
     const levelRows = [];
-    if (card._has(ids.priority)) levelRows.push(numRow({ key: 'bq_priority', sub: 'bq_priority_sub' }, ids.priority, Math.round(num(ids.priority)) + ' %'));
+    // (#1510) a home with no charger has no car to help: the buffer, the most and the sun
+    // gate still pace the battery's help for loads, so they stay, named for the devices;
+    // auto-start is the car's alone (decide.py `soc_zone`), so it goes
+    const car = (card._chargers || []).length > 0;
+    if (card._has(ids.priority)) levelRows.push(numRow({ key: 'bq_priority', sub: car ? 'bq_priority_sub' : 'bq_priority_sub_plain' }, ids.priority, Math.round(num(ids.priority)) + ' %'));
     // (#1381) whether the battery helps a car is each charger's own switch;
     // these levels say how, for every charger that allows it
     // (#1354) the help starts at the buffer and is full from auto-start
     // (coordinator/decide.py `soc_zone`, flow_calculator.py `battery_assist_potential_w`)
     {
-        levelRows.push(html`<p class="sub2 helpnote">${t('next_batt_help_used_when')}</p>`);
-        if (card._has(ids.buffer)) levelRows.push(numRow({ key: 'bq_buffer', sub: 'bq_buffer_sub' }, ids.buffer, Math.round(num(ids.buffer)) + ' %'));
-        if (card._has(ids.auto)) levelRows.push(numRow({ key: 'bq_autostart', sub: 'bq_autostart_sub' }, ids.auto, Math.round(num(ids.auto)) + ' %'));
-        if (maxId) levelRows.push(numRow(Q.assist_max, maxId, card._kw(num(maxId))));
-        if (gateId) levelRows.push(numRow(Q.solar_gate, gateId, card._power(num(gateId))));
+        if (car) levelRows.push(html`<p class="sub2 helpnote">${t('next_batt_help_used_when')}</p>`);
+        if (card._has(ids.buffer)) levelRows.push(numRow({ key: car ? 'bq_buffer' : 'bq_buffer_plain', sub: 'bq_buffer_sub' }, ids.buffer, Math.round(num(ids.buffer)) + ' %'));
+        if (car && card._has(ids.auto)) levelRows.push(numRow({ key: 'bq_autostart', sub: 'bq_autostart_sub' }, ids.auto, Math.round(num(ids.auto)) + ' %'));
+        if (maxId) levelRows.push(numRow(car ? Q.assist_max : { ...Q.assist_max, key: 'bq_assist_max_plain' }, maxId, card._kw(num(maxId))));
+        if (gateId) levelRows.push(numRow(car ? Q.solar_gate : { ...Q.solar_gate, key: 'bq_solar_gate_plain' }, gateId, card._power(num(gateId))));
     }
 
     // ── rows ──
@@ -145,7 +153,7 @@ export function batteryBody(card, row) {
         const need = Number(sa.overnight_need_kwh), refill = Number(sa.expected_refill_kwh);
         const nights = Number(sa.nights_sealed), spend = num(SPEND);
         const subs = [];
-        const back = refillKwh(card._attrs('sensor.sem_energy_plan'), refill, Date.now(), nightStart(card._attrs('sensor.sem_charging_state'), Date.now(), card._str('sensor.sem_night_start_time')));
+        const back = refillKwh(card._attrs('sensor.sem_energy_plan'), refill, Date.now(), nightStart(card._attrs('sensor.sem_charging_state'), Date.now(), card._str('sensor.sem_night_start_time'), card._hass?.config?.time_zone));
         if (back !== null) subs.push(tf('next_refill', { kwh: card._fmt(back, 1) }));
         if (spend !== null) subs.push(tf('next_spendable_kwh', { kwh: card._fmt(spend, 1) }));
         if (Number.isFinite(nights)) subs.push(tf('next_nights_learned', { n: nights }));
@@ -153,23 +161,6 @@ export function batteryBody(card, row) {
         rows.push(card._row('mdi:weather-night', t('tonight'),
             codeText(t, 'planning_phase_', sa.phase) + (Number.isFinite(need) ? ' · ' + tf('next_needs_kwh', { kwh: card._fmt(need, 1) }) : ''),
             html`${subs.join(' · ')}${sa.phase === 'learning' ? html`${subs.length ? ' · ' : ''}${rebuild}` : ''}`));
-    }
-    const paceId = 'sensor.sem_battery_charge_pacing';
-    const paceSw = card._has(Q.pacing.entity) ? Q.pacing.entity : null;
-    if (card._has(paceId) || paceSw) {
-        const a = card._attrs(paceId);
-        const code = a.reason_code || 'none';
-        const blocked = { no_limit_entity: 'pacing_no_limit', limit_unreadable: 'pacing_limit_unreadable',
-            write_refused: 'pacing_write_refused', yielded: 'pacing_yielded' }[a.action];
-        const capW = Number(a.cap_w);
-        const capText = Number.isFinite(capW) && capW > 0 ? card._kw(capW) : '';
-        const at = a.full_at ? card._hhmm(a.full_at) : '';
-        let value = t('next_none');
-        if (blocked) value = t(blocked);
-        else if (code !== 'none' && code !== 'night') value = (a.enabled ? '' : t('pacing_would') + ' ') + codeText(t, 'pacing_', code) + (at ? ' · ' + t('pacing_full_by') + ' ' + at : '');
-        moreRows.push(card._row('mdi:speedometer', t('charge_pacing'), value, capText));
-        if (paceSw) moreRows.push(card._setRow({ label: card._lbl(Q.pacing.key), help: t(Q.pacing.sub), disabled: dis,
-            toggle: { on: card._str(paceSw) === 'on', onChange: () => card._toggleSwitch(paceSw) } }));
     }
     const sellSw = card._has(Q.may_export.entity) ? Q.may_export.entity : null;
     const st = sa.battery_sell_state && sa.battery_sell_state !== 'none' ? sa.battery_sell_state : '';
@@ -247,7 +238,7 @@ export function batteryBody(card, row) {
     return html`
         ${segItems.length ? card._seg(segItems, segKey, pick, { disabled: card._devOff(modeId) }) : nothing}
         ${hint ? html`<div class="modehelp">${hint}</div>` : nothing}
-        ${card._stats(stats)}
+        ${card._stats(stats)}${card._energyHint()}
         ${zones}
         ${sentence}
         ${levelRows.length ? html`<div class="rows" style="margin-top:6px">${levelRows}</div>` : nothing}

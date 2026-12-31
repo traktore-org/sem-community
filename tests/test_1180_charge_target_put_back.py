@@ -36,6 +36,7 @@ from custom_components.solar_energy_management.coordinator.charger_types import 
     BatteryDecision,
     BatteryIntent,
 )
+from ._coordinator_source import coordinator_source
 
 TARGET = "number.soc_upper_limit"
 SWITCH = "switch.force_charge"
@@ -125,6 +126,16 @@ def _hold(hass, store=None, configured=(TARGET,)):
     hold._clock = lambda: hold.now[0]
     hold._wall = lambda: 1.7e9 + hold.now[0]        # (#1426) the same clock
     return hold
+
+
+def _on_hold_clock(monkeypatch, hold):
+    """(#1516) The charge adapter's clock follows the hold's: a refused
+    start waits before its retry."""
+    from custom_components.solar_energy_management.coordinator.battery_adapters import (
+        force_charge as _fc)
+    import time as _time
+    monkeypatch.setattr(_fc, "time", SimpleNamespace(
+        monotonic=lambda: 1000.0 + hold.now[0], time=_time.time))
 
 
 async def _charge(adapter, soc=60.0):
@@ -220,7 +231,8 @@ class TestAcrossARestart:
         hass.services.async_call = spy
         await _charge(_generic(hass, ChargeTargetHold(hass, store, configured=(TARGET,))))
         assert seen[0]["entities"][TARGET] == {
-            "prior": 100.0, "sent": [60.0], "held": True, "pending": False}
+            "prior": 100.0, "sent": [60.0], "held": True, "pending": False,
+            "last": 60.0}                         # (#1439) the value in force
 
     async def test_without_the_record_the_bug_comes_back(self):
         """Vacuity check: a hold with NO store saves SEM's own 60 after the
@@ -383,24 +395,29 @@ class TestThePutBackLands:
         await adapter.stop_forced_charge()
         assert hass.read(TARGET) == "100"
 
-    async def test_a_failed_start_gives_the_value_back_after_the_block(self):
+    async def test_a_failed_start_gives_the_value_back_after_the_block(
+            self, monkeypatch):
         """The switch call raised after the target went out. No charge, so
         no stop will come: the value goes back on the next cycle without a
         forced charge — not during the block, where it would flip."""
         hass = _Hass("100")
         hold = _hold(hass)
+        _on_hold_clock(monkeypatch, hold)
         adapter = _generic(hass, hold)
         hass.raise_on = ("switch", "turn_on")
         status = await _charge(adapter)
         assert status.status is ChargeCommandStatus.FAILED
         assert hass.read(TARGET) == "60"
         assert hold.snapshot()[TARGET]["pending"] is True
+        await _charge(adapter)          # (#1516) the retry waits after a "no"
+        assert hass.target_writes() == [60]
+        hold.now[0] = GenericChargeAdapter.START_RETRY_S
         await _charge(adapter)                      # the block retries
         assert hass.target_writes() == [60, 60]
         hass.raise_on = None
         await hold.settle()                         # out of the block: waits
         assert hass.read(TARGET) == "60"
-        hold.now[0] = ChargeTargetHold.RETRY_S
+        hold.now[0] += ChargeTargetHold.RETRY_S
         await hold.settle()
         assert hass.read(TARGET) == "100"
 
@@ -424,18 +441,21 @@ class TestThePutBackLands:
         assert hass.read(TARGET) == "100"
         assert hold.snapshot() == {}
 
-    async def test_a_failing_pack_and_a_normal_pack_do_not_flip_the_number(self):
+    async def test_a_failing_pack_and_a_normal_pack_do_not_flip_the_number(
+            self, monkeypatch):
         """Review 2: b1's switch fails all block, b2 runs NORMAL beside it.
         b2's cycle must not put the value back between b1's retries."""
         hass = _Hass("100")
         hold = _hold(hass)
+        _on_hold_clock(monkeypatch, hold)
         b1 = _generic(hass, hold)
         hass.raise_on = ("switch", "turn_on")
         for i in range(10):
             hold.now[0] = i * 10.0
             await _charge(b1)
             await hold.settle()                     # b2's NORMAL cycle
-        assert hass.target_writes() == [60] * 10
+        # (#1516) the retry waits 60 s after a "no", then 120 s
+        assert hass.target_writes() == [60, 60]
 
 
 @pytest.mark.asyncio
@@ -737,9 +757,7 @@ class TestCoordinatorWiring:
         """The self-heal rebuild used the bare per-battery config, so an
         upgraded adapter had no record: a restart then saved SEM's 60."""
         import ast
-        from pathlib import Path
-        src = (Path(__file__).resolve().parent.parent
-               / "coordinator" / "coordinator.py").read_text(encoding="utf-8")
+        src = coordinator_source()
         bad, found = [], 0
         for n in ast.walk(ast.parse(src)):
             if (isinstance(n, ast.Call) and getattr(n.func, "id", "") == "adapter_for"

@@ -46,6 +46,6 @@ class TestClampLookbackDays:
         import re
         root = pathlib.Path(__file__).resolve().parent.parent
         text = (root / "services.yaml").read_text()
-        block = text.split("backfill_forecast_ledger:")[1].split("\nbackfill_battery_nights:")[0]
+        block = text.split("\nbackfill_battery_nights:")[1].split("\nremove_leftovers:")[0]
         assert int(re.search(r"min:\s*(\d+)", block).group(1)) == MIN_LOOKBACK_DAYS
         assert int(re.search(r"max:\s*(\d+)", block).group(1)) == MAX_LOOKBACK_DAYS

@@ -34,7 +34,6 @@ from custom_components.solar_energy_management.devices import setpoint_memo
 from custom_components.solar_energy_management.devices.base import (
     ClimateDevice,
     DeviceState,
-    ScheduleDevice,
     SetpointDevice,
     SwitchDevice,
 )
@@ -422,15 +421,6 @@ class TestSiblingsWithheld:
         await dev.deactivate()
         assert not dev.is_active
         assert hass._states[NIBE].attributes["temperature"] == 21.0
-
-    async def test_schedule(self):
-        hass = _Hass()
-        hass.switch("switch.dishwasher")
-        dev = ScheduleDevice(hass=hass, device_id="dw", name="dw", rated_power=1800.0,
-                             entity_id="switch.dishwasher")
-        dev.observer_mode = True
-        assert await dev.activate(2000.0) == 0.0
-        assert not dev.is_active and dev._started is False
 
 
 # ── guard: an activate never drops the answer of the write it made ─────────
