@@ -524,6 +524,43 @@ class BatteryChargeAdapter(ABC):
     # finding, not a live consumer of these fields.
 
 
+class EndedWait:
+    """(#1579) When SEM sends again a forcible op the battery ended.
+
+    The battery's own reading said it no longer runs SEM's op: a stop in the
+    app, an inverter restart, or its own charge or discharge limit. The
+    first send after that goes out at once. Each next end waits 60 s, then
+    twice as long each time, up to 15 min: a battery that ends the op as soon
+    as it gets it (at its own limit) is not sent it on every cycle. The count
+    starts again once a stop or a sale goes to the device."""
+
+    FIRST_S = 60.0
+    MAX_S = 900.0
+
+    def __init__(self) -> None:
+        self.ends = 0
+        self.at: "float | None" = None
+
+    def ended(self, now: float) -> float:
+        """One more end, at ``now``; returns the wait before the next send."""
+        self.ends += 1
+        self.at = now
+        return self.wait_s()
+
+    def wait_s(self) -> float:
+        if self.ends <= 1:
+            return 0.0
+        return float(min(self.FIRST_S * 2 ** min(self.ends - 2, 10), self.MAX_S))
+
+    def left_s(self, now: float) -> float:
+        if self.at is None:
+            return 0.0
+        return max(0.0, self.at + self.wait_s() - now)
+
+    def reset(self) -> None:
+        self.ends, self.at = 0, None
+
+
 class HuaweiChargeAdapter(BatteryChargeAdapter):
     """Huawei SUN2000 + LUNA2000 forced charge via huawei_solar integration.
 
@@ -556,21 +593,121 @@ class HuaweiChargeAdapter(BatteryChargeAdapter):
     RESEND_W = 100.0
     #: (#1509) the (target %, power W) of SEM's last send
     _sent: "tuple[int, int] | None" = None
+    #: (#1579) when SEM's last charge went out (wall clock, s)
+    _sent_at: "float | None" = None
+
+    #: (#1579, class 97) What the battery device itself runs now, by its own
+    #: "Forcible charge" sensor. The owner hands its reader here: it takes a
+    #: wall-clock time and answers ``"charge"``, ``"discharge"``,
+    #: ``"stopped"``, or None (no sensor, not readable, or not read again
+    #: since that time). Built alone: None, and the charge is judged by
+    #: SEM's own sends, as before.
+    status_lookup: "Callable[[float | None], str | None] | None" = None
+    #: (#1579, class 161) the record the packs on one device share (the
+    #: owner's); None: this pack's own sends only
+    device_record: "Callable[[], dict[str, Any] | None] | None" = None
+    #: (#1579) set when the battery ended SEM's charge; the owner reads it
+    ended_outside: bool = False
+    _ends: "EndedWait | None" = None
+
+    def _end_wait(self) -> EndedWait:
+        if self._ends is None:
+            self._ends = EndedWait()
+        return self._ends
+
+    def _reads(self, since: "float | None") -> "str | None":
+        lookup = self.status_lookup
+        if lookup is None:
+            return None
+        try:
+            return lookup(since)
+        except Exception:  # noqa: BLE001 — a read never costs a cycle
+            return None
+
+    def actuator_charging(self) -> "bool | None":
+        """(#1579) The battery device's own reading: True, it runs a forced
+        charge; False, it runs none (stopped, or a sale); None: SEM cannot
+        tell. A reading from before SEM's last send says nothing."""
+        reads = self._reads(self._sent_at)
+        return None if reads is None else reads == "charge"
 
     def _stands(self, target: int, power: int) -> bool:
         """(#1509) SEM's charge runs with these numbers: nothing to send. A
         re-send writes four registers on every cycle, which the LUNA2000
-        does not take (the sale's rule, #523)."""
+        does not take (the sale's rule, #523). (#1579) The battery's own
+        reading ends it first (``_ended_outside``)."""
         sent = self._sent
         return (self._active and not self._start_late and not self._start_fails
                 and sent is not None and sent[0] == target
                 and abs(sent[1] - power) < self.RESEND_W)
+
+    def _ended_outside(self, device_id: str) -> "ChargeStatus | None":
+        """(#1579, class 97) SEM counts a charge, and the battery says it
+        runs none: it was stopped outside SEM (the app, an inverter restart,
+        its own charge limit). Before, SEM's own send was the only proof, so
+        SEM showed "charging" until the block ended and sent nothing. Now
+        SEM's record goes, and the start goes out again (``EndedWait``).
+        FAILED while that wait runs; None when a start may go out."""
+        wait = self._end_wait()
+        now = time.monotonic()
+        if (self._active and not self._start_late
+                and self.actuator_charging() is False):
+            self._active, self._target_soc, self._sent = False, 0.0, None
+            self.ended_outside = True
+            secs = wait.ended(now)
+            _LOGGER.log(
+                logging.WARNING if wait.ends == 1 else logging.DEBUG,
+                "Huawei battery %s shows no forcible charge, though SEM sent "
+                "one (stopped in the app, an inverter restart, or its own "
+                "charge limit) — SEM sends it again in %.0f s (#1579)",
+                device_id, secs)
+        if wait.left_s(now) > 0:
+            return ChargeStatus(
+                status=ChargeCommandStatus.FAILED,
+                message=("the battery ended SEM's charge — SEM sends it again "
+                         f"in {wait.wait_s():.0f} s"))
+        return None
+
+    def _device_rec(self) -> "dict[str, Any] | None":
+        lookup = self.device_record
+        if lookup is None:
+            return None
+        try:
+            rec = lookup()
+        except Exception:  # noqa: BLE001 — no record: this pack's own
+            return None
+        return rec if isinstance(rec, dict) else None
+
+    def _take_device_charge(self, target: int, power: int, soc: float) -> None:
+        """(#1579, class 161) Packs on one device share one charge. Another
+        pack sent these numbers to the device, and the device shows a charge
+        since: this pack counts it as its own, and sends nothing. Before,
+        each pack sent the same charge, two writes back to back. (review)
+        Also for a pack whose own charge has other numbers: the plan's power
+        moved, and the other pack sent the new numbers first."""
+        if self._stands(target, power):
+            return
+        rec = self._device_rec()
+        held = rec.get("charge") if rec is not None else None
+        if (not isinstance(held, tuple) or len(held) != 3
+                or held[0] != target or abs(held[1] - power) >= self.RESEND_W):
+            return
+        if self._reads(held[2]) != "charge":
+            return
+        self._active, self._target_soc = True, soc
+        self._sent, self._sent_at = (held[0], held[1]), held[2]
+
+    def _note_device_charge(self, target: int, power: int, at: float) -> None:
+        rec = self._device_rec()
+        if rec is not None:
+            rec["charge"] = (target, power, at)
 
     def forget_sent(self) -> None:
         """(#1509 review) Another command reached the device (a sale, a
         stop): SEM's last charge no longer runs, so the next one goes out."""
         self._active, self._target_soc, self._sent = False, 0.0, None
         self._start_late = False
+        self._end_wait().reset()                    # (#1579) a new block
 
     async def start_forced_charge(self, command: ChargeCommand) -> ChargeStatus:
         """Start forced charge via huawei_solar.forcible_charge_soc."""
@@ -591,6 +728,10 @@ class HuaweiChargeAdapter(BatteryChargeAdapter):
                  or self._start_call_waits())
         if waits is not None:                       # (#1516)
             return waits
+        ended = self._ended_outside(device_id)      # (#1579)
+        if ended is not None:
+            return ended
+        self._take_device_charge(target, power, command.target_soc)  # (#1579)
         if self._stands(target, power):
             return ChargeStatus(
                 status=ChargeCommandStatus.CHARGING,
@@ -598,6 +739,9 @@ class HuaweiChargeAdapter(BatteryChargeAdapter):
                 charge_power_w=float(self._sent[1]) if self._sent else 0.0,
                 message="Forced charge active",
             )
+        # (#1579) before the call: huawei_solar reads the device again inside
+        # it, so a reading taken after this time is the device's answer
+        sent_at = time.time()
         try:
             # (#1516) it waits for the answer: a "no" reaches the except
             await async_call_answered(
@@ -609,7 +753,8 @@ class HuaweiChargeAdapter(BatteryChargeAdapter):
             self._start_call_ok()
             self._active = True
             self._target_soc = command.target_soc
-            self._sent = (target, power)
+            self._sent, self._sent_at = (target, power), sent_at
+            self._note_device_charge(target, power, sent_at)   # (#1579)
             _LOGGER.info(
                 "Huawei forced charge started: target=%d%%, power=%dW",
                 target, power,
@@ -623,7 +768,7 @@ class HuaweiChargeAdapter(BatteryChargeAdapter):
         except AnswerLate:
             # (#1516) the write goes on and may land: SEM's, as before
             self._active, self._target_soc = True, command.target_soc
-            self._sent = (target, power)
+            self._sent, self._sent_at = (target, power), sent_at
             self._start_late = True                 # (review 2) read later
             return ChargeStatus(
                 status=ChargeCommandStatus.CHARGING,
@@ -684,6 +829,7 @@ class HuaweiChargeAdapter(BatteryChargeAdapter):
             self._target_wait = None                # (review 2) a new block
             self._active = False
             self._target_soc = 0.0
+            self._end_wait().reset()                # (#1579) a new block
             _LOGGER.info("Huawei forced charge stopped")
             return ChargeStatus(
                 status=ChargeCommandStatus.IDLE,

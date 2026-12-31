@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 # [Unreleased]
 
 - 🐛 **A Huawei battery now charges from the grid when the plan says so** (#1509, #1578). The charge never reached it. Thanks to bekovan.
+- 🐛 **A Huawei charge or sale stopped outside SEM no longer shows as running** (#1579). SEM reads the battery's own status and sends it again.
 - 🐛 **A full car on a go-e no longer reads as charging** (#1577). SEM took "Car connected" for the charge. It is the plug now.
 
 # [2.4.0-beta.24] — 30.12.2026

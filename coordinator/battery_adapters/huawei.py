@@ -52,6 +52,36 @@ def _huawei_identifiers(dev: Any) -> list[Any]:
     return sorted(out)
 
 
+def _forcible_word(state: Any) -> str | None:
+    """(#1579) The words of ``huawei_solar``'s "Forcible charge" sensor:
+    ``Stopped``, ``Charging at 2500W until 100%``, ``Discharging at …``.
+    Returns ``"charge"``, ``"discharge"``, ``"stopped"``; None for an
+    unreadable state or words SEM does not know."""
+    v = str(state or "").strip().lower()
+    if v in ("", "unknown", "unavailable", "none"):
+        return None
+    if v.startswith("discharg"):
+        return "discharge"
+    if v.startswith("charg"):
+        return "charge"
+    if "stop" in v or v == "idle":
+        return "stopped"
+    return None
+
+
+def _read_at(st: Any) -> float | None:
+    """(#1579) When Home Assistant last took a reading of ``st`` (wall clock,
+    s): ``last_reported`` moves on every read, ``last_updated`` only on a
+    change."""
+    stamp = getattr(st, "last_reported", None) or getattr(st, "last_updated", None)
+    if stamp is None:
+        return None
+    try:
+        return float(stamp.timestamp())
+    except Exception:  # noqa: BLE001 — no time: not known
+        return None
+
+
 def _huawei_solar_devices(hass: HomeAssistant, reg: DeviceRegistry) -> list[Any]:
     """Every ``huawei_solar`` device, asked the way Home Assistant supports.
 
@@ -648,6 +678,12 @@ class HuaweiBatteryAdapter(BatteryControlAdapter):
         # here. It read only the settings, where no install has it, so
         # every Huawei grid charge failed with "no device".
         self._charge_adapter.device_lookup = lambda: self._inverter_device_id
+        # (#1579) …and the device's own reading of what it runs, and the
+        # record the packs on the device share
+        self._charge_adapter.status_lookup = self._device_forcible
+        self._charge_adapter.device_record = (
+            lambda: self._device_sale_record() if self._inverter_device_id
+            else None)
         # Target SOC (reserve floor) for the in-flight forced discharge.
         self._fd_floor_soc = 0.0
         # Whether a forcible discharge is currently active. The LUNA2000
@@ -695,6 +731,11 @@ class HuaweiBatteryAdapter(BatteryControlAdapter):
         shared = config.get("device_sales")
         self._device_sales: dict[str, Any] = shared if isinstance(shared, dict) else {}
         self._sale_epoch = None
+        # (#1579) when SEM's last sale went out (wall clock), and the wait
+        # before a sale the battery ended goes out again
+        from .force_charge import EndedWait
+        self._sale_sent_at: float | None = None
+        self._sale_ends = EndedWait()
 
     # ─── Capability ────────────────────────────────────────────
 
@@ -774,6 +815,8 @@ class HuaweiBatteryAdapter(BatteryControlAdapter):
         floor_soc = float(max(self.SOC_SERVICE_MIN, int(floor_soc)))
         self._fd_floor_soc = floor_soc
         record = self._device_sale_record()
+        if self._sale_ended_outside(record):       # (#1579)
+            return
         if (self._forcible_discharging
                 and abs(watts - self._last_force_discharge_w) < 100.0  # type: ignore[operator]  # set together with _forcible_discharging
                 and self._sale_epoch == record["epoch"]):
@@ -785,6 +828,9 @@ class HuaweiBatteryAdapter(BatteryControlAdapter):
             self._last_intent = BatteryIntent.FORCE_DISCHARGE
             self._sale_sent = True   # (#1178) the sale runs this cycle
             return
+        # (#1579) before the call: huawei_solar reads the device again inside
+        # it, so a reading taken after this time is the device's answer
+        sent_at = time.time()
         try:
             await self._hass.services.async_call(
                 "huawei_solar", "forcible_discharge_soc",
@@ -797,7 +843,9 @@ class HuaweiBatteryAdapter(BatteryControlAdapter):
             self._forcible_discharging = True
             self._last_force_discharge_w = watts
             self._sale_epoch = record["epoch"]
+            self._sale_sent_at = sent_at
             record["sellers"].add(id(self))
+            record["charge"] = None  # (#1579) no pack's charge runs there now
             self._forget_charge()    # (#1509 review) the sale replaced it
             self._sale_sent = True   # (#1178)
             _LOGGER.info(
@@ -825,6 +873,7 @@ class HuaweiBatteryAdapter(BatteryControlAdapter):
                 # next cycle re-issues. _stop_forcible already logged.
                 self._last_error = "stop_forcible failed"
                 return
+        self._sale_ends.reset()     # (#1579 review) the sale's block is over
         self._last_error = None
         self._last_intent = BatteryIntent.STOP_FORCE_DISCHARGE
 
@@ -848,9 +897,12 @@ class HuaweiBatteryAdapter(BatteryControlAdapter):
 
     def _device_sale_record(self) -> dict[str, Any]:
         """(#1275) What the packs on this device share: ``epoch`` counts the
-        stops sent to it, ``sellers`` holds the packs whose sale stands."""
+        stops sent to it, ``sellers`` holds the packs whose sale stands.
+        (#1579) ``charge``: ``(target %, power W, sent at)`` of the last
+        charge a pack sent there, None once a stop or a sale went out."""
         return cast("dict[str, Any]", self._device_sales.setdefault(
-            self._inverter_device_id, {"epoch": 0, "sellers": set()}))
+            self._inverter_device_id,
+            {"epoch": 0, "sellers": set(), "charge": None}))
 
     def _sibling_sells(self) -> bool:
         """(#1275) Does another pack's sale stand on this device?"""
@@ -870,6 +922,111 @@ class HuaweiBatteryAdapter(BatteryControlAdapter):
         forget = getattr(self._charge_adapter, "forget_sent", None)
         if callable(forget):
             forget()
+
+    def _count_device_stop(self) -> None:
+        """(#1275, #1509 review) A stop landed on the device: it sells and
+        charges for no pack now. (#1579) This pack's waits start again."""
+        record = self._device_sale_record()
+        record["epoch"] += 1
+        record["sellers"].clear()
+        record["charge"] = None
+        self._sale_ends.reset()
+
+    def _charge_ended_by_sibling_stop(self, counted: bool = True) -> bool:
+        """(#1579, class 161) This pack counts a charge, and a stop went to
+        the device since (another pack's, ``_issue_stop`` forgets this
+        pack's own). That stop ended the charge here too: SEM's record goes,
+        and no second stop is sent — the LUNA2000 does not take two writes
+        back to back. ``counted=False`` (the charge's stop, review): also
+        when this pack's charge was already ended by the battery — the stop
+        that landed since covers it as well."""
+        if self._charge_epoch is None:
+            return False
+        if counted and not self._forcible_charging:
+            return False
+        if self._device_epoch() == self._charge_epoch:
+            return False
+        self._forget_charge()
+        return True
+
+    #: (#1579) ``huawei_solar``'s "Forcible charge" sensor sits on the
+    #: battery device, unique id ``<inverter serial>_<key>``: 2.0 names it
+    #: the first way; the second is the register's older name (review)
+    FORCIBLE_STATUS_KEYS = ("forcible_charge_discharge_write",
+                            "storage_forcible_charge_discharge_write")
+
+    def _device_forcible(self, since: float | None = None) -> str | None:
+        """(#1579, class 97) What THIS battery device runs now, by its own
+        "Forcible charge" sensor: ``"charge"``, ``"discharge"`` or
+        ``"stopped"``. None: no device, no such sensor, not readable, or
+        (``since``, wall clock) not read again since then — a reading from
+        before SEM's send says nothing about it. ``huawei_solar`` reads the
+        device again after each of its services, and every 15 min.
+
+        Not the fleet-wide scan of ``_forcible_status_reading`` (#532): on
+        two inverters the other device's sensor is not this one's."""
+        if not self._inverter_device_id:
+            return None
+        try:
+            from homeassistant.helpers import device_registry as dr
+            from homeassistant.helpers import entity_registry as er
+            dev = dr.async_get(self._hass).async_get(self._inverter_device_id)
+            ents = er.async_get(self._hass)
+            idents = _huawei_identifiers(dev)
+        except Exception:  # noqa: BLE001 — a read never costs a cycle
+            return None
+        for ident in idents:
+            st = None
+            for key in self.FORCIBLE_STATUS_KEYS:
+                try:
+                    entity_id = ents.async_get_entity_id(
+                        "sensor", "huawei_solar",
+                        f"{ident.split('/', 1)[0]}_{key}")
+                    st = self._hass.states.get(entity_id) if entity_id else None
+                except Exception:  # noqa: BLE001 — not readable: not this one
+                    st = None
+                if st is not None:
+                    break
+            if st is None:
+                continue
+            reading = _forcible_word(getattr(st, "state", None))
+            if reading is None:
+                return None
+            if since is not None:
+                at = _read_at(st)
+                if at is None or at < since:
+                    return None
+            return reading
+        return None
+
+    def _sale_ended_outside(self, record: dict[str, Any]) -> bool:
+        """(#1579, class 97) The sale's twin of the charge part's
+        ``_ended_outside``. SEM counts a sale, and the battery says it runs
+        none (stopped in the app, an inverter restart, its own discharge
+        limit): SEM's record goes, and the sale goes out again — at once the
+        first time, then after ``EndedWait``'s wait. True while that wait
+        runs: nothing is sent this cycle."""
+        now = time.monotonic()
+        if (self._forcible_discharging
+                and self._device_forcible(self._sale_sent_at)
+                in ("stopped", "charge")):
+            self._forcible_discharging = False
+            self._last_force_discharge_w = 0.0
+            record["sellers"].discard(id(self))
+            if self._last_intent is BatteryIntent.FORCE_DISCHARGE:
+                self._last_intent = None    # nothing of SEM's runs there
+            secs = self._sale_ends.ended(now)
+            _LOGGER.log(
+                logging.WARNING if self._sale_ends.ends == 1 else logging.DEBUG,
+                "Huawei battery %s shows no forcible discharge, though SEM "
+                "sent one (stopped in the app, an inverter restart, or its "
+                "own discharge limit) — SEM sends it again in %.0f s (#1579)",
+                self._inverter_device_id, secs)
+        if self._sale_ends.left_s(now) <= 0:
+            return False
+        self._last_error = ("the battery ended SEM's sale — SEM sends it "
+                            f"again in {self._sale_ends.wait_s():.0f} s")
+        return True
 
     #: (#1509) the lowest target the forcible ``*_soc`` services take
     SOC_SERVICE_MIN = 12
@@ -916,9 +1073,7 @@ class HuaweiBatteryAdapter(BatteryControlAdapter):
                     "huawei_solar", "stop_forcible_charge",
                     {"device_id": self._inverter_device_id}, blocking=True,
                 )
-                record = self._device_sale_record()
-                record["epoch"] += 1     # the device sells for no pack now
-                record["sellers"].clear()
+                self._count_device_stop()   # the device sells for no pack now
                 self._forget_charge()    # (#1509 review) nor charges
                 _LOGGER.info("Huawei battery: stopped forcible discharge")
                 return True
@@ -948,9 +1103,7 @@ class HuaweiBatteryAdapter(BatteryControlAdapter):
         if sends and getattr(status, "status", None) is ChargeCommandStatus.IDLE:
             # (#1509 review) the stop went to the device: it ends any sale
             # on it too (#1275), so the record counts it
-            record = self._device_sale_record()
-            record["epoch"] += 1
-            record["sellers"].clear()
+            self._count_device_stop()
         return status
 
     def _forcible_status_reading(self) -> str:
@@ -1030,6 +1183,15 @@ class HuaweiBatteryAdapter(BatteryControlAdapter):
             # owns it; nothing orphaned.
             self._startup_orphan_checked = True
             return False
+        if self._inverter_device_id:
+            record = self._device_sale_record()
+            if record.get("charge") is not None or record["sellers"]:
+                # (#1579 review) another pack on this device sent the op in
+                # this lifetime: it is SEM's, not an orphan. Before, the
+                # second pack's first cycle after a restart stopped the
+                # first pack's fresh charge or sale.
+                self._startup_orphan_checked = True
+                return False
         if status != "active":
             self._startup_orphan_checked = True
             return False
@@ -1082,6 +1244,9 @@ class HuaweiBatteryAdapter(BatteryControlAdapter):
         # cycle (back-to-back Modbus writes after a stop block the LUNA2000).
         # Honest-retry: on failure leave the flag + intent so the next cycle
         # re-issues instead of falsely reporting NORMAL.
+        if self._charge_ended_by_sibling_stop():    # (#1579)
+            self._last_intent = BatteryIntent.NORMAL
+            return
         if self._forcible_charging:
             try:
                 await self._stop_forced_charge()
@@ -1148,6 +1313,16 @@ class HuaweiBatteryAdapter(BatteryControlAdapter):
         if await self._stop_forcible():
             self._last_intent = BatteryIntent.FORCE_CHARGE
             return
+        if self._sibling_sells() and self._device_forcible() == "discharge":
+            # (#1579 review, class 161: a sale wins) another pack's sale runs
+            # on this device. A charge would replace it, and that pack would
+            # send its sale again: two packs taking turns on one device.
+            self._forget_charge()
+            if self._last_intent is BatteryIntent.FORCE_CHARGE:
+                self._last_intent = None
+            self._last_error = ("start_forced_charge waits: another battery "
+                                "on this device sells now")
+            return
         from .force_charge import ChargeCommand, ChargeCommandStatus
         # (#1509) the service refuses more than the battery's own maximum
         cmd = ChargeCommand(
@@ -1160,9 +1335,17 @@ class HuaweiBatteryAdapter(BatteryControlAdapter):
         if epoch != self._charge_epoch:
             self._forget_charge()          # (#1509 review) a stop went out since
         status = await self._charge_adapter.start_forced_charge(cmd)
+        ended = getattr(self._charge_adapter, "ended_outside", False) is True
+        self._charge_adapter.ended_outside = False
         if status.status is ChargeCommandStatus.FAILED:
             self._last_error = f"start_forced_charge failed: {status.message}"
             # _last_intent intentionally NOT updated — retry next cycle (#589)
+            if ended:
+                # (#1579) …but the battery runs no charge of SEM's now: the
+                # charge SEM sent before is not in force, so it is not shown
+                self._forcible_charging = False
+                if self._last_intent is BatteryIntent.FORCE_CHARGE:
+                    self._last_intent = None
         else:
             self._forcible_charging = True  # guard orphan-clear from stopping us
             self._charge_epoch = epoch
@@ -1193,6 +1376,10 @@ class HuaweiBatteryAdapter(BatteryControlAdapter):
         # a stop that landed, so a dropped Modbus write is retried next
         # cycle instead of being remembered as a success.
         if self._force_charge_already_stopped():
+            return
+        if self._charge_ended_by_sibling_stop(counted=False):    # (#1579)
+            self._last_error = None
+            self._last_intent = BatteryIntent.STOP_FORCE_CHARGE
             return
         if not self._forcible_charging and self._sibling_sells():
             # (#1509) no charge of this pack runs, and the device's one stop
