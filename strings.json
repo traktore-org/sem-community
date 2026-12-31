@@ -2249,6 +2249,11 @@
         "setpoint": "Lower the setpoint",
         "block": "Send the blocked signal"
       }
+    },
+    "option_note": {
+      "options": {
+        "gone": "not an option of this entity"
+      }
     }
   }
 }

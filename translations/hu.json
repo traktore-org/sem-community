@@ -2249,6 +2249,11 @@
         "setpoint": "Alapjel csökkentése",
         "block": "Tiltójel küldése"
       }
+    },
+    "option_note": {
+      "options": {
+        "gone": "nem választható ennél az entitásnál"
+      }
     }
   }
 }

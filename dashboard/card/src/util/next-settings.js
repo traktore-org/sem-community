@@ -282,7 +282,7 @@ export function slotText(slot, t, value = slot.value, states = null, plain = fal
     if (slot.kind === 'select') {
         const o = (slot.options || []).find((x) => String(x.value) === String(value));
         if (!o) return String(value ?? '');
-        return o.labelKey ? t(o.labelKey) : (o.label ?? String(o.value));
+        return optionLabel(o, t);
     }
     if (slot.kind === 'action') return t(slot.labelKey);
     return String(value ?? '');
@@ -667,11 +667,12 @@ function batteryWiring(o, cur, n = 0, states = null, t = (k) => k) {
     if (ext && ext.value !== 'none') items.push(e('battery_external_control_indicator'));
     if (n < 2) items.push(e('battery_force_discharge_control_entity'), e('battery_strategy_control_entity'));
     if (o.battery_strategy_control_entity) {
+        const sel = o.battery_strategy_control_entity;
         items.push(
-            ['config_strategy_val_active', optTextPh(o, 'battery_strategy_active_value', 'api')],
-            ['config_strategy_val_idle', optTextPh(o, 'battery_strategy_idle_value', 'eco')],
-            ['config_strategy_val_selfc', optTextPh(o, 'battery_strategy_self_consume_value', 'nom')],
-            ['config_strategy_val_off', optTextPh(o, 'battery_strategy_off_value', 'idle')],
+            ['config_strategy_val_active', optionSlot(o, 'battery_strategy_active_value', sel, states, 'api')],
+            ['config_strategy_val_idle', optionSlot(o, 'battery_strategy_idle_value', sel, states, 'eco')],
+            ['config_strategy_val_selfc', optionSlot(o, 'battery_strategy_self_consume_value', sel, states, 'nom')],
+            ['config_strategy_val_off', optionSlot(o, 'battery_strategy_off_value', sel, states, 'idle')],
         );
     }
     items.push(
@@ -681,8 +682,8 @@ function batteryWiring(o, cur, n = 0, states = null, t = (k) => k) {
     if (o.battery_setpoint_model === 'direction_select') {
         items.push(
             e('battery_power_direction_entity'),
-            ['config_direction_val_discharge', optTextPh(o, 'battery_direction_discharge_value', 'discharge')],
-            ['config_direction_val_charge', optTextPh(o, 'battery_direction_charge_value', 'charge')],
+            ['config_direction_val_discharge', optionSlot(o, 'battery_direction_discharge_value', o.battery_power_direction_entity, states, 'discharge')],
+            ['config_direction_val_charge', optionSlot(o, 'battery_direction_charge_value', o.battery_power_direction_entity, states, 'charge')],
         );
     }
     if (o.battery_charge_platform === 'deye') {
@@ -703,12 +704,9 @@ function batteryWiring(o, cur, n = 0, states = null, t = (k) => k) {
 function chargeFields(o, n, states, t) {
     const e = (k) => [ENTITY_FIELDS[k].labelKey, optEntity(o, k)];
     const items = [e('battery_charge_select_entity')];
-    const listed = o.battery_charge_select_entity && states
-        ? states[o.battery_charge_select_entity]?.attributes?.options : null;
     if (o.battery_charge_select_entity) {
-        const choices = Array.isArray(listed) ? listed.map((v) => ({ value: String(v), label: String(v) })) : [];
         items.push(['config_charge_select_option',
-            optSelect(o, 'battery_charge_select_option', withCurrent([{ value: '', label: '-' }, ...choices], o.battery_charge_select_option), '')]);
+            optionSlot(o, 'battery_charge_select_option', o.battery_charge_select_entity, states)]);
     }
     const hasSel = !!o.battery_charge_select_entity, hasOpt = !!o.battery_charge_select_option;
     if (hasSel !== hasOpt) {
@@ -727,12 +725,9 @@ function chargeFields(o, n, states, t) {
  */
 function holdFields(o, states, t) {
     const items = [[ENTITY_FIELDS.battery_hold_select_entity.labelKey, optEntity(o, 'battery_hold_select_entity')]];
-    const listed = o.battery_hold_select_entity && states
-        ? states[o.battery_hold_select_entity]?.attributes?.options : null;
     if (o.battery_hold_select_entity) {
-        const choices = Array.isArray(listed) ? listed.map((v) => ({ value: String(v), label: String(v) })) : [];
         items.push(['config_hold_select_option',
-            optSelect(o, 'battery_hold_select_option', withCurrent([{ value: '', label: '-' }, ...choices], o.battery_hold_select_option), '')]);
+            optionSlot(o, 'battery_hold_select_option', o.battery_hold_select_entity, states)]);
     }
     const hasSel = !!o.battery_hold_select_entity, hasOpt = !!o.battery_hold_select_option;
     if (hasSel !== hasOpt) {
@@ -772,6 +767,53 @@ function batteryScheduler(o, cur, states, t) {
 function withCurrent(options, value) {
     if (value == null || value === '' || options.some((x) => String(x.value) === String(value))) return options;
     return [...options, { value: String(value), label: String(value) }];
+}
+
+/**
+ * (#1572) The options a select entity lists now, as text; null when it lists
+ * none (not loaded, unavailable): the field then stays a free text.
+ */
+export function listedOptionsOf(states, entityId) {
+    const l = entityId && states ? states[entityId]?.attributes?.options : null;
+    return Array.isArray(l) && l.length ? l.map((v) => String(v)) : null;
+}
+
+/**
+ * (#1572) The list for a field that holds one option of a select: an empty
+ * entry, the entity's options, and a saved value the entity does not list,
+ * kept and marked (goneKey), never dropped.
+ */
+export function optionChoices(listed, current, placeholder = '') {
+    const out = [{ value: '', label: placeholder ? `- (${placeholder})` : '-' },
+        ...listed.map((v) => ({ value: v, label: v }))];
+    const cur = current == null ? '' : String(current);
+    if (cur !== '' && !listed.includes(cur)) out.push({ value: cur, label: cur, goneKey: 'config_option_gone' });
+    return out;
+}
+
+/** (#1572) What a list entry reads: its label, with the mark when the entity lacks it. */
+export function optionLabel(o, t) {
+    if (o.labelKey) return t(o.labelKey);
+    const label = String(o.label ?? o.value);
+    return o.goneKey ? `${label} (${t(o.goneKey)})` : label;
+}
+
+/**
+ * (#1572) A setting that holds one option of a select entity: a list of that
+ * entity's own options, or the free text it was when the entity lists none.
+ */
+function optionSlot(opts, key, entityId, states, placeholder = '') {
+    const listed = listedOptionsOf(states, entityId);
+    if (!listed) return optTextPh(opts, key, placeholder);
+    return optSelect(opts, key, optionChoices(listed, opts ? opts[key] : '', placeholder), '');
+}
+
+/** (#1572) The same for a value in one charger's entry. */
+function chargerOptionSlot(opts, cid, key, entityId, states, placeholder = '') {
+    const listed = listedOptionsOf(states, entityId);
+    if (!listed) return chargerSlot(opts, cid, key, 'text', { placeholder });
+    const c = opts ? (opts.ev_chargers || []).find((x) => x && x.id === cid) : null;
+    return chargerSlot(opts, cid, key, 'select', { options: optionChoices(listed, c ? c[key] : '', placeholder), def: '' });
 }
 
 function optTextPh(opts, key, placeholder) {
@@ -980,13 +1022,13 @@ export function groups(states, t, ctx = {}) {
                 [lab('next_more_phase_switching'), chargerSlot(o, cid, 'ev_phase_switching_enabled', 'switch')],
                 ce('ev_phase_switch_entity'),
                 ...(entry && entry.ev_phase_switch_entity ? [
-                    [lab('config_ev_phase_1p'), chargerSlot(o, cid, 'ev_phase_switch_value_1p', 'text', { placeholder: '1 / off' })],
-                    [lab('config_ev_phase_3p'), chargerSlot(o, cid, 'ev_phase_switch_value_3p', 'text', { placeholder: '3 / on' })],
+                    [lab('config_ev_phase_1p'), chargerOptionSlot(o, cid, 'ev_phase_switch_value_1p', entry.ev_phase_switch_entity, states, '1 / off')],
+                    [lab('config_ev_phase_3p'), chargerOptionSlot(o, cid, 'ev_phase_switch_value_3p', entry.ev_phase_switch_entity, states, '3 / on')],
                 ] : []),
                 ce('ev_charge_mode_entity'),
                 ...(entry && entry.ev_charge_mode_entity ? [
-                    [lab('config_ev_charge_mode_start'), chargerSlot(o, cid, 'ev_charge_mode_start', 'text', { placeholder: 'On / 2' })],
-                    [lab('config_ev_charge_mode_stop'), chargerSlot(o, cid, 'ev_charge_mode_stop', 'text', { placeholder: 'Off / 1' })],
+                    [lab('config_ev_charge_mode_start'), chargerOptionSlot(o, cid, 'ev_charge_mode_start', entry.ev_charge_mode_entity, states, 'On / 2')],
+                    [lab('config_ev_charge_mode_stop'), chargerOptionSlot(o, cid, 'ev_charge_mode_stop', entry.ev_charge_mode_entity, states, 'Off / 1')],
                 ] : []),
             );
         }
@@ -1035,8 +1077,8 @@ export function groups(states, t, ctx = {}) {
         const relay1In = hpSet && !climateIn;
         const relay2In = relay1In && !!(o && o.heat_pump_relay2_entity);
         const contactValues = (n) => (o && isValueContact(o[`heat_pump_relay${n}_entity`]) ? [
-            [`config_hp_relay${n}_on`, optTextPh(o, `heat_pump_relay${n}_on_value`, '100000000000')],
-            [`config_hp_relay${n}_off`, optTextPh(o, `heat_pump_relay${n}_off_value`, '000000000000')],
+            [`config_hp_relay${n}_on`, optionSlot(o, `heat_pump_relay${n}_on_value`, o[`heat_pump_relay${n}_entity`], states, '100000000000')],
+            [`config_hp_relay${n}_off`, optionSlot(o, `heat_pump_relay${n}_off_value`, o[`heat_pump_relay${n}_entity`], states, '000000000000')],
         ] : []);
         const m = more(t, [
             relay1In ? null : e('heat_pump_relay1_entity'),

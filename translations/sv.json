@@ -2249,6 +2249,11 @@
         "setpoint": "Sänk börvärdet",
         "block": "Skicka spärrsignalen"
       }
+    },
+    "option_note": {
+      "options": {
+        "gone": "inte ett val på den här entiteten"
+      }
     }
   }
 }

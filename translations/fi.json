@@ -2249,6 +2249,11 @@
         "setpoint": "Laske asetusarvoa",
         "block": "Lähetä estosignaali"
       }
+    },
+    "option_note": {
+      "options": {
+        "gone": "ei tämän entiteetin vaihtoehto"
+      }
     }
   }
 }

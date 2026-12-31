@@ -2249,6 +2249,11 @@
         "setpoint": "Snížit žádanou teplotu",
         "block": "Poslat blokovací signál"
       }
+    },
+    "option_note": {
+      "options": {
+        "gone": "není volbou této entity"
+      }
     }
   }
 }

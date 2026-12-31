@@ -29,7 +29,7 @@ import { entityName } from '../util/next-names.js';
 import { MISSING } from '../util/missing-value.js';
 import { runsNotStartedBySem, switchStateOf, runningNow } from '../util/next-devices.js';
 import { groups, applyPlan, pendingKey, navTarget, slotText, sentenceText, rowText, setupItems, loadSources, unavailableCount,
-         reserveIds, pvStrings, chargerSkeleton, FILTER_CLASSES } from '../util/next-settings.js';
+         reserveIds, pvStrings, chargerSkeleton, FILTER_CLASSES, optionLabel } from '../util/next-settings.js';
 import { isPowerEntity, isCo2IntensityEntity, isOutdoorTemperatureCandidate } from '../util/detect-rows.js';
 import { batterySize, sizeFromEnergy } from '../util/battery-size.js';
 
@@ -484,7 +484,7 @@ class SEMNextSystemCard extends SEMNextBase {
                 deviceClasses: dc && !FILTER_CLASSES.has(dc) ? [dc] : undefined, filter: dc ? ENTITY_FILTERS[dc] : undefined };
         }
         if (slot.kind === 'select') {
-            const options = (slot.options || []).map((o) => ({ value: o.value, label: o.labelKey ? t(o.labelKey) : String(o.label ?? o.value) }));
+            const options = (slot.options || []).map((o) => ({ value: o.value, label: optionLabel(o, t) }));
             return { ...base, kind: 'select', options };
         }
         if (slot.kind === 'number') {

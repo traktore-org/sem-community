@@ -13,6 +13,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 # [Unreleased]
 
+- ✨ **Settings that hold a select's option now show its own options as a list** (#1572). A saved value it lacks stays, marked.
+
 # [2.4.1-beta.1] — 31.12.2026
 
 - 🐛 **A sign you flipped by hand is now told when the kWh counters disagree** (#1593). Before, a wrong flip stayed unseen. SEM turns nothing itself.
