@@ -45,11 +45,21 @@ export const POWER_TO_W = Object.freeze({
 export const EXACT_POWER = Object.freeze({ mW: 0.001 });
 export const EXACT_ENERGY = Object.freeze({ mWh: 1e-6 });
 
-/** Energy unit (trimmed, lower case) → multiplier to kWh: every unit of HA's `UnitOfEnergy`. */
+/**
+ * Energy unit (trimmed, lower case) → multiplier to kWh: every unit of HA's
+ * `UnitOfEnergy`, and the long spellings. Same as `_ENERGY_TO_KWH` in
+ * `coordinator/units.py` (a test compares them); no unit means kWh.
+ */
 export const ENERGY_TO_KWH = Object.freeze({
     wh: 0.001,
+    'watt-hour': 0.001,
+    watt_hour: 0.001,
     kwh: 1,
+    'kilowatt-hour': 1,
+    kilowatt_hour: 1,
     mwh: 1000,
+    'megawatt-hour': 1000,
+    megawatt_hour: 1000,
     gwh: 1e6,
     twh: 1e9,
     j: 1 / 3.6e6,

@@ -16,7 +16,7 @@ import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { S, text, mount } from './card-harness.js';
-import { EXACT_ENERGY, EXACT_POWER, POWER_TO_W, energyFactor, powerW, unitOf } from '../src/util/units.js';
+import { ENERGY_TO_KWH, EXACT_ENERGY, EXACT_POWER, POWER_TO_W, energyFactor, powerW, unitOf } from '../src/util/units.js';
 import { toKwh, priceFactor } from '../src/util/ha-energy.js';
 import { peakLimitText } from '../src/util/peak-slot.js';
 import { semDiscoverPVStrings } from '../src/base/sem-shared.js';
@@ -207,6 +207,24 @@ test('milli is not mega: 5000 mW is 5 W; a hand-written "mw" stays mega', () => 
     assert.deepEqual(el._collectDevices().map((d) => [d.id, d.power]), [['pumpe', 12], ['waermepumpe', 5], ['waschmaschine', 0]]);
 });
 
+test('the card energy table is the backend table (coordinator/units.py _ENERGY_TO_KWH)', () => {
+    const py = readFileSync(join(REPO, 'coordinator', 'units.py'), 'utf8');
+    const body = py.match(/_ENERGY_TO_KWH = \{([\s\S]*?)\n\}/);
+    assert.ok(body, 'found _ENERGY_TO_KWH');
+    const table = {};
+    for (const m of body[1].matchAll(/^\s*"([^"]*)":\s*([^,#\n]+),/gm)) {
+        const expr = m[2].trim().replace(/_/g, '');
+        assert.match(expr, /^[\d.e\s/*+-]+$/, `${m[1]}: plain arithmetic only`);
+        table[m[1]] = Function(`"use strict"; return (${expr});`)();
+    }
+    assert.ok(Object.keys(table).length >= 20, JSON.stringify(table));
+    const { '': bare, ...units } = table;
+    assert.equal(bare, 1, 'no unit is kWh on both sides');
+    const close = (a, b) => Math.abs(a / b - 1) < 1e-12;
+    for (const [u, f] of Object.entries(units)) assert.ok(close(energyFactor(u), f), `${u}: card ${energyFactor(u)} vs backend ${f}`);
+    assert.deepEqual(Object.keys(ENERGY_TO_KWH).sort(), Object.keys(units).sort());
+});
+
 test('every Home Assistant energy unit reads at its ratio on the cards', () => {
     // HA's EnergyConverter (homeassistant/util/unit_conversion.py), kWh per unit
     const HA = {
@@ -249,7 +267,7 @@ test('Now tab: the peak and its limit read in kW by their unit, as the devices t
     const states = {
         'sensor.sem_grid_power': S(-300, { unit_of_measurement: 'W' }),
         'sensor.sem_consecutive_peak_15min': S(4200, { unit_of_measurement: 'W' }),
-        'sensor.sem_target_peak_limit': S('5.0', { unit_of_measurement: 'kW' }),
+        'sensor.sem_target_peak_limit': S(5000, { unit_of_measurement: 'W' }),
     };
     const now = mount('sem-next-now-card', states);
     const T = { next_of_limit: '{kw} of {limit}', next_pct_margin: '{pct} % · {kw} kW left', next_why_peak: 'peak {kw} kW of {limit} kW' };
@@ -264,6 +282,11 @@ test('Now tab: the peak and its limit read in kW by their unit, as the devices t
     const dev = mount('sem-next-devices-card', states);
     assert.equal(now._powerKw('sensor.sem_consecutive_peak_15min') * 1000, dev._kwSensorW('sensor.sem_consecutive_peak_15min'));
     assert.equal(now._powerKw('sensor.sem_target_peak_limit'), 5);
+    // the month peak on Insights, shown in W
+    const ins = mount('sem-next-insights-card', { 'sensor.sem_monthly_consecutive_peak': S(6300, { unit_of_measurement: 'W' }) });
+    const money = words(text(ins._moneyCard()));
+    assert.match(money, /6\.3 kW/, money);
+    assert.doesNotMatch(money, /6300/, money);
     assert.equal(peakLimitText(S(8500, { unit_of_measurement: 'W' }), 'Uncapped'), '8.5 kW');
     assert.equal(peakLimitText(S('8.5', {}), 'Uncapped'), '8.5 kW', 'no unit: the sensor\'s own kW');
 });
@@ -276,9 +299,12 @@ test('Devices tab: the spare-sun tile reads a surplus sensor shown in kW as watt
         'sensor.sem_home_consumption_power': S(800, { unit_of_measurement: 'W' }),
     };
     const dev = mount('sem-next-devices-card', states);
+    const T = { next_given_free: '{given} given, {free} free' };
+    const t0 = dev._t.bind(dev);
+    dev._t = (k) => T[k] || t0(k);
     const out = words(text(dev._surplus([])));
     assert.match(out, /1\.2/, out);
-    assert.doesNotMatch(out, /0\.0 kW/, out);
+    assert.match(out, /0\.0 given, 1\.2 free/, out);
 });
 
 test('System tab: the grid row reads a grid sensor shown in kW as watts', () => {
