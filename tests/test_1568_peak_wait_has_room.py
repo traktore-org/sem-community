@@ -287,3 +287,65 @@ class TestALoadThatSwitchesOnAndOff:
         # and the car is not switched for every swing of the load
         assert 1 <= stops <= 16, stops
         assert sum(averages) / len(averages) > 4.0     # it still charges
+
+
+# ── the coordinator says how long the slot still runs ────────────────────
+
+from types import SimpleNamespace  # noqa: E402
+
+from custom_components.solar_energy_management.coordinator import (  # noqa: E402
+    coordinator as coordinator_module,
+)
+from custom_components.solar_energy_management.features import (  # noqa: E402
+    load_management as lm_module,
+)
+
+from .test_1559_steady_peak_charge import START as SLOT_START, _coord, _lm  # noqa: E402
+
+
+def _allowance(coord, monkeypatch, at, import_w=0.0, blind=False):
+    monkeypatch.setattr(lm_module.dt_util, "now", lambda *a, **k: at)
+    coordinator_module.SEMCoordinator._compute_peak_slot_allowance(
+        coord, SimpleNamespace(grid_import_power=import_w,
+                               grid_power_unavailable=blind))
+
+
+@pytest.mark.unit
+class TestTheCoordinatorSaysHowLongTheSlotRuns:
+    def test_it_counts_down_and_starts_again_with_the_slot(self, monkeypatch):
+        coord = _coord(_lm(enabled=True))
+        _allowance(coord, monkeypatch, SLOT_START)
+        assert coord._peak_slot_remaining_s == pytest.approx(SLOT_S)
+        _allowance(coord, monkeypatch, SLOT_START + timedelta(seconds=300))
+        assert coord._peak_slot_remaining_s == pytest.approx(600.0)
+        _allowance(coord, monkeypatch, SLOT_START + timedelta(seconds=890))
+        assert coord._peak_slot_remaining_s == pytest.approx(10.0)
+        _allowance(coord, monkeypatch, SLOT_START + timedelta(seconds=910))
+        assert coord._peak_slot_remaining_s == pytest.approx(890.0)
+
+    def test_the_two_numbers_are_the_slots_energy_left(self, monkeypatch):
+        """allowance × remaining is what the slot may still import."""
+        coord = _coord(_lm(enabled=False))            # no shed line in the way
+        for second in range(0, 460, 10):              # 4 kW for half the slot
+            _allowance(coord, monkeypatch, SLOT_START + timedelta(seconds=second),
+                       import_w=4000.0)
+        assert coord._peak_slot_remaining_s == pytest.approx(450.0)
+        left_kws = coord._peak_slot_allowed_w * coord._peak_slot_remaining_s / 1000.0
+        assert left_kws == pytest.approx(
+            coord._load_manager._target_peak_limit * 900.0 - 4.0 * 450.0, rel=0.01)
+
+    def test_no_limit_says_nothing(self, monkeypatch):
+        coord = _coord(_lm(enabled=True))
+        coord._load_manager._peak_unlimited = True
+        _allowance(coord, monkeypatch, SLOT_START)
+        assert coord._peak_slot_allowed_w is None
+        assert coord._peak_slot_remaining_s is None
+
+    def test_a_guard_that_failed_says_nothing(self, monkeypatch):
+        coord = _coord(_lm(enabled=True))
+        _allowance(coord, monkeypatch, SLOT_START)
+        assert coord._peak_slot_remaining_s is not None
+        coord._peak_slot_tracker = SimpleNamespace()     # a broken tracker
+        _allowance(coord, monkeypatch, SLOT_START + timedelta(seconds=10))
+        assert coord._peak_slot_allowed_w is None
+        assert coord._peak_slot_remaining_s is None
