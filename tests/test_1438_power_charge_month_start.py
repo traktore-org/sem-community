@@ -88,7 +88,7 @@ def make_lm(mock_hass):
         entry = MagicMock()
         entry.options = {"load_management_enabled": True,
                          "target_peak_limit": 5.0, "warning_peak_level": 4.5,
-                         "emergency_peak_level": 6.0, "peak_hysteresis": 0.3}
+                         "emergency_peak_level": 6.0}
         entry.entry_id = "test_entry"
         with patch(f"{base}.LoadDeviceDiscovery") as disc, \
                 patch(f"{base}.Store") as store:

@@ -14,6 +14,7 @@ from datetime import datetime
 from collections.abc import Collection, Callable
 
 from . import coordinator as _c
+from ..consts.core import EV_MIN_BLOCK_S
 
 if TYPE_CHECKING:
     from .types import PowerReadings, EnergyTotals
@@ -1072,10 +1073,9 @@ class EnergyPlanAssemblyMixin(_TypedHost):
                     # moved from the retired dwell hysteresis into the
                     # packer's #688 quantization: a 15-minute jagged market
                     # cannot hand the charger scattered quarter-hour blocks.
-                    min_run_s=int(self.config.get(
-                        "ev_min_block_minutes", 15)) * 60,
-                    min_gap_s=int(self.config.get(
-                        "ev_min_block_minutes", 15)) * 60,
+                    # (#1528) fixed at 15 minutes
+                    min_run_s=EV_MIN_BLOCK_S,
+                    min_gap_s=EV_MIN_BLOCK_S,
                     # (#1023) one continuous block, per charger, off by
                     # default
                     contiguous=bool(cfg.get("ev_plan_one_block", False)),

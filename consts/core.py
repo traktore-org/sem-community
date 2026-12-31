@@ -163,12 +163,14 @@ DEFAULT_EV_MIN_CURRENT: Final = 6  # Amps - IEC 61851 minimum (increase for sens
 # v1.7.1-beta.14 ev_control.py copy and its
 # DEFAULT_EV_MIN_CHANGE_AMPS / _MIN_CHANGE_INTERVAL_SEC /
 # _SURPLUS_SMOOTH_WINDOW / _STATE_REFRESH_SEC constants were orphaned by
-# the v1.7 arch rewrite (#461) and have been removed. The matching ev_*
-# config KEYS (ev_min_change_amps, ev_min_change_interval_sec,
-# ev_surplus_smooth_window, ev_ramp_rate_amps, ev_enable_delay_seconds,
-# ev_disable_delay_seconds, ev_deep_deficit_grace_sec) are still honoured —
+# the v1.7 arch rewrite (#461) and have been removed. Two config KEYS are
+# still honoured (ev_enable_delay_seconds, ev_disable_delay_seconds) —
 # read in coordinator._charge_stability_kwargs() and passed to
-# ChargeStability.filter().
+# ChargeStability.filter(). (#1528) The other five are fixed at the
+# defaults in charge_stability.py.
+#: (#1528) The shortest charge block and the shortest break between two
+#: blocks, in seconds. Fixed.
+EV_MIN_BLOCK_S: Final = 900
 DEFAULT_EV_ENABLE_DELAY_SEC: Final = 60   # Seconds surplus must persist before a charge starts (evcc enable.delay = 1 min)
 DEFAULT_EV_DISABLE_DELAY_SEC: Final = 180  # Seconds deficit must persist before a charge stops (evcc disable.delay = 3 min; was 300)
 DEFAULT_EV_CHARGER_NEEDS_CYCLE: Final = False  # True = disable/enable cycle for session start (sensitive cars)
@@ -317,7 +319,7 @@ FORMULAS: Final = {
 DEFAULT_TARGET_PEAK_LIMIT: Final = 5.0  # kW - Main target to never exceed
 DEFAULT_WARNING_PEAK_LEVEL: Final = 4.5  # kW - Early warning level
 DEFAULT_EMERGENCY_PEAK_LEVEL: Final = 6.0  # kW - Hard emergency limit
-DEFAULT_PEAK_HYSTERESIS: Final = 0.2  # kW - Prevent rapid cycling
+DEFAULT_PEAK_HYSTERESIS: Final = 0.2  # kW - Prevent rapid cycling; (#1528) fixed, no setting
 
 # (#717) The peak levels are a RATIO of the target, not fixed kilowatts.
 # The install flow asks only for the target, and a flat 4.5/6.0 pair is only

@@ -21,7 +21,6 @@ def config_entry_lm():
         "target_peak_limit": 5.0,
         "warning_peak_level": 4.5,
         "emergency_peak_level": 6.0,
-        "peak_hysteresis": 0.3,
     }
     entry.entry_id = "test_entry"
     return entry
@@ -36,7 +35,6 @@ def config_entry_disabled():
         "target_peak_limit": 5.0,
         "warning_peak_level": 4.5,
         "emergency_peak_level": 6.0,
-        "peak_hysteresis": 0.3,
     }
     entry.entry_id = "test_entry"
     return entry
@@ -127,7 +125,7 @@ class TestInit:
         assert lm._target_peak_limit == 5.0
         assert lm._warning_level == 4.5
         assert lm._emergency_level == 6.0
-        assert lm._hysteresis == 0.3
+        assert lm._hysteresis == 0.2      # (#1528) fixed
         assert lm._enabled is True
         assert lm._state == LoadManagementState.NORMAL
         assert lm._devices == {}
@@ -177,7 +175,7 @@ class TestDetermineState:
 
     def test_determine_state_restore_hysteresis(self, lm):
         """Peak below target minus hysteresis returns NORMAL."""
-        # target=5.0, hysteresis=0.3, restore_threshold=4.7
+        # target=5.0, hysteresis=0.2, restore_threshold=4.8
         # Peak at 4.5 is below warning_level (4.5)? Actually 4.5 == warning_level.
         # Let's go well below.
         state = lm._determine_load_management_state(4.0, 4.0)

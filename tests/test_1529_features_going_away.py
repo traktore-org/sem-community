@@ -699,8 +699,8 @@ def _removal_section() -> str:
 
 
 def test_the_docs_have_one_section_that_says_what_to_do():
-    """One section for the notices. It says what goes next (#1528: 16
-    settings no screen shows), and what went in this release is listed with
+    """One section for the notices. Nothing is listed to go next (#1528: the
+    16 settings no screen showed went in 2.5), and what went is listed with
     what to use instead."""
     text = _read("docs/TROUBLESHOOTING.md")
     section = _removal_section()
@@ -709,7 +709,8 @@ def test_the_docs_have_one_section_that_says_what_to_do():
                  "### A feature you use will be removed",
                  "### An action you use will be removed"):
         assert gone not in text, gone
-    assert "**Going in 2.5.** 16 settings that no screen shows." in section
+    assert "**Going in" not in section
+    assert "**Removed in 2.5.** 16 settings that no screen showed." in section
     assert "GitHub" in section
     assert "deprecat" not in section.lower()
     # every feature that will go is named there; none stands in the table now

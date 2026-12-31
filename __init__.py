@@ -1136,6 +1136,23 @@ def _move_renamed_options(data: dict[str, Any], options: dict[str, Any]) -> tupl
     return data, options, moved
 
 
+def _drop_removed_options(data: dict[str, Any], options: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any], list[tuple[str, Any]]]:
+    """(#1528) Take every setting that is gone out of the entry.
+
+    Returns the two bags and what was taken, as ``(key, value)``: the value
+    the home ran on (options shadow data). SEM reads none of these keys any
+    more, so a stored one would only lie there."""
+    from .going_away import removed_settings
+    data, options = dict(data), dict(options)
+    dropped: list[tuple[str, Any]] = []
+    for key in removed_settings():
+        if key in options or key in data:
+            dropped.append((key, options[key] if key in options else data[key]))
+        data.pop(key, None)
+        options.pop(key, None)
+    return data, options, dropped
+
+
 async def async_migrate_entry(hass: HomeAssistant, entry: SEMConfigEntry) -> bool:
     """Migrate old config entry data to current schema.
 
@@ -2098,6 +2115,40 @@ async def async_migrate_entry(hass: HomeAssistant, entry: SEMConfigEntry) -> boo
         except Exception as e:
             _LOGGER.error(
                 "Migration from v%s.%s to v18.3 failed — keeping original "
+                "config: %s", entry.version, entry.minor_version, e,
+            )
+            return False
+
+    if entry.version == 18 and entry.minor_version < 4:
+        # (#1528) 16 settings no screen showed are gone: SEM uses its own
+        # value for each. A home that had changed one was told one release
+        # before, by a Repair with both values. A stored one is taken out
+        # here, and the log names it with the value the home ran on.
+        #
+        # A MINOR step, like 18.3: a home can go back to the release
+        # before. It then runs on SEM's own values there too.
+        #
+        # An entry that could not reach 18.3 above keeps its number: the
+        # keys are taken out now and the next start lands on 18.4. Taking
+        # them out changes nothing the second time.
+        try:
+            new_data, new_options, dropped = _drop_removed_options(
+                accumulated_data, accumulated_options)
+            names_done = entry.minor_version >= 3
+            if dropped or names_done:
+                hass.config_entries.async_update_entry(
+                    entry, data=new_data, options=new_options,
+                    **cast("dict[str, Any]", {"version": 18, "minor_version": 4}
+                       if names_done else {}),
+                )
+            accumulated_data, accumulated_options = new_data, new_options
+            for key, value in dropped:
+                _LOGGER.warning(
+                    "#1528: the setting %s is gone. This home had %r; SEM "
+                    "now uses its own value", key, value)
+        except Exception as e:
+            _LOGGER.error(
+                "Migration from v%s.%s to v18.4 failed — keeping original "
                 "config: %s", entry.version, entry.minor_version, e,
             )
             return False
@@ -6776,6 +6827,16 @@ async def _async_register_phase_services(hass: HomeAssistant) -> None:
             raise ServiceValidationError(
                 translation_domain=DOMAIN,
                 translation_key="set_option_invalid_payload",
+            )
+        # (#1528) a setting that is gone is refused, and nothing is stored:
+        # SEM would not read it, so a "done" would not be true
+        from .going_away import removed_settings
+        _gone = sorted(k for k in options if k in removed_settings())
+        if _gone:
+            raise ServiceValidationError(
+                translation_domain=DOMAIN,
+                translation_key="set_option_setting_gone",
+                translation_placeholders={"keys": ", ".join(_gone)},
             )
         # Identify the SEM entry (single-instance integration).
         sem_entries = hass.config_entries.async_entries(DOMAIN)

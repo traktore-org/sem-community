@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 # [Unreleased]
 
+- ⚠️ **16 settings that no screen showed are gone** (#1528). SEM uses its own value for each. Troubleshooting lists them.
 # [2.4.1-beta.1] — 31.12.2026
 
 - 🐛 **A sign you flipped by hand is now told when the kWh counters disagree** (#1593). Before, a wrong flip stayed unseen. SEM turns nothing itself.

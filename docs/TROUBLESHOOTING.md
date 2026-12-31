@@ -167,11 +167,30 @@ SEM removes sensors, features, actions and settings that nothing in SEM needs. O
 
 **Fix:** When a Repair comes, change each place it lists: use another sensor, switch the feature off, or take the action call out. The Repair goes away when nothing uses the listed things any more. If you still need one, tell us in an issue on GitHub before that release.
 
-**Going in 2.5.** 16 settings that no screen shows. Only the `set_option` action could change one. If you changed one, a Repair names it with your value and, in brackets, the value SEM uses from 2.5 on. Set it to that value with the same action and the Repair goes away. For `forecast_pessimism` set `null`: SEM then picks 1.0 or 1.2 itself.
-
 SEM does not see a template sensor written in YAML, or an automation Home Assistant has not loaded. Check those by hand.
 
 **Changed in 2.4.** Chargers, battery, inverter and heat pump each have their own device. Entity ids stay. Shown names lost the "SEM" prefix, so a voice command or a card that used an old name must change.
+
+**Removed in 2.5.** 16 settings that no screen showed. Only the `set_option` action could change one. SEM now uses its own value for each, and the action refuses them. A value you had saved is taken out when you update. The log names it once, with your value.
+
+| Setting | SEM uses |
+|---|---|
+| `battery_forecast_confidence` | 0.8 |
+| `battery_planning_window_hours` | 9 |
+| `battery_precharge_trigger_minute` | 0 |
+| `battery_replan_on_ev_change` | on |
+| `battery_replan_soc_deviation` | 5 % |
+| `daily_home_consumption_estimate` | 18 kWh |
+| `deye_snapshot_max_age_s` | 300 s |
+| `ev_deep_deficit_grace_sec` | 45 s |
+| `ev_max_reenable_attempts` | 3 |
+| `ev_min_block_minutes` | 15 min |
+| `ev_min_change_amps` | 2 A |
+| `ev_min_change_interval_sec` | 30 s |
+| `ev_ramp_rate_amps` | 2 A |
+| `ev_surplus_smooth_window` | 5 readings |
+| `forecast_pessimism` | 1.0 or 1.2, worked out |
+| `peak_hysteresis` | 0.2 kW |
 
 **Removed in 2.4.** An automation, a script or a dashboard of yours that used one of these must change.
 

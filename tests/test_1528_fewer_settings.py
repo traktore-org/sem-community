@@ -194,18 +194,18 @@ def test_the_move_is_a_minor_step():
     # one with a newer minor (config_entries.ConfigEntry.async_migrate), so
     # a home that goes back to an older SEM keeps a working entry.
     assert (SolarEnergyManagementConfigFlow.VERSION,
-            SolarEnergyManagementConfigFlow.MINOR_VERSION) == (18, 3)
+            SolarEnergyManagementConfigFlow.MINOR_VERSION) == (18, 4)
 
 
 @pytest.mark.asyncio
-async def test_an_entry_at_18_2_with_old_names_moves_to_18_3():
+async def test_an_entry_at_18_2_with_old_names_moves_on():
     entry = _entry({}, OLD_FORMAT, 18, 2)
     before = _effective(entry)
     reader = AsyncMock()
     with _patched_reader(reader):
         assert await async_migrate_entry(_hass(), entry) is True
     reader.assert_not_called()          # its counters were filled at 18.2
-    assert (entry.version, entry.minor_version) == (18, 3)
+    assert (entry.version, entry.minor_version) == (18, 4)
     assert entry.options["enable_charger_notifications"] is False
     assert entry.options["minimum_solar_power"] == 800.0
     assert entry.options["battery_cycle_cost"] == 0.03
@@ -234,8 +234,8 @@ async def test_the_migration_changes_nothing_the_second_time():
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("minor", [3, 4])
-async def test_an_entry_at_18_3_or_newer_loads_untouched(minor):
+@pytest.mark.parametrize("minor", [4, 5])
+async def test_an_entry_at_18_4_or_newer_loads_untouched(minor):
     saved = {"minimum_solar_power": 800.0, "enable_charger_notifications": False}
     entry = _entry(saved, {}, 18, minor)
     hass = _hass()
@@ -254,7 +254,7 @@ async def test_an_entry_without_its_counters_gets_them_and_moves_on():
     with _patched_reader(reader):
         assert await async_migrate_entry(_hass(), entry) is True
     reader.assert_called_once()
-    assert (entry.version, entry.minor_version) == (18, 3)
+    assert (entry.version, entry.minor_version) == (18, 4)
     assert entry.data == {"minimum_solar_power": 800.0}
 
 
@@ -272,7 +272,7 @@ async def test_a_failed_counter_read_is_asked_again_next_start():
     with _patched_reader(reader):
         assert await async_migrate_entry(hass, entry) is True
     reader.assert_called_once()
-    assert (entry.version, entry.minor_version) == (18, 3)
+    assert (entry.version, entry.minor_version) == (18, 4)
     assert entry.data == {"minimum_solar_power": 800.0}
 
 

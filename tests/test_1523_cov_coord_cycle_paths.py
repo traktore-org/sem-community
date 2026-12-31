@@ -297,8 +297,7 @@ def _load_manager(hass: Any) -> Any:
     )
     entry = MagicMock()
     entry.options = {"load_management_enabled": True, "target_peak_limit": 5.0,
-                     "warning_peak_level": 4.5, "emergency_peak_level": 6.0,
-                     "peak_hysteresis": 0.3}
+                     "warning_peak_level": 4.5, "emergency_peak_level": 6.0}
     entry.entry_id = "test_entry"
     base = "custom_components.solar_energy_management.features.load_management"
     with patch(f"{base}.LoadDeviceDiscovery") as discovery, \

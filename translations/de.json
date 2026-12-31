@@ -1723,6 +1723,9 @@
     "set_option_no_entry": {
       "message": "Kein SEM ConfigEntry gefunden — installiere SEM zuerst über Einstellungen → Geräte & Dienste."
     },
+    "set_option_setting_gone": {
+      "message": "SEM hat die Einstellung {keys} nicht mehr. Es nutzt den eigenen Wert. Nichts wurde gespeichert."
+    },
     "load_management_disabled": {
       "message": "Das Lastmanagement ist ausgeschaltet, daher gibt es keine Abwurfliste zu aktualisieren. Schalte es auf dem SEM-Dashboard unter System → Lastmanagement ein und versuche es erneut."
     },

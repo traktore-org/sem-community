@@ -1723,6 +1723,9 @@
     "set_option_no_entry": {
       "message": "Aucune ConfigEntry SEM trouvée — installez d'abord SEM via Paramètres → Appareils et services."
     },
+    "set_option_setting_gone": {
+      "message": "SEM n'a plus le réglage {keys}. Il utilise sa propre valeur. Rien n'a été enregistré."
+    },
     "load_management_disabled": {
       "message": "La gestion de charge est désactivée, il n'y a donc aucune liste de délestage à mettre à jour. Activez-la sous Système → Gestion de charge sur le tableau de bord SEM, puis réessayez."
     },

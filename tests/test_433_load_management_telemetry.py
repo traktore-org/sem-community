@@ -28,7 +28,6 @@ def config_entry_lm():
         "target_peak_limit": 5.0,
         "warning_peak_level": 4.5,
         "emergency_peak_level": 6.0,
-        "peak_hysteresis": 0.3,
     }
     entry.entry_id = "test_entry"
     return entry
@@ -42,7 +41,6 @@ def config_entry_disabled():
         "target_peak_limit": 5.0,
         "warning_peak_level": 4.5,
         "emergency_peak_level": 6.0,
-        "peak_hysteresis": 0.3,
     }
     entry.entry_id = "test_entry"
     return entry
@@ -124,17 +122,10 @@ def test_state_decision_path_below_restore_threshold(lm):
 
 
 def test_state_decision_path_in_hysteresis_band_with_shed(lm):
-    """Peak between restore_threshold (4.7) and warning_level (4.5):
-    actually below warning so the inner else triggers."""
+    """A peak above the warning level with a load shed keeps shedding."""
     lm._devices_shed = ["dev1"]
-    # restore_threshold = target_peak_limit - hysteresis = 5.0 - 0.3 = 4.7
+    # restore_threshold = target_peak_limit - hysteresis = 5.0 - 0.2 = 4.8
     # warning_level = 4.5
-    # So 4.6 is below warning AND between restore_threshold and warning
-    # is impossible (4.5 < 4.7). Use a value where:
-    #   peak < warning_level (4.5)
-    #   peak > restore_threshold (4.7)?  Impossible.
-    # The branch fires when restore_threshold > warning_level — i.e.
-    # the hysteresis BAND is below warning. Let me use 4.7+epsilon:
     state = lm._determine_load_management_state(current_peak=4.8, consecutive_peak=4.8)
     # 4.8 > warning_level (4.5) so this hits warning_zone_keep_shedding
     assert state == LoadManagementState.SHEDDING

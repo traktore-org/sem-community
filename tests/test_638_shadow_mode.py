@@ -376,9 +376,9 @@ def test_the_plan_stops_at_the_level_execution_holds(freeze_targets):
         assert m and float(m.group(1)) <= 4800.0, line
 
 
-def test_a_configured_hysteresis_widens_the_margin(freeze_targets):
-    """The margin is whatever THIS install's shedder settles at — read
-    ``peak_hysteresis``, don't hardcode the default."""
+def test_a_stored_hysteresis_does_not_widen_the_margin(freeze_targets):
+    """(#1528) The margin is fixed at 0.2 kW. A ``peak_hysteresis`` left in
+    a config is not read."""
     fake = _fake_self(devices=[])
     fake._get_peak_limit_w = lambda: 5000.0
     fake.config["peak_hysteresis"] = 0.5
@@ -390,7 +390,9 @@ def test_a_configured_hysteresis_widens_the_margin(freeze_targets):
     assert allocs, "4.5 kW still clears the charger's 4140 W floor"
     for line in allocs:
         m = re.search(r"(\d+) W ", line)
-        assert m and float(m.group(1)) <= 4500.0, line
+        assert m and float(m.group(1)) <= 4800.0, line
+    assert any(float(re.search(r"(\d+) W ", line).group(1)) > 4500.0
+               for line in allocs), "the stored 0.5 kW was read"
 
 
 def test_a_cap_below_the_hysteresis_is_still_a_cap(freeze_targets):

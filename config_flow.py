@@ -843,7 +843,10 @@ class SolarEnergyManagementConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
     #     name SEM reads (``battery_cycle_cost_per_kwh``,
     #     ``enable_keba_notifications``, ``min_solar_power``). A minor bump,
     #     so an older SEM still loads the entry; it reads the new names first.
-    MINOR_VERSION = 3
+    # v18.4 (#1528): 16 settings no screen showed are gone; a stored one is
+    #     taken out. A minor bump: an older SEM loads the entry and runs on
+    #     its own values.
+    MINOR_VERSION = 4
 
     @staticmethod
     @callback

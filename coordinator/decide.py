@@ -1730,8 +1730,7 @@ def clamp_to_peak_slot(result: ChargerDecision, view: ChargerView) -> Any:
     # peak hysteresis, so a restart does not land back on the edge.
     _min_w = predict_watts(view.wpa_table, _min_a, _wpa)
     _drawing = _this_w >= 0.5 * _min_w
-    _hyst_w = 0.0 if _drawing else 1000.0 * float(
-        view.config.get("peak_hysteresis", DEFAULT_PEAK_HYSTERESIS) or 0.0)
+    _hyst_w = 0.0 if _drawing else 1000.0 * float(DEFAULT_PEAK_HYSTERESIS)
     if _ev_allow_w < _min_w + _hyst_w:
         return rewrite(
             result, intent=ChargerIntent.IDLE, commanded_amps=0,

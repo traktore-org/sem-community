@@ -607,8 +607,9 @@ class TestSchedulerConfig:
             "battery_usable_capacity_kwh": 14.0,
             "battery_roundtrip_efficiency": 0.95,
             "battery_precharge_trigger_hour": 22,
-            "battery_precharge_trigger_minute": 30,
             "battery_min_deficit_kwh": 3.0,
+            # (#1528) gone: a lingering value must be ignored
+            "battery_precharge_trigger_minute": 30,
             "battery_forecast_confidence": 0.9,
             "battery_max_target_soc": 100.0,
             # #693 — the key installs actually carry, in kW. The old
@@ -625,9 +626,9 @@ class TestSchedulerConfig:
         assert config.battery_usable_capacity_kwh == 14.0
         assert config.roundtrip_efficiency == 0.95
         assert config.trigger_hour == 22
-        assert config.trigger_minute == 30
+        assert config.trigger_minute == 0
         assert config.min_deficit_kwh == 3.0
-        assert config.forecast_confidence == 0.9
+        assert config.forecast_confidence == 0.8
         assert config.max_target_soc == 100.0
         # (#1069) the scheduler keeps no copy of the limit at all.
         assert not hasattr(config, "peak_limit_w")
@@ -652,7 +653,6 @@ class TestSchedulerConfig:
         config = SchedulerConfig.from_config({
             "battery_charge_scheduler_enabled": True,
             "battery_precharge_trigger_hour": 21.0,
-            "battery_precharge_trigger_minute": 0.0,
         })
         assert config.trigger_hour == 21
         assert isinstance(config.trigger_hour, int)
@@ -663,10 +663,9 @@ class TestSchedulerConfig:
         # PR #496).
         config_str = SchedulerConfig.from_config({
             "battery_precharge_trigger_hour": "21.0",
-            "battery_precharge_trigger_minute": "30",
         })
         assert config_str.trigger_hour == 21
-        assert config_str.trigger_minute == 30
+        assert config_str.trigger_minute == 0
 
         scheduler = BatteryChargeScheduler(mock_hass, config)
         # Must not raise — and inside the window it must trigger, so
@@ -991,6 +990,7 @@ class TestSchedulerConfigExtended:
             "battery_forecast_fallback_soc": 65.0,
             "battery_stale_forecast_hours": 8,
             "battery_pessimism_weight": 0.4,
+            # (#1528) gone: a lingering value must be ignored
             "battery_replan_soc_deviation": 10.0,
             "battery_replan_on_ev_change": False,
             "battery_max_grid_import_w": 6000.0,
@@ -1005,8 +1005,8 @@ class TestSchedulerConfigExtended:
         )
         assert stale_forecast_hours({"battery_stale_forecast_hours": 8}) == 8
         assert config.pessimism_weight == 0.4
-        assert config.replan_soc_deviation_pct == 10.0
-        assert config.replan_on_ev_change is False
+        assert config.replan_soc_deviation_pct == 5.0
+        assert config.replan_on_ev_change is True
         assert not hasattr(config, "max_grid_import_w")   # (#1069) dead
         assert config.force_charge_on_negative_price is False
 

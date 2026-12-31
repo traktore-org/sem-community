@@ -1723,6 +1723,9 @@
     "set_option_no_entry": {
       "message": "未找到 SEM ConfigEntry —— 请先通过 设置 → 设备与服务 安装 SEM。"
     },
+    "set_option_setting_gone": {
+      "message": "SEM 已不再有设置 {keys}，改用自己的值。未保存任何内容。"
+    },
     "load_management_disabled": {
       "message": "负载管理已关闭，因此没有可更新的卸载设备列表。请在 SEM 仪表盘的 系统 → 负载管理 中开启后重试。"
     },

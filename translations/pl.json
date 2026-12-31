@@ -1723,6 +1723,9 @@
     "set_option_no_entry": {
       "message": "Nie znaleziono wpisu ConfigEntry SEM — najpierw zainstaluj SEM przez Ustawienia → Urządzenia i usługi."
     },
+    "set_option_setting_gone": {
+      "message": "SEM nie ma już ustawienia {keys}. Używa własnej wartości. Nic nie zapisano."
+    },
     "load_management_disabled": {
       "message": "Zarządzanie obciążeniem jest wyłączone, więc nie ma listy zrzutu do aktualizacji. Włącz je w System → Zarządzanie obciążeniem na pulpicie SEM i spróbuj ponownie."
     },

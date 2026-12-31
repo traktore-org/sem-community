@@ -236,7 +236,6 @@ def lm(mock_hass):
         "target_peak_limit": 5.0,
         "warning_peak_level": 4.5,
         "emergency_peak_level": 6.0,
-        "peak_hysteresis": 0.3,
     }
     entry.entry_id = "e"
     with patch(f"{LM}.LoadDeviceDiscovery") as MD, patch(f"{LM}.Store"):
@@ -350,12 +349,12 @@ async def _pass(lm, state, *, avg_kw, import_w):
 
 @pytest.mark.asyncio
 async def test_the_reviewers_case_sheds_nothing(lm):
-    """4.85 kW against a 5.0 kW target (aim 4.7): need 150 W, three loads of
+    """4.95 kW against a 5.0 kW target (aim 4.8): need 150 W, three loads of
     5/5/10 W. Before: one camera shed per pass, no Repair. Now: held."""
     for did, w in (("cam1", 5), ("cam2", 5), ("tv", 10)):
         _load(lm, did, w)
     with patch(f"{IR}.async_create_issue") as create:
-        await _pass(lm, LoadManagementState.SHEDDING, avg_kw=5.2, import_w=4850)
+        await _pass(lm, LoadManagementState.SHEDDING, avg_kw=5.2, import_w=4950)
     assert lm._devices_shed == []
     assert lm.get_load_management_data()["shed_path"] == "held:too_small"
     create.assert_not_called()
@@ -388,7 +387,7 @@ async def test_a_shed_that_does_not_move_the_meter_does_not_end_shedding(lm):
     than its rating), so the REMAINING sheddable looked too small and the
     rest stayed on while the first stayed off. The episode counts both.
 
-    Import 5.1 kW, aim 4.7 → need 400 W; a quarter is 100 W. Loads 100 + 60.
+    Import 5.1 kW, aim 4.8 → need 300 W; a quarter is 75 W. Loads 100 + 60.
     After the first shed with no change at the meter, 60 W remain (under a
     quarter) but the episode holds 160 W (over) — shedding goes on."""
     _load(lm, "a", 100, priority=9)

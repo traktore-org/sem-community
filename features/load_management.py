@@ -377,9 +377,8 @@ class LoadManagementCoordinator:
         self._emergency_level = _cfg.get(
             "emergency_peak_level", DEFAULT_EMERGENCY_PEAK_LEVEL
         )
-        self._hysteresis = _cfg.get(
-            "peak_hysteresis", DEFAULT_PEAK_HYSTERESIS
-        )
+        # (#1528) fixed: the margin under the limit is no setting any more
+        self._hysteresis = DEFAULT_PEAK_HYSTERESIS
         # (#716) Explicit "this install has no grid ceiling". Peak shedding
         # never escalates above NORMAL while this is set. Deliberately NOT
         # inferred from ``load_management_enabled`` or from a 0 limit: an
