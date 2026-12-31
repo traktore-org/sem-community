@@ -604,7 +604,7 @@ class BatteryCycleMixin(_TypedHost):
         from .own_step import house_without_own_step_w
         _house_w = house_without_own_step_w(
             float(getattr(power, "home_consumption_power", 0.0) or 0.0),
-            getattr(_fs, "own_step_w", None))
+            getattr(_fs, "house_own_step_w", 0.0))
         fleet = FleetContext(
             solar_w=float(getattr(power, "solar_power", 0.0) or 0.0),
             home_w=_house_w,

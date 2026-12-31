@@ -46,6 +46,7 @@ from custom_components.solar_energy_management.coordinator.decide import (
 from custom_components.solar_energy_management.coordinator.own_step import (
     OWN_STEP_MAX_S,
     OwnStepWatch,
+    house_shift_w,
     house_without_own_step_w,
     own_step_by_charger,
 )
@@ -136,7 +137,7 @@ def _night(*, watch_on, poll_late=0, minutes=40, house=_house,
         if watch_on:
             own = watch.update(
                 CID, now=t, setpoint_a=written, expected_w=written * VOLT,
-                reading_w=reading, others_w=max(0.0, grid_w - min(reading, grid_w)),
+                reading_w=reading, house_w=max(0.0, grid_w - reading),
                 tolerance_w=0.5 * VOLT)
         own_seen.append(own)
         view = _view(reading, own, grid_w)
@@ -181,6 +182,23 @@ class TestTheReportedNight:
         assert cut and cut[0][0] == i_cut and (cut[0][1], cut[0][2]) == (8, 6), writes
         assert "limit clamp" in cut[0][3]
 
+    def test_a_house_load_inside_the_window_is_still_cut(self):
+        # A car that does not follow its raise, and 700 W of house 20 s
+        # after the raise: the meter moved more than the step, so nothing is
+        # credited and the guard pauses the car at once (review).
+        raise_i = int(WARM_S / CYCLE_S)
+        start = T0 + WARM_S + 20.0
+        writes, own, grid = _night(
+            watch_on=True, follows=lambda amps: min(amps, 6),
+            house=lambda t: _house(t) + (700.0 if t >= start else 0.0))
+        i_load = raise_i + 2
+        assert all(o == 0.0 for o in own[i_load:i_load + 6])
+        after = [w for w in writes if w[0] >= i_load]
+        # the guard pauses in that very cycle; the stability layer holds the
+        # minimum for the stop delay, as for any peak pause (#1069)
+        assert after and after[0][0] == i_load, writes[:6]
+        assert after[0][2] == 6 and "pausing" in after[0][3], after[0]
+
     def test_a_car_that_does_not_follow_gets_no_credit(self):
         # The car stays at 6 A whatever it is told: the meter never shows
         # a step, so nothing is credited.
@@ -195,7 +213,7 @@ class TestTheWatch:
         for i in range(3):
             assert w.update(CID, now=t + i * 10, setpoint_a=sp,
                             expected_w=sp * VOLT, reading_w=reading,
-                            others_w=others, tolerance_w=115.0) == 0.0
+                            house_w=others, tolerance_w=115.0) == 0.0
         return t + 30
 
     def test_a_cut_the_reading_trails_is_given_back(self):
@@ -205,7 +223,7 @@ class TestTheWatch:
         t = self._steady(w)
         grid = HOUSE_W + 6 * VOLT
         share = w.update(CID, now=t, setpoint_a=6, expected_w=6 * VOLT,
-                         reading_w=8 * VOLT, others_w=grid - 8 * VOLT,
+                         reading_w=8 * VOLT, house_w=grid - 8 * VOLT,
                          tolerance_w=115.0)
         assert share == pytest.approx(-2 * VOLT)
         assert grid - (8 * VOLT + share) == pytest.approx(HOUSE_W)
@@ -213,46 +231,65 @@ class TestTheWatch:
     def test_the_credit_is_never_more_than_the_step(self):
         w = OwnStepWatch()
         t = self._steady(w, sp=6, reading=6 * VOLT)
-        # the house also took 900 W: only the car's own 460 W is the car's
+        # the house also moved 100 W: only the car's own 460 W is the car's
         share = w.update(CID, now=t, setpoint_a=8, expected_w=8 * VOLT,
                          reading_w=6 * VOLT,
-                         others_w=HOUSE_W + 2 * VOLT + 900.0, tolerance_w=115.0)
+                         house_w=HOUSE_W + 2 * VOLT + 100.0, tolerance_w=115.0)
         assert share == pytest.approx(2 * VOLT)
+
+    def test_a_house_move_past_the_step_credits_nothing(self):
+        # the meter moved 1360 W on a 460 W step: the house moved too, and
+        # whether the car followed cannot be told — the reading stands
+        w = OwnStepWatch()
+        t = self._steady(w, sp=6, reading=6 * VOLT)
+        assert w.update(CID, now=t, setpoint_a=8, expected_w=8 * VOLT,
+                        reading_w=6 * VOLT,
+                        house_w=HOUSE_W + 2 * VOLT + 900.0, tolerance_w=115.0) == 0.0
+
+    def test_the_step_is_measured_from_the_last_steady_setpoint(self):
+        # a reading far below a setpoint it never followed is no step of
+        # SEM's: only the change since the last steady cycle is
+        w = OwnStepWatch()
+        t = self._steady(w, sp=8, reading=4 * VOLT)    # car takes 4 A of 8
+        share = w.update(CID, now=t, setpoint_a=9, expected_w=9 * VOLT,
+                         reading_w=4 * VOLT, house_w=HOUSE_W + 1 * VOLT,
+                         tolerance_w=115.0)
+        assert share == pytest.approx(1 * VOLT)
 
     def test_it_ends_when_the_reading_shows_the_step(self):
         w = OwnStepWatch()
         t = self._steady(w, sp=6, reading=6 * VOLT)
         assert w.update(CID, now=t, setpoint_a=8, expected_w=8 * VOLT,
-                        reading_w=6 * VOLT, others_w=HOUSE_W + 2 * VOLT,
+                        reading_w=6 * VOLT, house_w=HOUSE_W + 2 * VOLT,
                         tolerance_w=115.0) > 0
         assert w.update(CID, now=t + 10, setpoint_a=8, expected_w=8 * VOLT,
-                        reading_w=8 * VOLT, others_w=HOUSE_W + 200.0,
+                        reading_w=8 * VOLT, house_w=HOUSE_W + 200.0,
                         tolerance_w=115.0) == 0.0
         # the next pair is the new reference: a later house rise is the house
         assert w.update(CID, now=t + 20, setpoint_a=8, expected_w=8 * VOLT,
-                        reading_w=7 * VOLT, others_w=HOUSE_W + 600.0,
+                        reading_w=7 * VOLT, house_w=HOUSE_W + 600.0,
                         tolerance_w=115.0) == 0.0
 
     def test_it_ends_after_the_longest_lag(self):
         w = OwnStepWatch()
         t = self._steady(w, sp=6, reading=6 * VOLT)
         w.update(CID, now=t, setpoint_a=8, expected_w=8 * VOLT,
-                 reading_w=6 * VOLT, others_w=HOUSE_W + 2 * VOLT, tolerance_w=115.0)
+                 reading_w=6 * VOLT, house_w=HOUSE_W + 2 * VOLT, tolerance_w=115.0)
         assert w.update(CID, now=t + OWN_STEP_MAX_S + 1, setpoint_a=8,
                         expected_w=8 * VOLT, reading_w=6 * VOLT,
-                        others_w=HOUSE_W + 2 * VOLT, tolerance_w=115.0) == 0.0
+                        house_w=HOUSE_W + 2 * VOLT, tolerance_w=115.0) == 0.0
 
     def test_a_blind_meter_credits_nothing(self):
         w = OwnStepWatch()
         t = self._steady(w, sp=6, reading=6 * VOLT)
         assert w.update(CID, now=t, setpoint_a=8, expected_w=8 * VOLT,
-                        reading_w=6 * VOLT, others_w=None, tolerance_w=115.0) == 0.0
+                        reading_w=6 * VOLT, house_w=None, tolerance_w=115.0) == 0.0
 
     def test_no_setpoint_no_step(self):
         w = OwnStepWatch()
         t = self._steady(w)
         assert w.update(CID, now=t, setpoint_a=0, expected_w=0.0,
-                        reading_w=8 * VOLT, others_w=HOUSE_W - 8 * VOLT,
+                        reading_w=8 * VOLT, house_w=HOUSE_W - 8 * VOLT,
                         tolerance_w=115.0) == 0.0
 
 
@@ -281,8 +318,9 @@ class TestTheGuardReadsIt:
             SEMCoordinator,
         )
         fn = SEMCoordinator._build_fleet_cycle_state
-        assert calls(fn, "_own_step_by_charger")
-        assert any("own_step_w" in kw for kw in call_kwargs(fn, "FleetCycleState"))
+        assert calls(fn, "_own_step_by_charger") and calls(fn, "_house_shift_w")
+        assert any({"own_step_w", "house_own_step_w"} <= set(kw)
+                   for kw in call_kwargs(fn, "FleetCycleState"))
 
 
 class _Coord:
@@ -293,8 +331,13 @@ class _Coord:
     def _ev_charger_cfg(self, cid):
         return dict(CFG)
 
-    def _ev_watts_for_amps(self, cid, cfg, amps):
-        return float(amps) * VOLT
+    config = {}
+
+    def _wpa_table_for(self, cid):
+        return {}
+
+    def _active_phases_for(self, cid, cfg=None):
+        return 1
 
 
 @pytest.mark.unit
@@ -320,6 +363,37 @@ class TestTheCoordinatorSide:
         c._ev_devices[CID]._current_setpoint = 8
         assert own_step_by_charger(c, self._power(6 * VOLT, HOUSE_W + 8 * VOLT), 30.0) == {}
 
+    def test_a_switching_charger_is_sized_on_the_phases_it_runs(self):
+        # SEM put a three-phase box on one phase: 9 A buys 2070 W, not 6210.
+        # Sized on three phases, the gap never closed and the watch held a
+        # house rise for the car for the full 60 s (review).
+        c = _Coord(9)
+        c._ev_charger_cfg = lambda cid: {**CFG, "ev_phases": 3,
+                                         "ev_phase_switching_enabled": True}
+        for i in range(3):
+            own_step_by_charger(c, self._power(9 * VOLT, HOUSE_W + 9 * VOLT), i * 10.0)
+        assert not c._own_step_watch.in_flight(CID)
+        c._ev_devices[CID]._current_setpoint = 11
+        got = own_step_by_charger(c, self._power(9 * VOLT, HOUSE_W + 11 * VOLT), 30.0)
+        assert got == {CID: pytest.approx(2 * VOLT)}
+
+    def test_two_chargers_never_claim_one_move_twice(self):
+        # both step +2 A, only the first car follows: the meter moved 460 W,
+        # and the second charger's watch must not take it as its own too
+        c = _Coord(6)
+        c._ev_devices["ev_charger_1"] = SimpleNamespace(_current_setpoint=6)
+
+        def p(r0, r1, grid):
+            return SimpleNamespace(
+                ev_power_per_charger={CID: r0, "ev_charger_1": r1},
+                grid_import_power=grid, grid_power_unavailable=False)
+        for i in range(3):
+            own_step_by_charger(c, p(6 * VOLT, 6 * VOLT, HOUSE_W + 12 * VOLT), i * 10.0)
+        c._ev_devices[CID]._current_setpoint = 8
+        c._ev_devices["ev_charger_1"]._current_setpoint = 8
+        got = own_step_by_charger(c, p(6 * VOLT, 6 * VOLT, HOUSE_W + 14 * VOLT), 30.0)
+        assert sum(got.values()) == pytest.approx(2 * VOLT), got
+
     def test_a_charger_with_no_reading_of_its_own_in_a_fleet_is_skipped(self):
         c = _Coord(6)
         c._ev_devices["ev_charger_1"] = SimpleNamespace(_current_setpoint=6)
@@ -334,10 +408,21 @@ class TestTheBatteryReadsTheSameHouse:
     def test_the_cars_own_step_leaves_the_house(self):
         # home = solar + grid − battery − car(reading): after a raise the
         # house holds the car's +460 W until the reading follows
-        assert house_without_own_step_w(HOUSE_W + 460.0, {CID: 460.0}) == HOUSE_W
-        assert house_without_own_step_w(HOUSE_W - 460.0, {CID: -460.0}) == HOUSE_W
-        assert house_without_own_step_w(HOUSE_W, None) == HOUSE_W
-        assert house_without_own_step_w(100.0, {CID: 460.0}) == 0.0
+        shift = house_shift_w({CID: 460.0}, held=False, clamped_w=0.0)
+        assert house_without_own_step_w(HOUSE_W + 460.0, shift) == HOUSE_W
+        shift = house_shift_w({CID: -460.0}, held=False, clamped_w=0.0)
+        assert house_without_own_step_w(HOUSE_W - 460.0, shift) == HOUSE_W
+        assert house_without_own_step_w(HOUSE_W, 0.0) == HOUSE_W
+        assert house_without_own_step_w(100.0, 460.0) == 0.0
+
+    def test_a_held_or_clamped_house_is_not_corrected_twice(self):
+        # ``_smooth_home_consumption`` already holds a >2 kW one-cycle jump
+        # (a three-phase start) at the last good value, and a balance below
+        # zero is clamped: that figure IS the house, nothing to take out
+        two = {CID: 4140.0, "ev_charger_1": -460.0}
+        assert house_shift_w(two, held=True, clamped_w=0.0) == 0.0
+        assert house_shift_w(two, held=False, clamped_w=500.0) == 0.0
+        assert house_shift_w(two, held=False, clamped_w=0.0) == pytest.approx(3680.0)
 
     def test_the_battery_cycle_reads_it(self):
         import ast
@@ -362,7 +447,7 @@ class TestTheChargerViewHouse:
         # read this house: after a raise it held the car's +460 W
         fs = FleetCycleState(
             power=SimpleNamespace(home_consumption_power=HOUSE_W + 460.0),
-            config={}, own_step_w={CID: 460.0})
+            config={}, own_step_w={CID: 460.0}, house_own_step_w=460.0)
         view = build_charger_view(fs, charger_id=CID, charger_cfg={},
                                   mode="solar_plus_battery", daily_ev_kwh=0.0)
         assert view.fleet.home_w == pytest.approx(HOUSE_W)
@@ -408,17 +493,17 @@ class TestTheLearnerWaitsForTheReading:
         w = c._own_step_watch
         for i in range(3):
             w.update(CID, now=i * 10.0, setpoint_a=6, expected_w=6 * VOLT,
-                     reading_w=6 * VOLT, others_w=HOUSE_W, tolerance_w=115.0)
+                     reading_w=6 * VOLT, house_w=HOUSE_W, tolerance_w=115.0)
             _feed(c, 6, 6 * VOLT)
         # the cut cycle: SEM writes 8 → 6 at the end of it
         _feed(c, 8, 6 * VOLT)
         # next cycle: the median still says the old draw, the watch is open
         w.update(CID, now=40.0, setpoint_a=8, expected_w=8 * VOLT,
-                 reading_w=6 * VOLT, others_w=HOUSE_W + 2 * VOLT, tolerance_w=115.0)
+                 reading_w=6 * VOLT, house_w=HOUSE_W + 2 * VOLT, tolerance_w=115.0)
         _feed(c, 8, 6 * VOLT)
         assert c._wpa_learner.calls[-1]["setpoint_steady"] is False
         # the reading shows the step: steady again, and learned
         w.update(CID, now=50.0, setpoint_a=8, expected_w=8 * VOLT,
-                 reading_w=8 * VOLT, others_w=HOUSE_W, tolerance_w=115.0)
+                 reading_w=8 * VOLT, house_w=HOUSE_W, tolerance_w=115.0)
         _feed(c, 8, 8 * VOLT)
         assert c._wpa_learner.calls[-1]["setpoint_steady"] is True

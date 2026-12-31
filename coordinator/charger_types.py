@@ -1231,6 +1231,9 @@ class FleetCycleState:
     #: shows and the charger's reading not yet (``ChargerPower.own_step_w``).
     #: A charger not here has nothing in flight.
     own_step_w: "Mapping[str, float]" = field(default_factory=dict)
+    #: (#1580) watts of those steps sitting in this cycle's house figure
+    #: (``own_step.house_shift_w``): 0 while that figure is a hold.
+    house_own_step_w: float = 0.0
 
 
 @dataclass(frozen=True)

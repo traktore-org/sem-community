@@ -229,7 +229,7 @@ def build_charger_view(
         # (#1580) the house without the cars' own steps their readings trail
         home_w=house_without_own_step_w(
             float(getattr(power_reading, "home_consumption_power", 0.0) or 0.0),
-            getattr(fleet_state, "own_step_w", None)),
+            getattr(fleet_state, "house_own_step_w", 0.0)),
         battery_charge_w=float(getattr(power_reading, "battery_charge_power", 0.0) or 0.0),
         battery_discharge_w=float(getattr(power_reading, "battery_discharge_power", 0.0) or 0.0),
         battery_soc=float(getattr(power_reading, "battery_soc", 0.0) or 0.0),

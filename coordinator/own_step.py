@@ -26,10 +26,19 @@ from __future__ import annotations
 
 from typing import Any, Dict, Optional
 
+import logging
+
+from .watts_per_amp import predict_watts
+
+_LOGGER = logging.getLogger(__name__)
+
 #: The longest one step stays unseen. Covers SEM's median (one cycle) and a
 #: charger integration that polls up to ~45 s; a car that never follows its
 #: setpoint is trusted on its reading again after this.
 OWN_STEP_MAX_S: float = 60.0
+#: A house move past this many times the car's step is not the car's alone.
+#: Room for the house's own noise beside the step (a fridge, a pump).
+AMBIGUOUS_FACTOR: float = 1.5
 
 
 class OwnStepWatch:
@@ -39,12 +48,19 @@ class OwnStepWatch:
     the setpoint SEM last wrote (0 when it wrote none). The answer is the
     signed watts of SEM's own step the meter shows and the reading does
     not: positive after a raise, negative after a cut, 0 otherwise. Add it
-    to the reading to get the car's draw as the meter sees it."""
+    to the reading to get the car's draw as the meter sees it.
+
+    It is never more than the step itself, never more than the gap between
+    the new setpoint's draw and the reading, and never more than the house
+    figure (the meter less the cars' readings) really moved since the last
+    cycle with nothing in flight."""
 
     def __init__(self) -> None:
         self._last_setpoint: Dict[str, float] = {}
-        #: "the meter less this charger" on the last cycle with no step open
-        self._ref_others_w: Dict[str, float] = {}
+        #: the house figure on the last cycle with no step open
+        self._ref_house_w: Dict[str, float] = {}
+        #: what the setpoint drew on that cycle — the step is measured from it
+        self._ref_expected_w: Dict[str, float] = {}
         #: when the first step still unseen was noticed (monotonic s)
         self._open_since: Dict[str, float] = {}
 
@@ -56,42 +72,71 @@ class OwnStepWatch:
     def forget(self, cid: str) -> None:
         """No car, no session: nothing of this charger is in flight."""
         self._last_setpoint.pop(cid, None)
-        self._ref_others_w.pop(cid, None)
+        self._ref_house_w.pop(cid, None)
+        self._ref_expected_w.pop(cid, None)
         self._open_since.pop(cid, None)
 
     def update(self, cid: str, *, now: float, setpoint_a: float,
                expected_w: float, reading_w: float,
-               others_w: Optional[float], tolerance_w: float) -> float:
+               house_w: Optional[float], tolerance_w: float,
+               already_w: float = 0.0) -> float:
         """One cycle for one charger.
 
-        ``expected_w``: what ``setpoint_a`` draws on this charger.
-        ``reading_w``: the charger's own power, as every decision reads it.
-        ``others_w``: the meter less ``reading_w`` (``None`` while the
-        meter cannot be read). ``tolerance_w``: a gap this small is no step.
+        ``expected_w``: what ``setpoint_a`` draws, sized the way the slot
+        guard sizes it. ``reading_w``: the charger's own power, as every
+        decision reads it. ``house_w``: the meter less every car's reading
+        (``None`` while the meter cannot be read). ``tolerance_w``: a gap
+        this small is no step. ``already_w``: what earlier chargers took of
+        the same house move this cycle, so two never claim it twice.
         """
         sp = float(setpoint_a or 0.0)
         last = self._last_setpoint.get(cid)
         self._last_setpoint[cid] = sp
-        if others_w is None:
-            # a blind meter says nothing about the step: credit nothing,
-            # and keep the last good reference
-            return 0.0
         if last is not None and sp != last and sp > 0.0:
             self._open_since.setdefault(cid, now)
         since = self._open_since.get(cid)
         gap_w = float(expected_w) - float(reading_w)
         if (sp <= 0.0 or since is None or now - since > OWN_STEP_MAX_S
                 or abs(gap_w) <= max(0.0, float(tolerance_w))):
-            # nothing in flight: this cycle's pair is the reference
+            # nothing in flight: this cycle's pair is the reference — when
+            # the meter could be read; a blind cycle keeps the last one
             self._open_since.pop(cid, None)
-            self._ref_others_w[cid] = float(others_w)
+            if house_w is not None:
+                self._ref_house_w[cid] = float(house_w)
+                self._ref_expected_w[cid] = float(expected_w)
             return 0.0
-        ref = self._ref_others_w.get(cid)
-        if ref is None:
+        ref = self._ref_house_w.get(cid)
+        if house_w is None or ref is None:
             return 0.0
-        moved_w = float(others_w) - ref
-        lo, hi = (0.0, gap_w) if gap_w > 0.0 else (gap_w, 0.0)
+        step_w = float(expected_w) - self._ref_expected_w.get(cid, 0.0)
+        if step_w * gap_w <= 0.0:
+            return 0.0          # the reading is past the step, or the other way
+        bound_w = gap_w if abs(gap_w) < abs(step_w) else step_w
+        moved_w = float(house_w) - ref - float(already_w or 0.0)
+        if abs(moved_w) > AMBIGUOUS_FACTOR * abs(bound_w):
+            # the meter moved by more than the car could: the house moved
+            # too, and whether the car followed cannot be told — the reading
+            # stands, so a real load is cut at once, as before
+            return 0.0
+        lo, hi = (0.0, bound_w) if bound_w > 0.0 else (bound_w, 0.0)
         return max(lo, min(hi, moved_w))
+
+
+def _guard_watts(coord: Any, cid: str, cfg: Dict[str, Any], amps: float) -> float:
+    """What ``amps`` draws as the slot guard prices it: this charger's
+    measured W/A table over the phases its view runs on (``build_view``:
+    the configured count, or the one SEM set on a switching charger)."""
+    if amps <= 0:
+        return 0.0
+    conf = getattr(coord, "config", None) or {}
+    phases = cfg.get("ev_phases") or conf.get("ev_phases") or 3
+    if cfg.get("ev_phase_switching_enabled", False):
+        active = coord._active_phases_for(cid)
+        if active in (1, 3):
+            phases = active
+    volt = cfg.get("ev_voltage") or conf.get("ev_voltage") or 230
+    return float(predict_watts(coord._wpa_table_for(cid) or {}, amps,
+                               float(phases) * float(volt)))
 
 
 def own_step_by_charger(coord: Any, power: Any, now: float) -> Dict[str, float]:
@@ -109,58 +154,77 @@ def own_step_by_charger(coord: Any, power: Any, now: float) -> Dict[str, float]:
     if not devices:
         return out
     per = dict(getattr(power, "ev_power_per_charger", None) or {})
-    grid_known = not bool(getattr(power, "grid_power_unavailable", False))
-    try:
-        grid_w = max(0.0, float(getattr(power, "grid_import_power", 0.0) or 0.0))
-    except (TypeError, ValueError):
-        grid_known, grid_w = False, 0.0
-    observer = bool(getattr(coord, "_observer_mode", False))
-    for cid, ev_dev in devices.items():
-        cid = str(cid)
+    readings: Dict[str, float] = {}
+    for cid in sorted(str(c) for c in devices):
         try:
             if cid in per:
-                reading_w = float(per[cid] or 0.0)
+                readings[cid] = float(per[cid] or 0.0)
             elif len(devices) == 1:
                 # one charger, no sensor of its own: build_view gives the
                 # guard the fleet figure, so the watch reads the same one
-                fleet = getattr(power, "ev_power", 0.0)
+                fleet = getattr(power, "ev_power", 0.0)  # FLEET-READ: one charger
                 as_total = getattr(fleet, "as_fleet_total", None)
-                reading_w = float(
+                readings[cid] = float(
                     as_total("one charger: its own draw (#1580)")
                     if callable(as_total) else (fleet or 0.0))
             else:
                 watch.forget(cid)
-                continue
+        except (TypeError, ValueError):
+            watch.forget(cid)
+    house_w: Optional[float] = None
+    if not bool(getattr(power, "grid_power_unavailable", False)):
+        try:
+            grid_w = max(0.0, float(getattr(power, "grid_import_power", 0.0) or 0.0))
+            house_w = max(0.0, grid_w - sum(readings.values()))
+        except (TypeError, ValueError):
+            house_w = None
+    observer = bool(getattr(coord, "_observer_mode", False))
+    taken_w = 0.0
+    for cid, reading_w in readings.items():
+        try:
             setpoint = 0.0 if observer else float(
-                getattr(ev_dev, "_current_setpoint", 0.0) or 0.0)
-            cfg = coord._ev_charger_cfg(cid)
-            expected_w = (float(coord._ev_watts_for_amps(cid, cfg, setpoint))
-                          if setpoint > 0 else 0.0)
-            one_amp_w = float(coord._ev_watts_for_amps(cid, cfg, 1.0))
-            others_w = (max(0.0, grid_w - min(reading_w, grid_w))
-                        if grid_known else None)
+                getattr(devices.get(cid), "_current_setpoint", 0.0) or 0.0)
+            cfg = dict(coord._ev_charger_cfg(cid) or {})
             share = watch.update(
-                cid, now=now, setpoint_a=setpoint, expected_w=expected_w,
-                reading_w=reading_w, others_w=others_w,
-                tolerance_w=0.5 * one_amp_w)
+                cid, now=now, setpoint_a=setpoint,
+                expected_w=_guard_watts(coord, cid, cfg, setpoint),
+                reading_w=reading_w, house_w=house_w,
+                tolerance_w=0.5 * _guard_watts(coord, cid, cfg, 1.0),
+                already_w=taken_w)
         except Exception:  # noqa: BLE001 — a watch must never cost a cycle
+            _LOGGER.debug("own step watch skipped for %s (#1580)", cid,
+                          exc_info=True)
             watch.forget(cid)
             continue
         if share:
             out[cid] = share
+            taken_w += share
     return out
 
 
-def house_without_own_step_w(home_w: float, own_step: Any) -> float:
-    """(#1580) The house balance with SEM's own unseen car step taken out.
-
-    ``home = solar + grid − battery − car`` takes the car from its reading,
-    so for the cycles the reading trails the meter the car's own step sits
-    in the house: +470 W after a 2 A raise on one phase, −470 W after a
-    cut. Every battery check against the peak limit read that as the house
-    (the forced charge's room, the peak cover)."""
+def house_shift_w(own_step: Any, *, held: bool, clamped_w: float) -> float:
+    """(#1580) Watts of the cars' own steps sitting in this cycle's house
+    figure. ``home = solar + grid − battery − car`` takes the car from its
+    reading, so while the reading trails the meter the car's own step sits
+    in the house: +460 W after a 2 A raise on one phase, −460 W after a cut.
+    0 while the house figure is a hold or was clamped this cycle
+    (``_smooth_home_consumption``, #660): those already stand in for the
+    house, and taking the step out again would count it twice."""
+    if held or float(clamped_w or 0.0) > 0.0:
+        return 0.0
     try:
-        moved = sum(float(v or 0.0) for v in dict(own_step or {}).values())
+        return sum(float(v or 0.0) for v in dict(own_step or {}).values())
     except (TypeError, ValueError):
-        moved = 0.0
-    return max(0.0, float(home_w or 0.0) - moved)
+        return 0.0
+
+
+def house_without_own_step_w(home_w: float, shift_w: Any) -> float:
+    """(#1580) The house figure with the cars' own unseen steps taken out
+    (:func:`house_shift_w`). Every battery check against the peak limit
+    and the charger's house read it (forced charge room, peak cover, the
+    solar surplus)."""
+    try:
+        shift = float(shift_w or 0.0)
+    except (TypeError, ValueError):
+        shift = 0.0
+    return max(0.0, float(home_w or 0.0) - shift)
