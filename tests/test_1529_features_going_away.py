@@ -30,8 +30,8 @@ from homeassistant.setup import async_setup_component
 from custom_components.solar_energy_management import going_away
 from custom_components.solar_energy_management.const import DOMAIN
 from custom_components.solar_energy_management.going_away import (
-    GOING_AWAY, GONE_IN, KIND_ACTION, KIND_FEATURE, KIND_SENSOR, GoingAway,
-    async_check_going_away, of_kind,
+    GOING_AWAY, GONE_IN, KIND_ACTION, KIND_FEATURE, KIND_SENSOR, KIND_SETTING,
+    GoingAway, async_check_going_away, of_kind,
 )
 from custom_components.solar_energy_management.tests.ha_plugin import (
     MockConfigEntry,
@@ -103,7 +103,9 @@ def _sem(hass, **options) -> MockConfigEntry:
 def test_the_real_table_holds_one_release_and_no_key_twice():
     # every listed thing has gone by now, so the real table may be empty
     assert {i.gone_in for i in REAL} <= {GONE_IN} == {"2.5.0"}
-    assert {i.kind for i in REAL} <= {KIND_SENSOR, KIND_FEATURE, KIND_ACTION}
+    # (#1528) a fourth kind: settings no screen shows (their own test file)
+    assert {i.kind for i in REAL} <= {
+        KIND_SENSOR, KIND_FEATURE, KIND_ACTION, KIND_SETTING}
     assert len({(i.platform, i.key) for i in REAL}) == len(REAL)
     assert {i.platform for i in _real(KIND_ACTION)} <= {"action"}
     assert {i.platform for i in _real(KIND_FEATURE)} <= {"switch", "option", "select"}
@@ -526,7 +528,8 @@ async def test_a_check_that_ends_after_unload_leaves_all_three_alone(hass, caplo
         found = await async_check_going_away(hass, active=lambda: False)
     assert set(found) == {ROW, "solar_energy_management.old_action"}
     assert all(_issue(hass, key) is None for key in (SENSORS, FEATURES, ACTIONS))
-    assert caplog.text.count("Repair left alone (SEM was unloaded)") == 3
+    # the three of this file's table, and the settings' one (#1528)
+    assert caplog.text.count("Repair left alone (SEM was unloaded)") == 4
 
 
 # ── when it runs ─────────────────────────────────────────────────────────
@@ -696,8 +699,9 @@ def _removal_section() -> str:
 
 
 def test_the_docs_have_one_section_that_says_what_to_do():
-    """One section for the three notices. Nothing is announced now, and
-    what went in this release is listed with what to use instead."""
+    """One section for the notices. It says what goes next (#1528: 16
+    settings no screen shows), and what went in this release is listed with
+    what to use instead."""
     text = _read("docs/TROUBLESHOOTING.md")
     section = _removal_section()
     assert "\n### " not in section
@@ -705,7 +709,7 @@ def test_the_docs_have_one_section_that_says_what_to_do():
                  "### A feature you use will be removed",
                  "### An action you use will be removed"):
         assert gone not in text, gone
-    assert "Nothing is announced at the moment." in section
+    assert "**Going in 2.5.** 16 settings that no screen shows." in section
     assert "GitHub" in section
     assert "deprecat" not in section.lower()
     # every feature that will go is named there; none stands in the table now

@@ -163,9 +163,11 @@ Observer Mode, Energy Tip Category, EV Taper Trend, Export guard, Grid Active Po
 
 ### SEM tells you before it removes something you use
 
-SEM removes sensors, features and actions that nothing in SEM uses. One release before, a Repair lists each one you still use and where. Nothing is announced at the moment.
+SEM removes sensors, features, actions and settings that nothing in SEM needs. One release before, a Repair lists each one you still use and where.
 
 **Fix:** When a Repair comes, change each place it lists: use another sensor, switch the feature off, or take the action call out. The Repair goes away when nothing uses the listed things any more. If you still need one, tell us in an issue on GitHub before that release.
+
+**Going in 2.5.** 16 settings that no screen shows. Only the `set_option` action could change one. If you changed one, a Repair names it with your value and, in brackets, the value SEM uses from 2.5 on. Set it to that value with the same action and the Repair goes away. For `forecast_pessimism` set `null`: SEM then picks 1.0 or 1.2 itself.
 
 SEM does not see a template sensor written in YAML, or an automation Home Assistant has not loaded. Check those by hand.
 
@@ -650,7 +652,7 @@ Each Repair is a notice in `Settings › System › Repairs`. The key names the 
 | `previous_install_leftovers` | Files from an older install were found. Ignore, or run **Remove leftovers**. See [Files from a previous SEM install](#files-from-a-previous-sem-install). |
 | `lovelace_yaml_mode` | Dashboards are in YAML mode. Add the card files. See [Lovelace is in YAML mode](#lovelace-is-in-yaml-mode). |
 | `classic_dashboard_kept` | The old dashboard was changed, so SEM kept it. Delete it from this Repair, or keep it. |
-| `sensors_going_away`, `sensors_going_away_more`, `features_going_away`, `actions_going_away` | A sensor, a feature or an action you use will be removed in the release the Repair names. Change each place it lists. See [SEM tells you before it removes something you use](#sem-tells-you-before-it-removes-something-you-use). |
+| `sensors_going_away`, `sensors_going_away_more`, `features_going_away`, `actions_going_away`, `settings_going_away` | A sensor, a feature, an action or a setting you use will be removed in the release the Repair names. Change each place it lists. See [SEM tells you before it removes something you use](#sem-tells-you-before-it-removes-something-you-use). |
 
 **Grid**
 

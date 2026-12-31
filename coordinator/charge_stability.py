@@ -15,11 +15,11 @@ This module reintroduces the full layer as a stateful filter between
 ``decide()`` and ``actuate()``:
 
 * **Layer 1 — median smoothing** (``ev_surplus_smooth_window``,
-  default 3 cycles): the per-cycle target current stream is
+  default 5 cycles): the per-cycle target current stream is
   median-filtered BEFORE any start/stop logic, so a single-cycle
   inverter flicker (Huawei observed 8 kW → 0 W → 8 kW) never becomes
   a decision at all.
-* **Layer 2 — delta guard** (``ev_min_change_amps``, default 1 A):
+* **Layer 2 — delta guard** (``ev_min_change_amps``, default 2 A):
   sub-threshold changes keep the previous setpoint.
 * **Layer 3 — time debounce** (``ev_min_change_interval_sec``,
   default 30 s): at most one setpoint CHANGE per window. (Layer 5,

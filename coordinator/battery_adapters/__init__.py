@@ -312,8 +312,17 @@ def _integration_loaded(hass: HomeAssistant, domain: str) -> bool:
     )
 
 
+#: (#1528) Settings of a brand's adapter that no screen shows, each with the
+#: value the adapter uses when nothing is stored. The going-away notice
+#: (``going_away.py``) lists them from here: a generic file names no brand
+#: (#855).
+HIDDEN_SETTINGS: tuple[tuple[str, Any], ...] = (
+    ("deye_snapshot_max_age_s", 300),
+)
+
 __all__ = [
     "BatteryControlAdapter",
+    "HIDDEN_SETTINGS",
     "DeyeBatteryAdapter",
     "DeyeCapability",
     "DeyeControlSnapshot",

@@ -2145,6 +2145,10 @@
       "title": "Akcje, których używasz, zostaną usunięte",
       "description": "Te akcje SEM zostaną usunięte w SEM {version}. Nadal wywołujesz je w automatyzacji, skrypcie lub panelu:\n\n{uses}\n\nJeśli nadal potrzebujesz którejś z nich, napisz nam o tym wcześniej w zgłoszeniu na GitHubie."
     },
+    "settings_going_away": {
+      "title": "Ustawienia, które zmieniłeś, zostaną usunięte",
+      "description": "Te ustawienia SEM zostały tutaj zmienione ręcznie, akcją set_option. Żaden ekran ich nie pokazuje, a SEM {version} je usunie:\n\n{uses}\n\nSEM użyje wtedy własnej wartości, podanej w nawiasie. Jeśli nadal potrzebujesz któregoś z nich, napisz nam o tym wcześniej w zgłoszeniu na GitHubie."
+    },
     "battery_charge_limit_not_put_back": {
       "title": "Limit ładowania baterii nie został przywrócony",
       "description": "SEM nie spowalnia już ładowania baterii. Ta funkcja obniżyła limit ładowania **{entity}**, a SEM nie mógł go przywrócić: encji nie da się odczytać albo nie przyjęła wartości. Ostatnia znana wartość to {current} W. Ustaw go ręcznie na {target} W albo na wybraną wartość. SEM próbuje dalej. Zniknie, gdy limit zostanie przywrócony."

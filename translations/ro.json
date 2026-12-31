@@ -2145,6 +2145,10 @@
       "title": "Acțiuni pe care le folosești vor fi eliminate",
       "description": "Aceste acțiuni SEM vor fi eliminate în SEM {version}. Încă le apelezi într-o automatizare, un script sau un panou:\n\n{uses}\n\nDacă mai ai nevoie de una, spune-ne înainte într-un issue pe GitHub."
     },
+    "settings_going_away": {
+      "title": "Setări pe care le-ai schimbat vor fi eliminate",
+      "description": "Aceste setări SEM au fost schimbate aici manual, cu acțiunea set_option. Niciun ecran nu le arată, iar SEM {version} le elimină:\n\n{uses}\n\nSEM folosește apoi propria valoare, afișată între paranteze. Dacă mai ai nevoie de una, spune-ne înainte într-un issue pe GitHub."
+    },
     "battery_charge_limit_not_put_back": {
       "title": "Limita de încărcare a bateriei nu a fost restabilită",
       "description": "SEM nu mai încetinește încărcarea bateriei. Această funcție coborâse limita de încărcare **{entity}**, iar SEM nu a putut-o restabili: entitatea nu poate fi citită sau nu a acceptat valoarea. Ultima valoare cunoscută este {current} W. Setați-o manual la {target} W sau la valoarea dorită. SEM încearcă în continuare. Dispare când limita este restabilită."

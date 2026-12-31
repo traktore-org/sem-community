@@ -43,6 +43,9 @@ Issues filed today:
   * ``actions_going_away`` — an automation, script or dashboard of this
     home calls an action the next release removes (#1529). Cleared when
     none does, and at unload.
+  * ``settings_going_away`` — this home holds, for a setting no screen
+    shows and the next release removes, another value than SEM's own
+    (#1528). Cleared when none does, and when SEM is removed.
   * ``battery_charge_limit_not_put_back`` — the removed charge pacing left
     its cap on the battery's charge limit and SEM could not put the limit
     back within an hour (#1529). Cleared when the put-back is taken or the
@@ -364,6 +367,7 @@ _DOCS_ANCHORS = {
     "sensors_going_away": _GOING_AWAY_ANCHOR,
     "sensors_going_away_more": _GOING_AWAY_ANCHOR,
     "features_going_away": _GOING_AWAY_ANCHOR,
+    "settings_going_away": _GOING_AWAY_ANCHOR,
     "actions_going_away": _GOING_AWAY_ANCHOR,
     # (#1529) the removed charge pacing's cap could not be put back
     "battery_charge_limit_not_put_back":
@@ -1566,6 +1570,37 @@ def clear_features_going_away(hass: HomeAssistant) -> None:
         ir.async_delete_issue(hass, DOMAIN, "features_going_away")
     except Exception as e:  # noqa: BLE001
         _LOGGER.debug("issue_registry.delete features_going_away failed: %s", e)
+
+
+def raise_settings_going_away(hass: HomeAssistant, *, version: str, rows: list[Any]) -> None:
+    """(#1528) Settings this home changed by hand will be removed in SEM
+    ``version``. ``rows``: ``(key, the value held, the value SEM uses)``.
+    One Repair for all of them. Non-persistent, like the sensors' one."""
+    try:
+        ir.async_create_issue(
+            hass,
+            domain=DOMAIN,
+            issue_id="settings_going_away",
+            is_fixable=False,
+            is_persistent=False,
+            severity=ir.IssueSeverity.WARNING,
+            translation_key="settings_going_away",
+            learn_more_url=next_step_url("docs", "settings_going_away", **_versions(hass)),
+            translation_placeholders={
+                "version": str(version),
+                "uses": "\n".join(f"- {key}: {held} ({own})" for key, held, own in rows),
+            },
+        )
+    except Exception as e:  # noqa: BLE001
+        _LOGGER.debug("issue_registry.create settings_going_away failed: %s", e)
+
+
+def clear_settings_going_away(hass: HomeAssistant) -> None:
+    """(#1528) No setting that will go holds another value than SEM's own."""
+    try:
+        ir.async_delete_issue(hass, DOMAIN, "settings_going_away")
+    except Exception as e:  # noqa: BLE001
+        _LOGGER.debug("issue_registry.delete settings_going_away failed: %s", e)
 
 
 def raise_actions_going_away(hass: HomeAssistant, *, version: str, uses: list[Any]) -> None:

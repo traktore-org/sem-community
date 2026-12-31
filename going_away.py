@@ -1,4 +1,4 @@
-"""(#1522, #1529) What will go, and which of it this home still uses.
+"""(#1522, #1528, #1529) What will go, and which of it this home still uses.
 
 SEM will remove sensors that nothing in SEM reads: no card, no screen of the
 SEM dashboard, no service, no user doc. A home's own automation, script,
@@ -13,6 +13,10 @@ any more.
   the feature on, by the name SEM shows for it;
 * an action nothing in SEM calls: the home is told when an automation, a
   script or a dashboard of its own names ``solar_energy_management.<action>``.
+
+(#1528) A fourth kind: a setting no screen shows, which only the
+``set_option`` action can change. The home is told when it holds another
+value than SEM's own, with that value.
 
 Nothing is removed here. :data:`GOING_AWAY` is only the list.
 
@@ -32,7 +36,8 @@ How a use is found:
   entry that is not SEM's own.
 
 An action is searched for as a whole word in the same automation, script
-and dashboard configs. A feature is read from SEM's own config entry.
+and dashboard configs. A feature and a setting are read from SEM's own
+config entry.
 
 Not found: a template sensor written in YAML, and an automation or script
 Home Assistant holds no config for (a YAML package it did not load).
@@ -52,6 +57,7 @@ from typing import (
 )
 
 from .const import DOMAIN
+from .coordinator.battery_adapters import HIDDEN_SETTINGS as _ADAPTER_SETTINGS
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -67,13 +73,16 @@ RECHECK_EVENTS = ("automation_reloaded", "script_reloaded", "lovelace_updated")
 #: an entity registry change of one of these is watched too (and of SEM's own)
 _WATCHED_PREFIXES = ("automation.", "script.")
 
-#: the three kinds of table entry; each has its own Repair
+#: the four kinds of table entry; each has its own Repair
 KIND_SENSOR = "sensor"
 KIND_FEATURE = "feature"
 KIND_ACTION = "action"
+KIND_SETTING = "setting"
 
 #: where a feature is "used": it is switched on
 SWITCHED_ON = "on"
+#: where a setting is "used": this home holds another value than SEM's own
+CHANGED = "changed"
 AUTOMATION = "automation"
 SCRIPT = "script"
 DASHBOARD = "dashboard"
@@ -96,7 +105,12 @@ class GoingAway(NamedTuple):
     home's language (``entity.…`` / ``options.…``: Home Assistant's
     translations of SEM; ``dashboard.<key>``: the SEM dashboard's texts).
 
-    An action: ``platform`` is "action", ``key`` the action's name."""
+    An action: ``platform`` is "action", ``key`` the action's name.
+
+    A setting: ``platform`` is "option", ``key`` the option SEM stores it
+    under and ``default`` the value SEM uses when nothing is stored.
+    ``default`` None: SEM works the value out itself, so every stored value
+    counts as changed, and ``name`` says what SEM uses."""
 
     platform: str
     key: str
@@ -105,6 +119,7 @@ class GoingAway(NamedTuple):
     name: str = ""
     label: str = ""
     on: Tuple[Any, ...] = ()
+    default: Any = None
 
 
 #: (#1522) Empty now: the 21 sensors that stood here are gone (15 money
@@ -135,6 +150,35 @@ _FEATURES: Tuple[GoingAway, ...] = (
 #: dashboard, no other code, and no user doc tells a home to call them.
 _ACTION_KEYS: Tuple[str, ...] = ()
 
+#: (#1528) Settings no screen shows: no number entity, no page of the
+#: options flow, no row on a card. Only the ``set_option`` action can change
+#: one. Each is a control number no home can know a better value for
+#: (docs/internal/SETTINGS_REVIEW.md, group C). ``(key, SEM's own value)``;
+#: tests/test_1528_settings_going_away.py checks each key, its value and
+#: that no screen offers it. A brand adapter's own hidden settings join them
+#: from ``coordinator/battery_adapters`` (a generic file names no brand).
+_SETTINGS: Tuple[Tuple[str, Any], ...] = (
+    ("battery_forecast_confidence", 0.8),
+    ("battery_planning_window_hours", 9),
+    ("battery_precharge_trigger_minute", 0),
+    ("battery_replan_on_ev_change", True),
+    ("battery_replan_soc_deviation", 5.0),
+    ("daily_home_consumption_estimate", 18.0),
+    ("ev_deep_deficit_grace_sec", 45),
+    ("ev_max_reenable_attempts", 3),
+    ("ev_min_block_minutes", 15),
+    ("ev_min_change_amps", 2),
+    ("ev_min_change_interval_sec", 30),
+    ("ev_ramp_rate_amps", 2),
+    ("ev_surplus_smooth_window", 5),
+    ("peak_hysteresis", 0.2),
+)
+#: (#1528) SEM works this one out itself: 1.2, and 1.0 once it has measured
+#: how far the forecast can be trusted (``coordinator/spendable_budget.py``).
+_SETTINGS_WORKED_OUT: Tuple[Tuple[str, str], ...] = (
+    ("forecast_pessimism", "1.0–1.2"),
+)
+
 #: Everything that will go. A sensor belongs here only when no SEM card, no
 #: screen of the SEM dashboard, no service and no user doc names it
 #: (tests/test_1522_going_away_notice.py checks each one).
@@ -143,6 +187,10 @@ GOING_AWAY: Tuple[GoingAway, ...] = (
     *(GoingAway("binary_sensor", key, GONE_IN) for key in _BINARY_SENSOR_KEYS),
     *_FEATURES,
     *(GoingAway("action", key, GONE_IN, KIND_ACTION) for key in _ACTION_KEYS),
+    *(GoingAway("option", key, GONE_IN, KIND_SETTING, default=default)
+      for key, default in (*_SETTINGS, *_ADAPTER_SETTINGS)),
+    *(GoingAway("option", key, GONE_IN, KIND_SETTING, name=uses)
+      for key, uses in _SETTINGS_WORKED_OUT),
 )
 
 
@@ -324,23 +372,90 @@ def entities_in_other_entries(hass: Any, pattern: Pattern[str]) -> Dict[str, Lis
     return found
 
 
+def _own_config(hass: Any) -> Dict[str, Any]:
+    """What SEM's own config entry holds, the way the code reads it: options
+    over data. A disabled entry is skipped."""
+    config: Dict[str, Any] = {}
+    for entry in hass.config_entries.async_entries(DOMAIN):
+        if getattr(entry, "disabled_by", None) is not None:
+            continue
+        for key, value in {**(entry.data or {}), **(entry.options or {})}.items():
+            config.setdefault(key, value)
+    return config
+
+
 def features_on(hass: Any) -> List[GoingAway]:
     """(#1529) The table's features this home has switched on, read from
     SEM's own config entry the way the code reads them: options over data,
     a missing key is off. Empty when the entry cannot be read."""
     try:
-        config: Dict[str, Any] = {}
-        for entry in hass.config_entries.async_entries(DOMAIN):
-            if getattr(entry, "disabled_by", None) is not None:
-                continue
-            for key, value in {**(entry.data or {}), **(entry.options or {})}.items():
-                config.setdefault(key, value)
+        config = _own_config(hass)
         return [item for item in of_kind(KIND_FEATURE)
                 if (config.get(item.key) in item.on if item.on
                     else bool(config.get(item.key, False)))]
     except Exception as err:  # noqa: BLE001 — unreadable is "nothing is on"
         _LOGGER.debug("going-away notice: SEM's options not read: %s", err)
         return []
+
+
+def _is_own_value(stored: Any, default: Any) -> bool:
+    """True when ``stored`` is SEM's own value as a number (``5``, ``5.0``).
+    A switch counts the way the code reads it: by truth. Text is never SEM's
+    own value, not even ``"5"``: some readers take the stored value as it
+    is. Nor is a number too large to compare, or NaN."""
+    if isinstance(default, bool):
+        return bool(stored) is default
+    if isinstance(stored, (str, bytes)):
+        return False
+    try:
+        number = float(stored)
+    except (TypeError, ValueError, OverflowError):
+        return False
+    return abs(number - float(default)) < 1e-9
+
+
+def settings_changed(hass: Any) -> List[Tuple[GoingAway, Any]]:
+    """(#1528) The table's settings this home holds with another value than
+    SEM's own, each with the value it holds. Read like :func:`features_on`.
+    A key that is not stored is not changed. A key stored empty (null) IS
+    changed where SEM has one value of its own: the readers take the stored
+    null, not that value. Where SEM works the value out, null means "work
+    it out" and is not changed. Empty when the entry cannot be read."""
+    try:
+        config = _own_config(hass)
+        found: List[Tuple[GoingAway, Any]] = []
+        for item in of_kind(KIND_SETTING):
+            if item.key not in config:
+                continue
+            stored = config[item.key]
+            if item.default is None:
+                if stored is not None:
+                    found.append((item, stored))
+            elif not _is_own_value(stored, item.default):
+                found.append((item, stored))
+        return found
+    except Exception as err:  # noqa: BLE001 — unreadable is "nothing changed"
+        _LOGGER.debug("going-away notice: SEM's settings not read: %s", err)
+        return []
+
+
+def _shown(value: Any) -> str:
+    """A value the way the ``set_option`` action takes it: ``true``, ``4``,
+    ``0.8``. No word of any language."""
+    try:
+        return json.dumps(value, ensure_ascii=False)
+    except (TypeError, ValueError):
+        pass
+    try:
+        return str(value)
+    except (TypeError, ValueError):   # a number too long to write out
+        return "?"
+
+
+def setting_line(item: GoingAway, stored: Any) -> Tuple[str, str, str]:
+    """(#1528) One row of the settings Repair: the key, the value this home
+    holds and the value SEM uses instead."""
+    return item.key, _shown(stored), item.name or _shown(item.default)
 
 
 def _dashboard_text(key: str, language: str) -> Optional[str]:
@@ -429,13 +544,14 @@ def _soonest(items: Iterable[GoingAway]) -> str:
 async def async_check_going_away(
     hass: Any, active: Optional[Callable[[], bool]] = None,
 ) -> Dict[str, List[str]]:
-    """Find the uses and keep the three Repairs in step with them, one per
+    """Find the uses and keep the four Repairs in step with them, one per
     kind: each is filed while something of its kind is used, and deleted
     when nothing is. ``active``: asked before a Repair is touched; False
     (the entry was unloaded meanwhile) leaves them alone. Returns what is
     used and where: ``entity_id -> places``, ``solar_energy_management.
-    <action> -> places`` and, for a feature that is on, ``<option key> ->
-    ["on"]``. Never raises."""
+    <action> -> places``, for a feature that is on ``<option key> ->
+    ["on"]`` and for a changed setting ``<option key> -> ["changed"]``.
+    Never raises."""
     try:
         from .coordinator import repair_issues
         entities = going_away_entities(hass)
@@ -446,6 +562,7 @@ async def async_check_going_away(
                    if item.kind == KIND_ACTION}
         features = features_on(hass)
         names = await feature_names(hass, features) if features else {}
+        settings = settings_changed(hass)
         touch = active is None or active()
 
         def _named(found: Dict[str, Tuple[GoingAway, List[str]]]) -> str:
@@ -475,6 +592,10 @@ async def async_check_going_away(
                 hass, version=_soonest(i for i, _p in actions.values()),
                 uses=[(n, p) for n, (_i, p) in actions.items()]),
                 repair_issues.clear_actions_going_away),
+            _keep(settings, lambda: repair_issues.raise_settings_going_away(
+                hass, version=_soonest(i for i, _v in settings),
+                rows=[setting_line(i, v) for i, v in settings]),
+                repair_issues.clear_settings_going_away),
         )
         on = ", ".join(item.key for item in features)
         _LOGGER.debug(
@@ -484,10 +605,17 @@ async def async_check_going_away(
             len(features), len(of_kind(KIND_FEATURE)), f" ({on})" if on else "",
             outcome[1],
             len(actions), len(of_kind(KIND_ACTION)), _named(actions), outcome[2])
+        held = ", ".join(f"{key}={value}" for key, value, _own in (
+            setting_line(i, v) for i, v in settings))
+        _LOGGER.debug(
+            "going-away notice: settings %d of %d changed%s, %s",
+            len(settings), len(of_kind(KIND_SETTING)),
+            f" ({held})" if held else "", outcome[3])
         return {
             **{name: places for name, (_i, places) in sensors.items()},
             **{item.key: [SWITCHED_ON] for item in features},
             **{name: places for name, (_i, places) in actions.items()},
+            **{item.key: [CHANGED] for item, _v in settings},
         }
     except Exception as err:  # noqa: BLE001 — a notice never stops SEM
         _LOGGER.debug("going-away notice: check failed: %s", err)
@@ -501,8 +629,27 @@ def clear_all(hass: Any) -> None:
         repair_issues.clear_sensors_going_away(hass)
         repair_issues.clear_features_going_away(hass)
         repair_issues.clear_actions_going_away(hass)
+        repair_issues.clear_settings_going_away(hass)
     except Exception as err:  # noqa: BLE001 — a removal always completes
         _LOGGER.debug("going-away notice: not cleared at removal: %s", err)
+
+
+def _settings_held(hass: Any) -> Set[Tuple[str, Any]]:
+    """(#1528) The changed settings and their values, to see a change by.
+    One number under two types (``4``, ``4.0``) is one value. Never raises
+    on a value: a failure here would stop every notice from being set up."""
+    held: Set[Tuple[str, Any]] = set()
+    for item, value in settings_changed(hass):
+        number: Optional[float] = None
+        if not isinstance(value, (str, bytes, bool)):   # "4" is not 4
+            try:
+                number = float(value)
+            except (TypeError, ValueError, OverflowError):
+                number = None
+        # NaN is not equal to itself and would read as a change every time
+        held.add((item.key, number if number is not None and number == number
+                  else _shown(value)))
+    return held
 
 
 def schedule_check(hass: Any, entry: Any) -> None:
@@ -510,14 +657,15 @@ def schedule_check(hass: Any, entry: Any) -> None:
     (a reload of the entry counts as started). After that, a change to what
     the check reads arms ONE check ``RECHECK_DELAY_S`` later; a change while
     one is armed adds nothing, and a change before the first check does
-    nothing. On unload the armed check is cancelled and the three Repairs
+    nothing. On unload the armed check is cancelled and the Repairs
     deleted: the next start files them again if they are still true. Never
     per update cycle. Never raises.
 
     (#1529) A feature switched on or off: SEM's switches and selects store a
     flip in the config entry without a reload, so the entry's update
     listener arms the check, and only when the set of features that are on
-    has changed (SEM stores many other values there). A change that reloads
+    has changed, or a listed setting or its value (#1528; SEM stores many
+    other values there). A change that reloads
     SEM (the options flow, a setting saved from the dashboard) ends here
     with the unload, and the new start runs the first check."""
     try:
@@ -529,7 +677,8 @@ def schedule_check(hass: Any, entry: Any) -> None:
 
         state: Dict[str, Any] = {
             "first_ran": False, "timer": None, "stopped": False,
-            "features": {item.key for item in features_on(hass)}}
+            "features": {item.key for item in features_on(hass)},
+            "settings": _settings_held(hass)}
 
         @callback
         def _run(_now: Any = None) -> None:
@@ -567,8 +716,10 @@ def schedule_check(hass: Any, entry: Any) -> None:
 
         async def _options_changed(_hass: Any, _entry: Any) -> None:
             now_on = {item.key for item in features_on(hass)}
-            if now_on != state["features"]:
+            now_held = _settings_held(hass)
+            if now_on != state["features"] or now_held != state["settings"]:
                 state["features"] = now_on
+                state["settings"] = now_held
                 _changed()
 
         @callback
