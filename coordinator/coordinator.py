@@ -15,6 +15,7 @@ This is a slim orchestrator that delegates to specialized modules:
 from __future__ import annotations
 
 from .price_view import PriceView  # (#1372)
+from .own_step import own_step_by_charger as _own_step_by_charger  # (#1580)
 from ..utils.device_names import charger_display_name, charger_own_name  # (#1053)
 
 import logging
@@ -10339,7 +10340,13 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
         # steady = the same commanded amps for two consecutive cycles. A
         # ramping setpoint measures the ramp, not the car.
         bucket = int(round(amps))
-        steady = prev.get(cid) == bucket
+        # (#1580) …and a reading that shows that setpoint: right after a
+        # step the median and the charger's poll still give the old draw,
+        # so 6 A was paired with 8 A's watts ("implausible", 878 times on
+        # the report's install) — refusals a phase verdict may count.
+        _watch = getattr(self, "_own_step_watch", None)
+        steady = prev.get(cid) == bucket and not (
+            _watch is not None and _watch.in_flight(cid))
         self._wpa_last_cmd = {**prev, cid: bucket}
 
         seq = (getattr(self, "_phase_sequencers", None) or {}).get(cid)
@@ -14249,6 +14256,9 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
                 getattr(self, "_battery_boost", None), "charger_id", None),
             boost_floor_soc=getattr(
                 getattr(self, "_battery_boost", None), "floor_soc", None),
+            # (#1580) SEM's own current step the meter shows and the
+            # charger's reading not yet — read by the slot guard
+            own_step_w=_own_step_by_charger(self, power, time.monotonic()),
         )
 
     def _absorb_grant_w(self, power: PowerReadings) -> float:

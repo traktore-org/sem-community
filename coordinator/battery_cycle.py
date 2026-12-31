@@ -600,9 +600,14 @@ class BatteryCycleMixin(_TypedHost):
 
         # Shared fleet context — same for every battery this cycle.
         _fs = getattr(self, "_cycle_fleet_state", None)   # Step 6's answer (#955)
+        # (#1580) the house without the car's own step its reading trails
+        from .own_step import house_without_own_step_w
+        _house_w = house_without_own_step_w(
+            float(getattr(power, "home_consumption_power", 0.0) or 0.0),
+            getattr(_fs, "own_step_w", None))
         fleet = FleetContext(
             solar_w=float(getattr(power, "solar_power", 0.0) or 0.0),
-            home_w=float(getattr(power, "home_consumption_power", 0.0) or 0.0),
+            home_w=_house_w,
             battery_soc=float(getattr(power, "battery_soc", 0.0) or 0.0),
             # (#875) a never-read SOC is not a 0 % pack.
             battery_soc_known=bool(getattr(power, "battery_soc_known", True)),
@@ -941,9 +946,7 @@ class BatteryCycleMixin(_TypedHost):
                 ev_connected=_c.operational_ev_connected(
                     self._ev_devices, getattr(power, "ev_connected", False)
                 ),
-                home_consumption_w=float(
-                    getattr(power, "home_consumption_power", 0.0) or 0.0
-                ),
+                home_consumption_w=_house_w,   # (#1580) see above
                 scheduler_decision=scheduler_decision,
                 grid_funded_load_w=self._surplus_controller.grid_funded_draw_w(),
                 # (#638 one-gate C4) the joint plan's WHEN for the battery
