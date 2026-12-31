@@ -57,7 +57,7 @@ class HeldDirection:
     watts says nothing. A grid meter counts the flow its power sensor
     shows, so the grid keeps 0 (a night of 40 W export counts). A battery's
     counters also count its own standby use while its power reads near 0,
-    either way: a Huawei pack at rest read +15 W while its discharge counter
+    either way: a pack at rest read +15 W while its discharge counter
     climbed 20 W. So a battery takes ``for_battery``: the 100 W every sign
     check skipped before #1525. It is read at the step, not as the step's
     mean, so a small battery on a 1 kWh counter still learns.
