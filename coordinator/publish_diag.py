@@ -104,10 +104,12 @@ def build_diagnostics(coord: Any) -> Dict[str, Any]:
     # (#1578) …and the user's flip on top, where the last read applied it.
     # The Battery sign row said "Normal" while "flip sign" turned every
     # reading over, so the user could not see that it was on.
+    # The flip is the user's word, not something still being learned.
     _flips = getattr(reader, "_battery_read_flips", None)
     if isinstance(_flips, frozenset):
         for _bid in _flips:
             _bat_inverted[_bid] = not _bat_inverted.get(_bid, False)
+            _bat_detected[_bid] = True
     out["diag_battery_sign"] = format_battery_sign_diag(
         _bat_inverted, _bat_detected)
 

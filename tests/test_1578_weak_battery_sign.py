@@ -62,15 +62,16 @@ def repairs(monkeypatch):
 
 
 def _days(home, days, standby_w=20.0, rest_w=15.0, charge_w=1300.0,
-          dt=30.0, step=0.01, seen=None):
+          dt=10.0, step=0.01, seen=None, units=(1,)):
     """The reporter's days, from six in the evening: at rest all night,
     the power sensor reading ``rest_w`` of charge while the discharge counter
     climbs ``standby_w``; a solar charge of ``charge_w`` from 09:00 to
     13:00, the standby use still counted as discharge. The house runs on
-    the grid. Counters in steps of ``step`` kWh, honest about the flow. A
-    second call goes on where the first stopped."""
+    the grid. Counters in steps of ``step`` kWh, honest about the flow, one
+    pair per battery in ``units``. A second call goes on where the first
+    stopped."""
     raw = home.__dict__.setdefault("raw_kwh", {
-        "sensor.in1": 100.0, "sensor.out1": 100.0,
+        **{f"sensor.{side}{n}": 100.0 for n in units for side in ("in", "out")},
         "sensor.imp": 100.0, "sensor.exp": 100.0})
     home.mode = "physics"
     for _ in range(int(days * 86400 / dt)):
@@ -78,9 +79,10 @@ def _days(home, days, standby_w=20.0, rest_w=15.0, charge_w=1300.0,
         home.since_18 = home.__dict__.get("since_18", 0.0) + dt
         charging = 9 <= hour < 13
         home.b = charge_w if charging else rest_w
-        home.g = -300.0 - (charge_w if charging else 0.0)
-        raw["sensor.in1"] += (charge_w if charging else 0.0) * dt / 3.6e6
-        raw["sensor.out1"] += standby_w * dt / 3.6e6
+        home.g = -300.0 - (charge_w if charging else 0.0) * len(units)
+        for n in units:
+            raw[f"sensor.in{n}"] += (charge_w if charging else 0.0) * dt / 3.6e6
+            raw[f"sensor.out{n}"] += standby_w * dt / 3.6e6
         raw["sensor.imp"] += -home.g * dt / 3.6e6
         for e, kwh in raw.items():
             home.kwh[e] = round(int(kwh / step + 1e-6) * step, 4)
@@ -154,6 +156,46 @@ def test_the_strong_line_is_the_battery_floor():
     assert said_g == pytest.approx(40.0, abs=1.0)
 
 
+def test_two_batteries_at_rest_raise_no_repair(repairs):
+    """Each battery is checked on its own counters (#647): both at rest."""
+    store = {**RIGHT, "battery_detected": {"b1": True, "b2": True},
+             "battery_inverted": {"b1": False, "b2": False},
+             "battery_learned_on": {"b1": "sensor.a", "b2": "sensor.b"}}
+    home = Home(New, bat("sensor.a", n=1), bat("sensor.b", n=2), grid(),
+                store=store, way={"sensor.b": 1})
+    _days(home, 2, units=(1, 2))
+    assert repairs == {}
+
+
+def _steps(samples, held=None, dt=10.0):
+    held, now, out = held or HeldDirection.for_battery(), 0.0, []
+    for deltas, watts in samples:
+        out.append(held.step(deltas, watts, now))
+        now += dt
+    return out
+
+
+def test_a_strong_read_on_a_standby_step_says_nothing():
+    """The review's case: half an hour at rest (+15 W), then the standby
+    step of the discharge counter lands on a 120 W discharge read. The
+    rest is not energy; the step fits nothing."""
+    rest = [((0.0, 0.0), 15.0)] * 179
+    said = _steps([((0.0, 0.01), 15.0), *rest, ((0.0, 0.01), -120.0)])[-1]
+    assert said == 0.0
+    # …and on +300 W, the other way, as well
+    said = _steps([((0.0, 0.01), 15.0), *rest, ((0.0, 0.01), 300.0)])[-1]
+    assert said == 0.0
+
+
+def test_a_coarse_step_after_a_rest_counts_by_the_strong_energy():
+    """1 kWh out at 500 W for two hours, an hour at rest, then the 1 kWh
+    discharge counter steps: a discharge, though it steps at rest."""
+    out = [((0.0, 0.0), -500.0)] * 720
+    rest = [((0.0, 0.0), 15.0)] * 360
+    said = _steps([((0.0, 1.0), -500.0), *out, *rest, ((0.0, 1.0), 15.0)])[-1]
+    assert said < 0.0
+
+
 def test_the_reader_gives_batteries_the_floor_and_the_grid_none():
     home = _pack()
     home.cycle(3)
@@ -213,6 +255,16 @@ def test_a_named_battery_flip_shows_on_its_own_battery():
     assert p.batteries["b1"].power_w == pytest.approx(500.0)
     assert build_diagnostics(_coord(home.r))["diag_battery_sign"] == (
         "b1: normal, b2: negated")
+
+
+def test_a_flip_with_no_sign_learned_reads_flipped_not_learning():
+    """Nothing is learned under a flip (#1525): the user's word is final."""
+    home = Home(New, bat(), grid(), store={
+        "grid_detected": True, "grid_inverted": False,
+        "grid_source": "combined:sensor.meter", "battery_basis": "sensor"},
+        b=500.0, g=-300.0, cfg={"battery_sign_user_flip": True})
+    home.cycle()
+    assert build_diagnostics(_coord(home.r))["diag_battery_sign"] == "negated"
 
 
 def test_the_grid_row_says_the_user_flip_too():

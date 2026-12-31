@@ -53,14 +53,16 @@ class HeldDirection:
     not known. It counts by the second case only, and weighs ``STRONG_W`` at
     most, so it never outweighs the whole steps after it.
 
-    (#1578) ``weakest_w``: a step that comes while the power reads fewer
-    watts says nothing. A grid meter counts the flow its power sensor
-    shows, so the grid keeps 0 (a night of 40 W export counts). A battery's
-    counters also count its own standby use while its power reads near 0,
-    either way: a pack at rest read +15 W while its discharge counter
-    climbed 20 W. So a battery takes ``for_battery``: the 100 W every sign
-    check skipped before #1525. It is read at the step, not as the step's
-    mean, so a small battery on a 1 kWh counter still learns.
+    (#1578) ``weakest_w``: a step counts only when at least ``SHARE`` of
+    its energy flowed at that many watts or more. A grid meter counts the
+    flow its power sensor shows, so the grid keeps 0 (a night of 40 W
+    export counts). A battery's counters also count its own standby use
+    while its power reads near 0, either way: a pack at rest read +15 W
+    while its discharge counter climbed 20 W. So a battery takes
+    ``for_battery``: the 100 W every sign check skipped before #1525. A
+    strong read that lands on a standby step then says nothing either. All
+    the energy still goes into the fit, as the counter counts it all, so a
+    small battery on a 1 kWh counter learns as fast as before.
     """
 
     STRONG_W = 100.0
@@ -71,16 +73,17 @@ class HeldDirection:
 
     @classmethod
     def for_battery(cls) -> "HeldDirection":
-        """(#1578) A battery's: a step read under ``STRONG_W`` says nothing."""
+        """(#1578) A battery's: a step mostly under ``STRONG_W`` says nothing."""
         return cls(cls.STRONG_W)
 
     def __init__(self, weakest_w: float = 0.0) -> None:
         self.weakest_w = float(weakest_w)
         # per counter: one strong way (None nothing seen yet, 0 mixed), and
-        # [kWh +, kWh -, hours, a whole step?] since its last step, or None:
-        # not known
+        # [kWh +, kWh -, hours, a whole step?, kWh at ``weakest_w`` or more]
+        # since its last step, or None: not known
         self._since: list[Any] = [None, None]
-        self._kwh: list[Any] = [[0.0, 0.0, 0.0, False], [0.0, 0.0, 0.0, False]]
+        self._kwh: list[Any] = [[0.0, 0.0, 0.0, False, 0.0],
+                                [0.0, 0.0, 0.0, False, 0.0]]
         self._last: Optional[tuple[float, float]] = None
 
     def step(self, deltas: Optional[Iterable[float]], power: float, now: float = 0.0) -> float:
@@ -100,27 +103,28 @@ class HeldDirection:
         for i, delta in enumerate(deltas):
             sums = self._kwh[i]
             if sums is not None:
-                sums[0 if watts > 0 else 1] += abs(watts) * hours / 1000.0
+                kwh = abs(watts) * hours / 1000.0
+                sums[0 if watts > 0 else 1] += kwh
                 sums[2] += hours
+                if abs(watts) >= self.weakest_w:
+                    sums[4] += kwh
             if delta > 0.001:
                 held = way != 0 and self._since[i] in (None, way)
                 said.append(power if held else self._fits(sums, delta))
-                self._since[i], self._kwh[i] = way, [0.0, 0.0, 0.0, True]
+                self._since[i], self._kwh[i] = way, [0.0, 0.0, 0.0, True, 0.0]
             elif self._since[i] is None:
                 self._since[i] = way
             elif self._since[i] != way:
                 self._since[i] = 0
-        # (#1578) a step that comes while the power reads under
-        # ``weakest_w`` says nothing: the rule every sign check had before
-        # #1525, kept where the counters count more than the power shows
-        if len(said) != 1 or abs(power) < self.weakest_w:
-            return 0.0
-        return said[0]
+        return said[0] if len(said) == 1 else 0.0
 
     def _fits(self, sums: Optional[list[Any]], delta: float) -> float:
         if sums is None or sums[2] <= 0:
             return 0.0
-        one, other, hours, whole = sums
+        one, other, hours, whole, strong = sums
+        # (#1578) mostly rest: the standby use, not the power, ran the step
+        if strong < self.SHARE * (one + other):
+            return 0.0
         net = one - other
         if (max(one, other) >= self.SHARE * (one + other)
                 and self.FIT[0] <= abs(net) / delta <= self.FIT[1]):

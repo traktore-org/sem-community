@@ -21,7 +21,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - 🐛 **A car under a peak limit no longer jumps between 6 A and 8 A** (#1580). SEM took the car's own raise for house load.
 - 🐛 **The flow picture shows a load in kW at its real power** (#1584). A heat pump at 1.0 kW showed 1 W. Thanks to luebbe.
 - 🐛 **A sensor shown in mW or mWh no longer reads as MW or MWh** (#1584). SEM read it a billion times too high.
-- 🐛 **A battery at rest no longer raises the Repair to flip its sign** (#1578). The Battery sign row now shows your flip. Thanks to bekovan.
+- 🐛 **A battery at rest no longer asks you to flip its sign** (#1578). The Battery sign row now shows your flip; tap it to undo.
 
 # [2.4.0] — 31.12.2026
 
