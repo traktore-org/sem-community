@@ -249,6 +249,19 @@ def _drop_unsent_hold(adapter: Any) -> None:
         _set(adapter, "_last_intent", None)
 
 
+def _take_setpoint_record(adapter: Any, writer: Any, record: Any) -> None:
+    """(#1182) ``adapter`` takes ``record`` as its record of the shared sale
+    power entity. (#1581) With it the entity's watch (when SEM wrote it,
+    the wait, the device's own limit), shared by reference: a stop that
+    lands from either battery starts the wait again for both."""
+    _set(adapter, "_last_force_discharge_w", record)
+    from .battery_adapters.base import SetpointWatch
+    take = getattr(writer, "_watch", None)
+    watch = take() if callable(take) else None
+    if isinstance(watch, SetpointWatch):
+        _set(adapter, "_setpoint_watch", watch)
+
+
 def _not_out(adapter: Any, why: str) -> None:
     """(#1581) A sale or charge this battery held back for the writer did
     not reach the entity: it is not shown as sent."""
@@ -289,9 +302,7 @@ async def _settle_setpoint(ads: dict[str, Any], ranked: list[Any], record: Any) 
             _set(ad, "_setpoint_writer", None)
             # the same-value skip reads the entity's record, not one this
             # command set without a write (a stop can record 0 W first)
-            _set(ad, "_last_force_discharge_w", record)
-            _set(ad, "_setpoint_sent_at",                       # (#1581)
-                 getattr(ads[ranked[0]], "_setpoint_sent_at", None))
+            _take_setpoint_record(ad, ads[ranked[0]], record)
             if withheld == 0.0:
                 ok = await ad._zero_setpoint()   # the #1005 door
                 if getattr(ad, "_stop_withheld", False):
@@ -465,10 +476,9 @@ async def actuate_batteries(
             _drop_unsent_hold(ad)
         for bid, writer_id in sp_effective.items():
             if bid != writer_id:
-                _set(ads[bid], "_last_force_discharge_w",
-                     getattr(ads[writer_id], "_last_force_discharge_w", None))
-                _set(ads[bid], "_setpoint_sent_at",             # (#1581)
-                     getattr(ads[writer_id], "_setpoint_sent_at", None))
+                _take_setpoint_record(
+                    ads[bid], ads[writer_id],
+                    getattr(ads[writer_id], "_last_force_discharge_w", None))
     if sale_writers is not None:
         sale_writers.update(
             {bid: w for bid, w in sp_effective.items() if bid != w})

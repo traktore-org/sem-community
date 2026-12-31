@@ -798,10 +798,7 @@ class HuaweiBatteryAdapter(BatteryControlAdapter):
         if not self._inverter_device_id:
             # No service → number-entity fallback (a user who wired one).
             await self._send_sale(power_w)
-            # (#1581) a sale that waits because the number did not keep it
-            # is not in force
-            self._forcible_discharging = (bool(self._force_discharge_entity)
-                                          and not self._setpoint_waits)
+            self._forcible_discharging = bool(self._force_discharge_entity)
             return
         # (#1509) what forcible_discharge_soc takes: no more than the
         # battery's own maximum, a target of 12-100 % (a lower reserve was
