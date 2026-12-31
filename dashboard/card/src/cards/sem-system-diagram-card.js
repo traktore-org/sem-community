@@ -30,6 +30,7 @@ import {
 import { nightArcPos } from '../util/night-arc.js';
 import { formatTemperatureLabel } from '../util/temperature.js';
 import { MISSING, allOut, fmtValue, isMissing, pairOut, readNumber, socDisplay } from '../util/missing-value.js';
+import { powerW } from '../util/units.js';
 import { chargerIdsFrom, evNodeSoc, evNodeSocLabel, socFromState } from '../util/ev-node-soc.js';
 import { EnergyFeed } from '../util/ha-energy.js';
 
@@ -222,14 +223,14 @@ class SEMSystemDiagramCard extends SEMLitBase {
     _flowSolar() {
         const snap = this._powerSnapshot();
         if (snap) return this._snapNum(snap.solar_w);
-        const s = this._val('solar_power') ?? 0;
+        const s = this._valW('solar_power') ?? 0;
         return this._entities?.solar?.reverse ? -s : s;
     }
 
     _flowBattery() {
         const e = this._entities;
         if (e?.battery?.charge || e?.battery?.discharge) {
-            return this._val('battery_charge_power', 0) - this._val('battery_discharge_power', 0);
+            return this._valW('battery_charge_power', 0) - this._valW('battery_discharge_power', 0);
         }
         // Only trust the snapshot's battery term while the battery source is
         // actually reporting. ``battery_soc`` is null exactly when it isn't
@@ -240,14 +241,14 @@ class SEMSystemDiagramCard extends SEMLitBase {
         if (snap && snap.battery_soc !== null && snap.battery_soc !== undefined) {
             return this._snapNum(snap.battery_w);
         }
-        const raw = this._val('battery_power', 0);
+        const raw = this._valW('battery_power', 0);
         return e?.battery?.reverse ? -raw : raw;
     }
 
     _flowGridPair() {
         const e = this._entities;
         if (this._mode === 'entities' && e?.grid?.entity) {
-            const gp = this._state(e.grid.entity, 0);
+            const gp = this._stateW(e.grid.entity, 0);
             const rev = e.grid.reverse;
             return {
                 gridImport: Math.max(0, rev ? -gp : gp),
@@ -262,15 +263,15 @@ class SEMSystemDiagramCard extends SEMLitBase {
             };
         }
         return {
-            gridImport: this._val('grid_import_power', 0),
-            gridExport: this._val('grid_export_power', 0),
+            gridImport: this._valW('grid_import_power', 0),
+            gridExport: this._valW('grid_export_power', 0),
         };
     }
 
     _flowEv() {
         const snap = this._powerSnapshot();
         if (snap) return this._snapNum(snap.ev_w);
-        const v = this._val('ev_power') ?? 0;
+        const v = this._valW('ev_power') ?? 0;
         return this._entities?.ev?.invert ? -v : v;
     }
 
@@ -297,7 +298,7 @@ class SEMSystemDiagramCard extends SEMLitBase {
         const eid = this._eid('home_consumption_power');
         const st = eid ? this._hass?.states[eid] : null;
         if (st && st.state !== 'unavailable' && st.state !== 'unknown') {
-            let h = this._state(eid, 0);
+            let h = this._stateW(eid, 0);
             if (this._entities?.home?.invert) h = -h;
             return Math.max(0, h);
         }
@@ -406,6 +407,13 @@ class SEMSystemDiagramCard extends SEMLitBase {
         return eid ? this._state(eid, fallback) : fallback;
     }
 
+    // (#1584) A power suffix in watts by its sensor's unit. In entities mode
+    // the user's own sensors may report kW; a SEM sensor may be shown in kW.
+    _valW(suffix, fallback = null) {
+        const eid = this._eid(suffix);
+        return eid ? this._stateW(eid, fallback) : fallback;
+    }
+
     /** (#1527) Today's kWh of a source: Home Assistant's counters, or the user's own entity when the card maps entities. */
     _dayKwh(suffix) {
         if (this._mode === 'entities') return this._val(suffix);
@@ -481,7 +489,7 @@ class SEMSystemDiagramCard extends SEMLitBase {
      * so the linter can flag accidental collisions). Holds across re-renders
      * because instance fields survive Lit re-render cycles.
      */
-    _readWithHold(suffix, cacheKey, maxStaleMs) {
+    _readWithHold(suffix, cacheKey, maxStaleMs, power = false) {
         const eid = this._eid(suffix);
         const entity = eid ? this._hass?.states[eid] : undefined;
         const raw = entity?.state;
@@ -493,8 +501,9 @@ class SEMSystemDiagramCard extends SEMLitBase {
         const k = cacheKey.startsWith('this.') ? cacheKey.slice(5) : cacheKey;
         const t = tsKey.startsWith('this.') ? tsKey.slice(5) : tsKey;
         if (available) {
-            const v = parseFloat(raw);
-            if (!Number.isNaN(v)) {
+            // (#1584) a power reading in watts by its unit, any other as given
+            const v = power ? powerW(entity) : readNumber(entity);
+            if (v !== null) {
                 this[k] = v;
                 this[t] = now;
                 return { value: v, stale: false };
@@ -634,7 +643,7 @@ class SEMSystemDiagramCard extends SEMLitBase {
         const sunEntity = this._hass?.states['sun.sun'];
         const elevation = sunEntity ? (parseFloat(sunEntity.attributes?.elevation) || -90) : -90;
         const isNight = elevation < 0;
-        const solar = this._val('solar_power', 0);
+        const solar = this._valW('solar_power', 0);
         const a = sunEntity?.attributes;
         let pos = 0.5;
         if (a) {
@@ -749,7 +758,7 @@ class SEMSystemDiagramCard extends SEMLitBase {
                 [this._eid('battery_charge_power'), this._eid('battery_discharge_power')]);
         } else {
             ({ value: battery, stale: battStale } =
-                this._readWithHold('battery_power', 'this._lastBattPower', 60000));
+                this._readWithHold('battery_power', 'this._lastBattPower', 60000, true));
             if (this._entities?.battery?.reverse) battery = -battery;
         }
         const { value: soc, stale: socStale } =
@@ -1707,7 +1716,7 @@ class SEMSystemDiagramCard extends SEMLitBase {
         const totalDx = tx - sx, totalDy = ty - sy;
         const dist = Math.sqrt(totalDx * totalDx + totalDy * totalDy);
         const waves = Math.max(2, Math.round(dist / 30));
-        const solar = this._val('solar_power', 0);
+        const solar = this._valW('solar_power', 0);
         const amp = 6 + Math.min(8, solar / 1000);
         const angle = Math.atan2(totalDy, totalDx);
         const perpX = -Math.sin(angle), perpY = Math.cos(angle);
@@ -1783,8 +1792,9 @@ class SEMSystemDiagramCard extends SEMLitBase {
                 && info.device_type !== 'battery')
             .map(([id, info]) => {
                 const powerEntity = info.power_entity ? this._hass.states[info.power_entity] : null;
-                // (#1200) null while the load's own entity is out: "— W"
-                const power = powerEntity ? readNumber(powerEntity) : (info.current_power || 0);
+                // (#1200) null while the load's own entity is out: "— W".
+                // (#1584) in watts by its unit: a heat pump at 1.0 kW is 1000 W, not 1 W.
+                const power = powerEntity ? powerW(powerEntity) : (info.current_power || 0);
                 return { id, ...info, power, name: this._localizedDeviceName(id, info) };
             })
             .sort((a, b) => b.power - a.power)
