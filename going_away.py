@@ -445,7 +445,11 @@ def _shown(value: Any) -> str:
     try:
         return json.dumps(value, ensure_ascii=False)
     except (TypeError, ValueError):
+        pass
+    try:
         return str(value)
+    except (TypeError, ValueError):   # a number too long to write out
+        return "?"
 
 
 def setting_line(item: GoingAway, stored: Any) -> Tuple[str, str, str]:
@@ -632,16 +636,19 @@ def clear_all(hass: Any) -> None:
 
 def _settings_held(hass: Any) -> Set[Tuple[str, Any]]:
     """(#1528) The changed settings and their values, to see a change by.
-    One number under two types (``4``, ``4.0``) is one value."""
+    One number under two types (``4``, ``4.0``) is one value. Never raises
+    on a value: a failure here would stop every notice from being set up."""
     held: Set[Tuple[str, Any]] = set()
     for item, value in settings_changed(hass):
-        try:
-            number = float(value)
-        except (TypeError, ValueError, OverflowError):
-            held.add((item.key, _shown(value)))
-            continue
+        number: Optional[float] = None
+        if not isinstance(value, (str, bytes, bool)):   # "4" is not 4
+            try:
+                number = float(value)
+            except (TypeError, ValueError, OverflowError):
+                number = None
         # NaN is not equal to itself and would read as a change every time
-        held.add((item.key, number if number == number else _shown(value)))
+        held.add((item.key, number if number is not None and number == number
+                  else _shown(value)))
     return held
 
 

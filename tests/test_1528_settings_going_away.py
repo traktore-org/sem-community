@@ -219,8 +219,11 @@ async def test_null_clears_the_setting_sem_works_out(hass):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("held", ["2", " 2 ", "2.0", float("nan"), float("inf"),
-                                  10 ** 400, [2], ""])
+@pytest.mark.parametrize("held", [
+    "2", " 2 ", "2.0", float("nan"), float("inf"), [2], "",
+    pytest.param(10 ** 400, id="too-large-to-compare"),
+    pytest.param(10 ** 5000, id="too-large-to-write"),
+])
 async def test_text_and_odd_numbers_are_never_sems_own_value(hass, held):
     """Some readers take the stored value as it is, so ``"2"`` is not 2. A
     number too large to compare must not silence the other settings."""
@@ -228,6 +231,26 @@ async def test_text_and_odd_numbers_are_never_sems_own_value(hass, held):
     assert going_away.settings_changed(hass) != []
     assert set(await async_check_going_away(hass)) == {
         "ev_ramp_rate_amps", "peak_hysteresis"}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("held", [
+    pytest.param(10 ** 400, id="too-large-to-compare"),
+    pytest.param(10 ** 5000, id="too-large-to-write"),
+    pytest.param(-(10 ** 5000), id="negative-too-large-to-write"),
+])
+async def test_a_number_too_large_does_not_stop_the_notices(hass, monkeypatch, held):
+    """Setup reads the held values once. A value Python cannot compare, or
+    cannot even write out, must not keep the first check from running."""
+    entry = _sem(hass, ev_ramp_rate_amps=held)
+    assert going_away._settings_held(hass)                   # does not raise
+    run = _Scheduled(hass, monkeypatch, entry)
+    try:
+        await run.first_check()
+        assert _issue(hass).translation_placeholders["uses"].startswith(
+            "- ev_ramp_rate_amps: ")
+    finally:
+        run.unload()
 
 
 @pytest.mark.asyncio
@@ -370,9 +393,16 @@ async def test_a_listed_setting_stored_without_a_reload_arms_one_check(
         assert run.checks == 3
         assert _issue(hass).translation_placeholders["uses"] == "- ev_ramp_rate_amps: 6 (2)"
 
+        # the same digits as text: another value, the Repair must show it
+        hass.config_entries.async_update_entry(entry, options={"ev_ramp_rate_amps": "6"})
+        await run.after(going_away.RECHECK_DELAY_S + 1)
+        assert run.checks == 4
+        assert _issue(hass).translation_placeholders["uses"] == (
+            '- ev_ramp_rate_amps: "6" (2)')
+
         hass.config_entries.async_update_entry(entry, options={"ev_ramp_rate_amps": 2})
         await run.after(going_away.RECHECK_DELAY_S + 1)
-        assert run.checks == 4 and _issue(hass) is None
+        assert run.checks == 5 and _issue(hass) is None
     finally:
         run.unload()
 
