@@ -555,6 +555,7 @@ One decision per device per cycle. No write to a device.
 | `coordinator/ev_availability.py` | Is this car available to charge? |
 | `coordinator/ev_phases.py` | The phase model; pure (#804) |
 | `coordinator/peak_guard.py` | The 15-minute peak slot budget (#864) |
+| `coordinator/own_step.py` | SEM's own current step until the charger's reading shows it (#1580) |
 | `coordinator/export_guard.py` | The export limit at the meter: hysteresis and refusal (#955) |
 | `coordinator/dear_hold.py` | Tracks the facts for keeping the battery through a one-price day: cheap rate now, when it ends, the sun before then (#1362) |
 | `coordinator/save_for_dear.py` | Tracks from which price a battery too small for every hour until the sun refills it is spent; cheaper hours are saved (#1506) |

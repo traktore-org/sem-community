@@ -53,6 +53,8 @@ from custom_components.solar_energy_management.coordinator.sensor_reader import 
     SensorReader,
 )
 
+from .ast_contracts import _tree_of, call_kwargs, calls
+
 CID = "ev_charger"
 VOLT = 230.0
 HOUSE_W = 1300.0
@@ -275,10 +277,12 @@ class TestTheGuardReadsIt:
         assert other.power.own_step_w == 0.0
 
     def test_the_fleet_state_carries_it(self):
-        from pathlib import Path
-        src = (Path(__file__).resolve().parent.parent / "coordinator"
-               / "coordinator.py").read_text(encoding="utf-8")
-        assert "own_step_w=_own_step_by_charger(self, power" in src
+        from custom_components.solar_energy_management.coordinator.coordinator import (
+            SEMCoordinator,
+        )
+        fn = SEMCoordinator._build_fleet_cycle_state
+        assert calls(fn, "_own_step_by_charger")
+        assert any("own_step_w" in kw for kw in call_kwargs(fn, "FleetCycleState"))
 
 
 class _Coord:
@@ -336,12 +340,18 @@ class TestTheBatteryReadsTheSameHouse:
         assert house_without_own_step_w(100.0, {CID: 460.0}) == 0.0
 
     def test_the_battery_cycle_reads_it(self):
-        from pathlib import Path
-        src = (Path(__file__).resolve().parent.parent / "coordinator"
-               / "battery_cycle.py").read_text(encoding="utf-8")
-        assert "house_without_own_step_w(" in src
-        assert "home_consumption_w=_house_w" in src
-        assert "home_w=_house_w" in src
+        import ast
+
+        from custom_components.solar_energy_management.coordinator.battery_cycle import (
+            BatteryCycleMixin,
+        )
+        fn = BatteryCycleMixin._run_battery_pipeline
+        assert calls(fn, "house_without_own_step_w")
+        # both houses the battery decisions read are that one figure
+        fed = {k.arg for n in ast.walk(_tree_of(fn)) if isinstance(n, ast.Call)
+               for k in n.keywords
+               if isinstance(k.value, ast.Name) and k.value.id == "_house_w"}
+        assert {"home_w", "home_consumption_w"} <= fed, fed
 
 
 @pytest.mark.unit
