@@ -140,3 +140,46 @@ async def test_the_schema_refuses_a_property_nobody_knows(hass):
         with pytest.raises(vol.Invalid):
             await _set(hass, unknown, "1")
     registry.async_update_device_goal.assert_not_awaited()
+
+
+# ── the one-call registration, the sibling action ────────────────────────
+
+#: every goal field ``register_surplus_device`` takes, with a value it accepts
+AT_REGISTRATION = {
+    "daily_min_runtime_min": 30, "top_up_policy": "cheap_hours",
+    "stop_entity": "sensor.pool_temp", "stop_at": 28,
+    "daily_max_runtime_min": 240, "battery_assist_enabled": True,
+    "battery_eligible_overnight": False, "schedule_entity": "schedule.pool",
+    "schedule_mode": "surplus", "phase": "L2",
+}
+
+
+def test_the_table_of_these_tests_is_the_actions_own():
+    assert {str(field) for field in sem._register_goal_schema()} == set(AT_REGISTRATION)
+
+
+async def test_registration_stores_every_goal_field_its_schema_takes(hass):
+    """The handler read its goal names from a list of its own. A field in
+    the schema and not in that list was taken and silently dropped."""
+    sem_ = await running_sem(hass)
+    registry = sem_.coordinator._device_registry = registry_stand_in()
+    registry.async_register_service_device.return_value = {"device_id": "pool"}
+
+    await call(hass, "register_surplus_device", {
+        "device_id": "pool", "entity_id": "switch.pool", **AT_REGISTRATION})
+
+    registry.seed_goals.assert_called_once()
+    device_id, stored = registry.seed_goals.call_args.args
+    assert device_id == "pool" and set(stored) == set(AT_REGISTRATION)
+    assert stored["schedule_entity"] == "schedule.pool"
+    assert stored["schedule_mode"] == "surplus" and stored["phase"] == "L2"
+
+
+@pytest.mark.parametrize("field", ["comfort_entity", "tariff_rate", "colour"])
+async def test_registration_refuses_a_field_its_schema_does_not_take(hass, field):
+    sem_ = await running_sem(hass)
+    registry = sem_.coordinator._device_registry = registry_stand_in()
+    with pytest.raises(vol.Invalid):
+        await call(hass, "register_surplus_device", {
+            "device_id": "pool", "entity_id": "switch.pool", field: "sensor.x"})
+    registry.seed_goals.assert_not_called()

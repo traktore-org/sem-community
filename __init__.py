@@ -4816,6 +4816,39 @@ def _device_goal_properties() -> tuple[str, ...]:
     return tuple(UnifiedDeviceRegistry.ACTION_GOAL_PROPERTIES)
 
 
+def _register_goal_schema() -> dict[Any, Any]:
+    """(#1586) The goal fields ``register_surplus_device`` takes, each with
+    its check. The action's schema and its handler both read this table: a
+    field in one and not in the other was either refused by Home Assistant
+    or taken and dropped.
+    """
+    return {
+        vol.Optional("daily_min_runtime_min"): vol.All(
+            vol.Coerce(float), vol.Range(min=0, max=1440)
+        ),
+        vol.Optional("top_up_policy"): vol.In(
+            ["solar_only", "cheap_hours"]
+        ),
+        vol.Optional("stop_entity"): cv.string,
+        vol.Optional("stop_at"): vol.Coerce(float),
+        # (#620) max cap + battery tiers
+        vol.Optional("daily_max_runtime_min"): vol.All(
+            vol.Coerce(float), vol.Range(min=0, max=1440)
+        ),
+        vol.Optional("battery_assist_enabled"): cv.boolean,
+        vol.Optional("battery_eligible_overnight"): cv.boolean,
+        # (#1020) a Schedule helper that sets the mode while it is on
+        vol.Optional("schedule_entity"): vol.Any(
+            "", vol.All(cv.string, vol.Match(r"^schedule\."))),
+        vol.Optional("schedule_mode"): vol.In(
+            ["", "off", "peak_only", "surplus"]),
+        # (#1048) the supply phase the load sits on
+        vol.Optional("phase"): vol.In(
+            ["L1", "L2", "L3", "3ph", "unknown"]
+        ),
+    }
+
+
 def device_config_properties() -> tuple[str, ...]:
     """(#1586) Every property the ``update_device_config`` action takes.
 
@@ -6593,21 +6626,11 @@ async def _async_register_phase_services(hass: HomeAssistant) -> None:
             "hvac_mode": call.data.get("hvac_mode", "cool"),
             "target_temperature": call.data.get("target_temperature"),
         }
+        # (#1586) the goal fields of this action's own schema, read from it:
+        # a field the schema takes is never dropped here
         goal_fields = {
             k: call.data[k]
-            for k in (
-                "daily_min_runtime_min", "top_up_policy",
-                "stop_entity", "stop_at",
-                # (#620) max cap + battery tiers
-                "daily_max_runtime_min", "battery_assist_enabled",
-                "battery_eligible_overnight",
-                # (#705) thermal comfort band
-                "comfort_entity", "comfort_target", "comfort_offset", "comfort_limit",
-                # (#1020) a Schedule helper that sets the mode while on
-                "schedule_entity", "schedule_mode",
-                # (#1048) the supply phase
-                "phase",
-            )
+            for k in (str(field) for field in _register_goal_schema())
             if k in call.data
         }
         registry = getattr(coordinator, "_device_registry", None)
@@ -6668,31 +6691,8 @@ async def _async_register_phase_services(hass: HomeAssistant) -> None:
             ),
             vol.Optional("target_temperature"): vol.Coerce(float),
             # (#559) goal engine — grounded core (runtime target + policy)
-            vol.Optional("daily_min_runtime_min"): vol.All(
-                vol.Coerce(float), vol.Range(min=0, max=1440)
-            ),
-            vol.Optional("top_up_policy"): vol.In(
-                ["solar_only", "cheap_hours"]
-            ),
-            vol.Optional("stop_entity"): cv.string,
-            vol.Optional("stop_at"): vol.Coerce(float),
-            # (#620) max cap + battery tiers — must be in the schema too, else
-            # voluptuous rejects them as extra keys (400) even though the
-            # handler reads them into goal_fields.
-            vol.Optional("daily_max_runtime_min"): vol.All(
-                vol.Coerce(float), vol.Range(min=0, max=1440)
-            ),
-            vol.Optional("battery_assist_enabled"): cv.boolean,
-            vol.Optional("battery_eligible_overnight"): cv.boolean,
-            # (#1020) a Schedule helper that sets the mode while it is on
-            vol.Optional("schedule_entity"): vol.Any(
-                "", vol.All(cv.string, vol.Match(r"^schedule\."))),
-            vol.Optional("schedule_mode"): vol.In(
-                ["", "off", "peak_only", "surplus"]),
-            # (#1048) the supply phase the load sits on
-            vol.Optional("phase"): vol.In(
-                ["L1", "L2", "L3", "3ph", "unknown"]
-            ),
+            # the goal fields: one table for the schema and the handler
+            **_register_goal_schema(),
         }),
         supports_response=SupportsResponse.OPTIONAL,
     )
