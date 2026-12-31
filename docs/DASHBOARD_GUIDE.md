@@ -325,7 +325,7 @@ The service `solar_energy_management.generate_dashboard` still takes
 - SEM's own text follows the user's Home Assistant profile language.
 - Section titles that are built once follow the system language. Build the
   dashboard again after you change the system language.
-- SEM supports 16 languages. Simplified Chinese is `zh`.
+- SEM supports 16 languages. Simplified Chinese is `zh`. Norwegian is `nb`, as in Home Assistant.
 
 ---
 

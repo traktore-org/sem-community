@@ -127,9 +127,9 @@ looks for these roles:
 - **A companion device** — an installation or site device next to a
   charger belongs to it and is not reported as unknown hardware.
 
-What SEM finds shows in the hardware report (Diagnose). For now it is a
-report only: nothing is set up by itself, and you add the charger by hand
-with the entities the report names.
+What SEM finds shows under **System › Hardware**. When SEM knows the
+current control, press **Add this charger**; it fills the fields. Check
+them after.
 
 
 ## Upgrading a row to *tested live*

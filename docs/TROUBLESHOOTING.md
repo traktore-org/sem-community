@@ -169,6 +169,8 @@ SEM removes sensors, features and actions that nothing in SEM uses. One release 
 
 SEM does not see a template sensor written in YAML, or an automation Home Assistant has not loaded. Check those by hand.
 
+**Changed in 2.4.** Chargers, battery, inverter and heat pump each have their own device. Entity ids stay. Shown names lost the "SEM" prefix, so a voice command or a card that used an old name must change.
+
 **Removed in 2.4.** An automation, a script or a dashboard of yours that used one of these must change.
 
 | Feature | Use instead |
@@ -483,6 +485,12 @@ SEM sends the old mode only while the house buys from the grid and the battery g
 **Symptom:** No battery, but **Sun + tariff** charges at once.
 
 **Fix:** Update SEM. A battery platform of **Generic** alone no longer counts as a battery.
+
+### The battery card says SEM cannot sell
+
+**Symptom:** The battery card or the Plan says "SEM cannot sell", and no sale is planned.
+
+**Fix:** Set **How SEM sends the power value** in `System › Battery rules` to the option the card names. If no entity is set, pick the **Forcible-discharge power entity** first.
 
 ### The inverter refuses forced discharge
 

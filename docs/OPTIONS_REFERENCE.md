@@ -10,8 +10,8 @@ Configure**, page by page. One line each.
 - A field that is on several pages is listed once, on its first page.
 - Some pages show only when they apply to your home.
 - A few settings are not in this dialog. Set them on the dashboard: watch
-  only, the hot water temperatures, the minimum solar power, and the two
-  sensors of a grid meter that has one for import and one for export.
+  only, the hot water temperatures, and the two sensors of a grid meter
+  that has one for import and one for export.
 
 ## EV charger (first charger)
 

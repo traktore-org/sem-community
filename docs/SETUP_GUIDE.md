@@ -223,7 +223,7 @@ SEM fills in what your charger's integration offers. Check each value. A field S
 | **Power sensor** | Charging power in watts. |
 | **Car charge level sensor** | Optional. The car's own charge in percent. |
 
-Some fields are set only in **Settings › Devices & services › SEM › Configure**: `ev_charger_service`, `ev_charger_service_entity_id`, `ev_charging_sensor`, `ev_current_sensor`, `ev_total_energy_sensor` and `vehicle_range_entity`.
+Some fields are set only in **Settings › Devices & services › Solar Energy Management › Configure**: `ev_charger_service`, `ev_charger_service_entity_id`, `ev_charging_sensor`, `ev_current_sensor`, `ev_total_energy_sensor` and `vehicle_range_entity`.
 
 ### Charge modes
 

@@ -1,6 +1,6 @@
 # EV charging: how SEM decides
 
-![Charger on the Devices screen: one Charge mode selector](images/sem_next_devices.png)
+![The Devices screen](images/sem_next_devices.png)
 
 SEM decides for each charger every 10 seconds. You set the behaviour with one
 **Charge mode** per charger, on the **Devices** screen. The other settings are
@@ -215,7 +215,7 @@ minutes. Both are judged over a window, not a timer: a reading that
 flickers cannot keep a session alive.
 
 A session also ends with the charge mode, at night, with any charge the sun
-does not fund (a night block, a deadline, Start now), and one minimum block
+does not fund (a night block, a deadline, Charge now), and one minimum block
 after the end of its plan block.
 
 A new plan may move the block: a running session keeps going when
