@@ -17,6 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - 🐛 **A Huawei charge or sale stopped outside SEM no longer shows as running** (#1579). SEM reads the battery's own status and sends it again.
 - 🐛 **A battery sale or charge on a number set outside SEM no longer shows as running** (#1581). SEM reads the number and sends it again.
 - 🐛 **A full car on a go-e no longer reads as charging** (#1577). SEM took "Car connected" for the charge. It is the plug now.
+- 🐛 **A car under a peak limit no longer jumps between 6 A and 8 A** (#1580). SEM took the car's own raise for house load.
 
 # [2.4.0-beta.24] — 30.12.2026
 

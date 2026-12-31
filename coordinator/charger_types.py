@@ -144,6 +144,12 @@ class ChargerPower:
     (``power_w`` is the median). A car that starts by itself shows here one
     cycle before it shows in ``power_w``. None: no raw read (dark, or a
     caller that does not say) — then ``power_w`` decides, as before."""
+    own_step_w: float = 0.0
+    """(#1580) Watts of SEM's own last current step that the grid meter
+    already shows and ``power_w`` does not yet (the median, the charger's
+    poll): positive after a raise, negative after a cut. ``power_w +
+    own_step_w`` is the car's draw on the meter's clock. 0 = nothing in
+    flight, as before (``coordinator/own_step.py``)."""
 
     @property
     def car_absent(self) -> bool:
@@ -1221,6 +1227,13 @@ class FleetCycleState:
     #: and the floor it may draw the pack down to. Never persisted.
     boost_charger_id: Optional[str] = None
     boost_floor_soc: Optional[float] = None
+    #: (#1580) charger id → watts of SEM's own last current step the meter
+    #: shows and the charger's reading not yet (``ChargerPower.own_step_w``).
+    #: A charger not here has nothing in flight.
+    own_step_w: "Mapping[str, float]" = field(default_factory=dict)
+    #: (#1580) watts of those steps sitting in this cycle's house figure
+    #: (``own_step.house_shift_w``): 0 while that figure is a hold.
+    house_own_step_w: float = 0.0
 
 
 @dataclass(frozen=True)

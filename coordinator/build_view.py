@@ -24,6 +24,7 @@ from .ev_availability import (
     charger_power_known, charger_power_raw_w, charger_state, has_plug_sensor,
 )
 from .home_battery_size import saved_home_size
+from .own_step import house_without_own_step_w  # (#1580)
 from .plan_verdict import NO_OPINION, PlanVerdict
 
 if TYPE_CHECKING:  # pragma: no cover — type-only
@@ -187,6 +188,9 @@ def build_charger_view(
         power_known=charger_power_known(charger_id, power_reading),
         # (#1425) the read the median has not followed yet
         power_raw_w=charger_power_raw_w(charger_id, power_reading),
+        # (#1580) SEM's own step the meter shows and the reading not yet
+        own_step_w=float((getattr(fleet_state, "own_step_w", None) or {})
+                         .get(charger_id, 0.0) or 0.0),
     )
 
     ce = ChargerEnergy(charger_id=charger_id, day_kwh=daily_ev_kwh)
@@ -222,7 +226,10 @@ def build_charger_view(
         # (#1025) the battery boost rides the same one-place thread
         boost_charger_id=getattr(fleet_state, "boost_charger_id", None),
         boost_floor_soc=getattr(fleet_state, "boost_floor_soc", None),
-        home_w=float(getattr(power_reading, "home_consumption_power", 0.0) or 0.0),
+        # (#1580) the house without the cars' own steps their readings trail
+        home_w=house_without_own_step_w(
+            float(getattr(power_reading, "home_consumption_power", 0.0) or 0.0),
+            getattr(fleet_state, "house_own_step_w", 0.0)),
         battery_charge_w=float(getattr(power_reading, "battery_charge_power", 0.0) or 0.0),
         battery_discharge_w=float(getattr(power_reading, "battery_discharge_power", 0.0) or 0.0),
         battery_soc=float(getattr(power_reading, "battery_soc", 0.0) or 0.0),

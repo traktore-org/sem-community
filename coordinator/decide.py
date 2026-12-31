@@ -1694,7 +1694,13 @@ def clamp_to_peak_slot(result: ChargerDecision, view: ChargerView) -> Any:
     # the guard ratchets its own offer to zero cycle over cycle. Only the
     # grid-fed share can be credited (solar-covered draw never touched the
     # meter).
-    _this_w = float(getattr(view.power, "power_w", 0.0) or 0.0)
+    # (#1580) …on the meter's clock. Right after SEM changes the current the
+    # meter already carries the new draw, and the charger's reading (median
+    # of three, the charger's own poll) the old one: read as is, the car's
+    # own raise looked like the house, the clamp took it back at once, and
+    # the car went 6 ↔ 8 A every 40 s. ``own_step_w`` is that unseen part.
+    _this_w = max(0.0, float(getattr(view.power, "power_w", 0.0) or 0.0)
+                  + float(getattr(view.power, "own_step_w", 0.0) or 0.0))
     if getattr(view.fleet, "grid_import_known", True):
         _others_w = max(0.0, float(view.fleet.grid_import_w)
                         - min(_this_w, float(view.fleet.grid_import_w)))
