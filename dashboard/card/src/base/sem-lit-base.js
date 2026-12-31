@@ -12,8 +12,8 @@
 import { LitElement, html, css, svg, nothing } from 'lit';
 import { semTheme } from './sem-shared.js';
 import { stateLabel } from '../util/state-label.js';
-import { allOut, readNumber } from '../util/missing-value.js';
-import { powerW } from '../util/units.js';
+import { allOut } from '../util/missing-value.js';
+import { powerW, readValue } from '../util/units.js';
 
 export { html, css, svg, nothing };
 
@@ -192,11 +192,12 @@ export class SEMLitBase extends LitElement {
 
     // ── Entity state readers ──
     // (#1200) null for a sensor that is out or gives no number, so a card
-    // prints "—", not 0. A sum that wants 0 passes it.
+    // prints "—", not 0. A sum that wants 0 passes it. (#1590) A sensor's
+    // energy in kWh by its unit (util/units.js readValue).
     _state(entityId, fallback = null) {
         const frozen = this._frozenEntities[entityId];
         if (frozen) return frozen.value;
-        return readNumber(this._hass?.states[entityId]) ?? fallback;
+        return readValue(entityId, this._hass?.states[entityId]) ?? fallback;
     }
 
     // (#1584) A power sensor in watts by its unit (util/units.js), or the

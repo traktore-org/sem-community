@@ -15,8 +15,7 @@
  */
 
 import { SEMLitBase, html, css, svg, nothing } from './sem-lit-base.js';
-import { readNumber } from '../util/missing-value.js';
-import { powerW } from '../util/units.js';
+import { powerW, readValue } from '../util/units.js';
 import { fill } from '../util/next-lead.js';
 import { plainReason } from '../util/why-rows.js';
 import { batterySentence } from '../util/next-battery-line.js';
@@ -542,7 +541,8 @@ export class SEMNextBase extends SEMLitBase {
 
     // ── readers ──
     _has(id) { return !!this._hass?.states?.[id]; }
-    _num(id) { return readNumber(this._hass?.states[id]); }
+    // (#1590) a sensor's energy in kWh by its unit; any other number as given
+    _num(id) { return readValue(id, this._hass?.states[id]); }
     _str(id) {
         const e = this._hass?.states[id];
         return (e && e.state !== 'unavailable' && e.state !== 'unknown') ? e.state : '';
