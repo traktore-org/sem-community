@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import copy
 import logging
+import time
 from abc import ABC, abstractmethod
 from typing import Optional, Any, TYPE_CHECKING, cast
 
@@ -32,6 +33,24 @@ if TYPE_CHECKING:
     from homeassistant.core import HomeAssistant
 
 _LOGGER = logging.getLogger(__name__)
+
+
+def state_read_at(st: Any) -> Optional[float]:
+    """(#1579, #1581) When Home Assistant last took a reading of ``st``
+    (wall clock, s): ``last_reported`` moves on every read, ``last_updated``
+    only on a change. None: no time known. A naive time is read as UTC, as
+    Home Assistant's own are (the #915 rule): read as local, a fresh reading
+    could look older than a write."""
+    stamp = getattr(st, "last_reported", None) or getattr(st, "last_updated", None)
+    if stamp is None:
+        return None
+    try:
+        if getattr(stamp, "tzinfo", 0) is None:
+            import datetime as _dt
+            stamp = stamp.replace(tzinfo=_dt.timezone.utc)
+        return float(stamp.timestamp())
+    except Exception:  # noqa: BLE001 — no time: not known
+        return None
 
 
 def export_recipe_well_formed(recipe: dict[str, Any]) -> bool:
@@ -297,6 +316,22 @@ class BatteryControlAdapter(ABC):
     #: (#1571) The last setpoint write was refused because the entity's
     #: range does not take its sign: the text that says so, else "".
     _sign_cut_refused: str = ""
+    #: (#1581) When SEM's last write to the sale power entity landed (wall
+    #: clock, s, taken after the call). A reading of the entity from before
+    #: it, or inside ``_WRITE_GRACE_S`` after it, says nothing about it.
+    _setpoint_sent_at: "Optional[float]" = None
+    #: (#1581) The text when this cycle's setpoint write waits: the entity
+    #: showed another value than SEM's last write, and the next send waits
+    #: (``EndedWait``). ``""``: it does not wait. Reset by every write and,
+    #: by the pipeline, each cycle.
+    _setpoint_waits: str = ""
+    _setpoint_ends: Any = None
+    #: (#1581) the value the entity did not keep last (SEM's sign): the
+    #: wait holds back only the same op, not the other direction
+    _setpoint_ended_w: "Optional[float]" = None
+    #: (#1581) How long a direction select SEM wrote may not show the
+    #: direction before SEM writes it again.
+    DIRECTION_RETRY_S: float = 60.0
 
     def sale_setpoint_entity(self) -> str:
         """(#1182) The sale power entity this adapter's commands write, or
@@ -952,8 +987,9 @@ class BatteryControlAdapter(ABC):
             self._last_error = None
             self._last_intent = BatteryIntent.FORCE_DISCHARGE
         else:
-            # (#1571) a sale the sign setting cut keeps its own text
-            self._last_error = (self._sign_cut_refused
+            # (#1571) a sale the sign setting cut keeps its own text;
+            # (#1581) so does one that waits
+            self._last_error = (self._sign_cut_refused or self._setpoint_waits
                                 or "write_force_discharge failed")
 
     async def command_stop_force_discharge(self) -> Any:
@@ -1390,15 +1426,24 @@ class BatteryControlAdapter(ABC):
             else "battery_direction_charge_value")
             or ("discharge" if watts > 0 else "charge")))
         st = self._hass.states.get(ent)
-        if st is not None and str(getattr(st, "state", "")) == want:
-            return True
         sent = getattr(self, "_direction_sent", None)
         if sent is None:
             self._direction_sent: dict[Any, Any]
             sent = self._direction_sent = {}
+        if st is not None and str(getattr(st, "state", "")) == want:
+            # (#1581) it shows: nothing of SEM's is out. A later change
+            # (the app, a device restart) is written again.
+            sent.pop(ent, None)
+            return True
         if not self._select_takes(ent, want):           # (#1544)
             return False
-        if sent.get(ent) != want:
+        # (#1581, class 97) Before, SEM wrote each direction once and then
+        # waited for ever: a write the select did not keep was never sent
+        # again. Now it goes out again after DIRECTION_RETRY_S.
+        now = time.monotonic()
+        last = sent.get(ent)
+        if (not isinstance(last, tuple) or last[0] != want
+                or now - last[1] >= self.DIRECTION_RETRY_S):
             try:
                 await self._hass.services.async_call(
                     "select", "select_option",
@@ -1407,9 +1452,107 @@ class BatteryControlAdapter(ABC):
             except Exception as exc:  # noqa: BLE001
                 self._last_error = f"direction select write failed: {exc}"
                 return False
-            sent[ent] = want
+            sent[ent] = (want, now)
         self._last_error = f"waiting for {ent} to read {want}"
         return False
+
+    def _direction_shown(self) -> "Optional[float]":
+        """(#1581) ``direction_select`` only: the sign the direction select
+        shows: 1.0 discharge, -1.0 charge, 0.0 another option (the number
+        then moves nothing). None: no select, or not readable."""
+        ent = str(self._config.get("battery_power_direction_entity") or "")
+        st = self._hass.states.get(ent) if ent else None
+        cur = str(getattr(st, "state", "") or "") if st is not None else ""
+        if cur in ("", "unknown", "unavailable"):
+            return None
+        for sign, key, default in (
+                (1.0, "battery_direction_discharge_value", "discharge"),
+                (-1.0, "battery_direction_charge_value", "charge")):
+            if cur == listed_option(self._hass, ent,
+                                    str(self._config.get(key) or default)):
+                return sign
+        return 0.0
+
+    def _setpoint_shown_w(self, since: "Optional[float]") -> "Optional[float]":
+        """(#1581) What the sale power entity shows now, in SEM's watts and
+        sign (+ sells, - charges), through the same scale and sign setting
+        the write uses. None: not readable, not a power unit, or (``since``,
+        wall clock) not read again after that time."""
+        ent = self._force_discharge_entity
+        st = self._hass.states.get(ent) if ent else None
+        if st is None:
+            return None
+        if since is not None:
+            at = state_read_at(st)
+            if at is None or at <= since:
+                return None
+        from ..power_control import native_power_scale
+        from ..units import finite_float
+        scale = native_power_scale(self._hass, ent)
+        if scale is None or scale <= 0:
+            return None
+        try:
+            wire = finite_float(getattr(st, "state", None)) * scale
+        except (TypeError, ValueError):
+            return None
+        if self._setpoint_model() != "direction_select":
+            return self._setpoint_from_wire(wire, 1.0)
+        sign = self._direction_shown()
+        return None if sign is None else sign * abs(wire)
+
+    def _setpoint_tolerance_w(self) -> float:
+        """(#1581) How far the entity's value may be from SEM's and still
+        be SEM's: the 100 W of the same-value skip, or one step of the
+        entity when that is more (a number in whole kW cannot hold 2.5)."""
+        from ..power_control import native_power_scale
+        from ..units import finite_float
+        ent = self._force_discharge_entity
+        st = self._hass.states.get(ent) if ent else None
+        attrs = getattr(st, "attributes", None) if st is not None else None
+        try:
+            step = finite_float((attrs or {}).get("step"))
+            scale = native_power_scale(self._hass, ent) or 0.0
+        except (TypeError, ValueError, AttributeError):
+            return 100.0
+        return max(100.0, abs(step) * float(scale))
+
+    def _setpoint_end_wait(self) -> Any:
+        if self._setpoint_ends is None:
+            from .force_charge import EndedWait
+            self._setpoint_ends = EndedWait()
+        return self._setpoint_ends
+
+    def _setpoint_left_outside(self) -> bool:
+        """(#1581, class 97) SEM's last write to the sale power entity was
+        a sale or a charge, and the entity, read after it, shows another
+        value: it was set outside SEM (an app, a device restart). Before,
+        the same-value skip compared only with SEM's own record, so SEM
+        showed the sale and never wrote it again. Now SEM's record goes, the
+        sale or charge is not shown, and the caller writes again.
+
+        A record of 0 W is left alone: SEM sells and charges nothing there,
+        and a value set by hand is the user's (the #936 rule)."""
+        record = self._last_force_discharge_w
+        sent_at = self._setpoint_sent_at
+        if record is None or abs(record) < 100.0 or sent_at is None:
+            return False
+        shown = self._setpoint_shown_w(sent_at + self._WRITE_GRACE_S)
+        if shown is None or abs(shown - record) < self._setpoint_tolerance_w():
+            return False
+        self._last_force_discharge_w = None
+        self._setpoint_ended_w = record
+        lost = (BatteryIntent.FORCE_DISCHARGE if record > 0
+                else BatteryIntent.FORCE_CHARGE)
+        if self._last_intent is lost:
+            self._last_intent = None        # nothing of SEM's runs there
+        wait = self._setpoint_end_wait()
+        secs = wait.ended(time.monotonic())
+        _LOGGER.log(
+            logging.WARNING if wait.ends == 1 else logging.DEBUG,
+            "Battery: %s shows %.0f W, not the %.0f W SEM sent (set in an "
+            "app, or a device restart) — SEM sends it again in %.0f s (#1581)",
+            self._force_discharge_entity, shown, record, secs)
+        return True
 
     def _setpoint_is_inert(self) -> bool:
         """(#1005) True when the power setpoint controls nothing right now.
@@ -1447,6 +1590,7 @@ class BatteryControlAdapter(ABC):
         """
         if self._setpoint_is_inert():
             self._last_force_discharge_w = None
+            self._setpoint_end_wait().reset()   # (#1581) the block is over
             return True
         return await self._write_force_discharge(0.0)
 
@@ -1464,6 +1608,7 @@ class BatteryControlAdapter(ABC):
         an exception from the HA service call. Callers must check the
         return value and NOT record intent when False (#589)."""
         self._sign_cut_refused = ""
+        self._setpoint_waits = ""
         if not self._force_discharge_entity:
             return True  # no-op needed — benign success
         if self._setpoint_writer is not None:
@@ -1586,10 +1731,33 @@ class BatteryControlAdapter(ABC):
         # so without anyone watching the log.
         # Skip when within 100 W of the last applied value — the 0→0 case
         # (the common NORMAL cycle) must not spam the bus.
+        # (#1581) …unless the entity, read after SEM's write, shows another
+        # value: it was set outside SEM, and SEM's record goes.
         if (self._last_force_discharge_w is not None
-                and abs(watts - self._last_force_discharge_w) < 100.0):
+                and abs(watts - self._last_force_discharge_w) < 100.0
+                and not self._setpoint_left_outside()):
             self._setpoint_spoke = True   # (#1182) the entity holds it
             return True  # de-dup skip — no write needed, treat as success
+        ended = self._setpoint_ended_w
+        if watts != 0 and ended is not None and (watts > 0) != (ended > 0):
+            self._setpoint_end_wait().reset()       # the other direction
+            self._setpoint_ended_w = None
+        if watts != 0 and self._setpoint_end_wait().left_s(time.monotonic()) > 0:
+            # (#1581) The entity left SEM's value more than once in this
+            # block: the next send waits (60 s, doubling to 15 min), so a
+            # device that drops the value at once is not written every
+            # cycle. Not the device's refusal: no strike. An entity that
+            # shows SEM's value again holds it. A stop (0 W) never waits.
+            shown = self._setpoint_shown_w(None)
+            if shown is not None and abs(shown - watts) < self._setpoint_tolerance_w():
+                self._last_force_discharge_w = watts
+                self._setpoint_spoke = True
+                return True
+            self._setpoint_waits = (
+                f"{self._force_discharge_entity} did not keep SEM's value — "
+                f"SEM sends it again in "
+                f"{self._setpoint_end_wait().left_s(time.monotonic()):.0f} s")
+            return False
         try:
             # Domain-aware: real-hardware setpoints are ``number.*`` (Huawei
             # forcible-discharge, Growatt/Sessy power numbers), but a user may
@@ -1610,7 +1778,13 @@ class BatteryControlAdapter(ABC):
                  "value": wire / scale},
                 blocking=True,
             )
+            before = self._last_force_discharge_w
             self._last_force_discharge_w = watts
+            # (#1581) after the call: a reading the integration took inside
+            # it may still be the old value
+            self._setpoint_sent_at = time.time()
+            if watts == 0 or (before is not None and abs(watts - before) >= 100.0):
+                self._setpoint_end_wait().reset()   # a new block
             self._setpoint_spoke = True   # (#1182) the write landed
             self._last_force_discharge_attempt_w = None
             if self._force_discharge_failures:

@@ -168,7 +168,7 @@ def shared_groups(rows: Iterable[tuple[Any, ...]]) -> list[Any]:
     return out
 
 
-def _set(adapter: Any, attr: str, value: bool | None) -> None:
+def _set(adapter: Any, attr: str, value: Any) -> None:
     try:
         setattr(adapter, attr, value)
     except Exception:  # noqa: BLE001 — a read-only stub is not a failure
@@ -249,6 +249,21 @@ def _drop_unsent_hold(adapter: Any) -> None:
         _set(adapter, "_last_intent", None)
 
 
+def _not_out(adapter: Any, why: str) -> None:
+    """(#1581) A sale or charge this battery held back for the writer did
+    not reach the entity: it is not shown as sent."""
+    withheld = getattr(adapter, "_setpoint_withheld", None)
+    if not withheld:
+        return
+    if withheld > 0:
+        _set(adapter, "_sale_sent", False)
+    lost = (BatteryIntent.FORCE_DISCHARGE if withheld > 0
+            else BatteryIntent.FORCE_CHARGE)
+    if getattr(adapter, "last_intent", None) is lost:
+        _set(adapter, "_last_intent", None)
+    _set(adapter, "_last_error", why)
+
+
 async def _settle_setpoint(ads: dict[str, Any], ranked: list[Any], record: Any) -> str:
     """(#1182) After the commands: the battery whose write the shared sale
     power entity holds. A writer whose command did not leave its value
@@ -257,6 +272,14 @@ async def _settle_setpoint(ads: dict[str, Any], ranked: list[Any], record: Any) 
     ``record`` is the entity's record before the commands: no write landed
     since, and a command may have set its own without one."""
     writer = ranked[0]
+    waits = getattr(ads[writer], "_setpoint_waits", "")
+    if waits and not getattr(ads[writer], "_setpoint_spoke", False):
+        # (#1581) The entity did not keep the writer's value, and its next
+        # send waits: no other battery writes it meanwhile, and a sale or
+        # charge held back for it did not go out either.
+        for cand in ranked[1:]:
+            _not_out(ads[cand], waits)
+        return cast(str, writer)
     if not getattr(ads[writer], "_setpoint_spoke", False):
         for cand in ranked[1:]:
             ad = ads[cand]
@@ -267,6 +290,8 @@ async def _settle_setpoint(ads: dict[str, Any], ranked: list[Any], record: Any) 
             # the same-value skip reads the entity's record, not one this
             # command set without a write (a stop can record 0 W first)
             _set(ad, "_last_force_discharge_w", record)
+            _set(ad, "_setpoint_sent_at",                       # (#1581)
+                 getattr(ads[ranked[0]], "_setpoint_sent_at", None))
             if withheld == 0.0:
                 ok = await ad._zero_setpoint()   # the #1005 door
                 if getattr(ad, "_stop_withheld", False):
@@ -389,6 +414,7 @@ async def actuate_batteries(
             _set(ad, "_sale_sent", False)
             _set(ad, "_limit_withheld", None)
             _set(ad, "_setpoint_spoke", False)
+            _set(ad, "_setpoint_waits", "")             # (#1581)
             _set(ad, "_setpoint_withheld", None)
             _set(ad, "_stop_withheld", False)
         for bid, ad, decision in ([r for r in rows if r[0] not in writers]
@@ -441,6 +467,8 @@ async def actuate_batteries(
             if bid != writer_id:
                 _set(ads[bid], "_last_force_discharge_w",
                      getattr(ads[writer_id], "_last_force_discharge_w", None))
+                _set(ads[bid], "_setpoint_sent_at",             # (#1581)
+                     getattr(ads[writer_id], "_setpoint_sent_at", None))
     if sale_writers is not None:
         sale_writers.update(
             {bid: w for bid, w in sp_effective.items() if bid != w})
