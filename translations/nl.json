@@ -2030,6 +2030,10 @@
       "title": "De kWh-tellers spreken {sensor} tegen",
       "description": "Al uren tonen de kWh-tellers het tegenovergestelde van wat **{sensor}** zegt. SEM verandert zelf niets.\n\nControleer in de **Energie-instellingen van Home Assistant** of de twee kWh-tellers niet verwisseld zijn. Toont SEM dit vermogen verkeerd om, tik dan onder Systeem › Wat SEM leest op **teken omkeren**.\n\nDeze melding verdwijnt zodra sensor en tellers overeenkomen."
     },
+    "sign_flip_disagrees": {
+      "title": "De kWh-tellers spreken je omkering van {sensor} tegen",
+      "description": "Je hebt **{sensor}** in SEM omgedraaid met **teken omkeren**. Al uren tonen de kWh-tellers het tegenovergestelde van wat SEM sindsdien leest. SEM verandert zelf niets.\n\nToont SEM dit vermogen verkeerd om, tik dan onder Systeem › Wat SEM leest nog een keer op **teken omkeren**. Toont SEM het goed, controleer dan in de **Energie-instellingen van Home Assistant** of de twee kWh-tellers niet verwisseld zijn.\n\nDeze melding verdwijnt zodra sensor en tellers overeenkomen."
+    },
     "charger_device_gone": {
       "title": "Lader {name}: apparaat ontbreekt",
       "description": "Home Assistant heeft het apparaat achter lader {name} niet meer. SEM kan hem niet aansturen. Verwijder de lader in SEM of voeg het apparaat opnieuw toe."

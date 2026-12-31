@@ -2030,6 +2030,10 @@
       "title": "Die kWh-Zähler widersprechen {sensor}",
       "description": "Seit Stunden zeigen die kWh-Zähler das Gegenteil von dem, was **{sensor}** sagt. SEM ändert von sich aus nichts.\n\nPrüfe in den **Energie-Einstellungen von Home Assistant**, ob die beiden kWh-Zähler vertauscht sind. Zeigt SEM diese Leistung verkehrt herum, tippe unter System › Was SEM liest auf **Vorzeichen umkehren**.\n\nDiese Meldung verschwindet, sobald Sensor und Zähler übereinstimmen."
     },
+    "sign_flip_disagrees": {
+      "title": "Die kWh-Zähler widersprechen deinem Umkehren von {sensor}",
+      "description": "Du hast **{sensor}** in SEM mit **Vorzeichen umkehren** gedreht. Seit Stunden zeigen die kWh-Zähler das Gegenteil von dem, was SEM seitdem liest. SEM ändert von sich aus nichts.\n\nZeigt SEM diese Leistung verkehrt herum, tippe unter System › Was SEM liest noch einmal auf **Vorzeichen umkehren**. Zeigt SEM sie richtig, prüfe in den **Energie-Einstellungen von Home Assistant**, ob die beiden kWh-Zähler vertauscht sind.\n\nDiese Meldung verschwindet, sobald Sensor und Zähler übereinstimmen."
+    },
     "charger_device_gone": {
       "title": "Ladegerät {name}: Gerät fehlt",
       "description": "Home Assistant kennt das Gerät hinter dem Ladegerät {name} nicht mehr. SEM kann es nicht steuern. Entferne das Ladegerät in SEM oder füge das Gerät wieder hinzu."

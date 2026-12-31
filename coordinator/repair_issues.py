@@ -380,6 +380,7 @@ _DOCS_ANCHORS = {
     "sign_sensors_swapped": _SIGN_DIRECTION_ANCHOR,
     "sign_declared_turned": _SIGN_DIRECTION_ANCHOR,
     "sign_learned_unsure": _SIGN_DIRECTION_ANCHOR,
+    "sign_flip_disagrees": _SIGN_DIRECTION_ANCHOR,
 }
 
 
@@ -595,8 +596,9 @@ def clear_unseen_power_row(hass: HomeAssistant, kind: str) -> None:
                       kind, e)
 
 
-#: (#1525) The four stories one sign Repair can tell.
+#: (#1525) The stories one sign Repair can tell.
 SIGN_DECLARED_DISAGREES = "sign_declared_disagrees"
+SIGN_FLIP_DISAGREES = "sign_flip_disagrees"
 SIGN_DECLARED_TURNED = "sign_declared_turned"
 SIGN_LEARNED_UNSURE = "sign_learned_unsure"
 SIGN_COUNTERS_WIN = "sign_counters_win"
@@ -620,6 +622,8 @@ def raise_sign_direction(hass: HomeAssistant, unit: str, story: str, *,
       settings say the opposite;
     * ``SIGN_SENSORS_SWAPPED``: either, for a battery set up per direction;
     * ``SIGN_DECLARED_TURNED``: the user turned it in SEM, against them;
+    * ``SIGN_FLIP_DISAGREES`` (#1593): the user turned it in SEM, and the
+      counters contradict the sign in use since;
     * ``SIGN_LEARNED_UNSURE``: nothing fixed is declared, and the counters
       contradict the sign in use.
 
@@ -633,6 +637,8 @@ def raise_sign_direction(hass: HomeAssistant, unit: str, story: str, *,
         _key = "sign_counters_win"
     elif story == SIGN_DECLARED_TURNED:
         _key = "sign_declared_turned"
+    elif story == SIGN_FLIP_DISAGREES:
+        _key = "sign_flip_disagrees"
     else:
         _key = "sign_learned_unsure"
     try:

@@ -2030,6 +2030,10 @@
       "title": "kWh-laskurit ovat eri mieltä kuin {sensor}",
       "description": "kWh-laskurit ovat tuntien ajan näyttäneet päinvastaista kuin **{sensor}**. SEM ei muuta mitään itse.\n\nTarkista **Home Assistantin Energia-asetuksista**, etteivät kaksi kWh-laskuria ole vaihtaneet paikkaa. Jos SEM näyttää tämän tehon väärin päin, napauta **käännä etumerkki** kohdassa Järjestelmä › Mitä SEM lukee.\n\nTämä viesti poistuu, kun anturi ja laskurit ovat samaa mieltä."
     },
+    "sign_flip_disagrees": {
+      "title": "kWh-laskurit ovat eri mieltä kuin kääntämäsi {sensor}",
+      "description": "Käänsit anturin **{sensor}** SEMissä toiminnolla **käännä etumerkki**. kWh-laskurit ovat tuntien ajan näyttäneet päinvastaista kuin mitä SEM on siitä lähtien lukenut. SEM ei muuta mitään itse.\n\nJos SEM näyttää tämän tehon väärin päin, napauta **käännä etumerkki** uudelleen kohdassa Järjestelmä › Mitä SEM lukee. Jos SEM näyttää sen oikein, tarkista **Home Assistantin Energia-asetuksista**, etteivät kaksi kWh-laskuria ole vaihtaneet paikkaa.\n\nTämä viesti poistuu, kun anturi ja laskurit ovat samaa mieltä."
+    },
     "charger_device_gone": {
       "title": "Laturi {name}: laite puuttuu",
       "description": "Home Assistantissa ei enää ole laturin {name} laitetta. SEM ei voi ohjata sitä. Poista laturi SEMistä tai lisää laite uudelleen."

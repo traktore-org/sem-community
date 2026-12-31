@@ -2030,6 +2030,10 @@
       "title": "Liczniki kWh nie zgadzają się z {sensor}",
       "description": "Od godzin liczniki kWh pokazują coś przeciwnego niż **{sensor}**. SEM sam niczego nie zmienia.\n\nSprawdź w **ustawieniach Energii w Home Assistant**, czy dwa liczniki kWh nie są zamienione. Jeśli SEM pokazuje tę moc odwrotnie, dotknij **odwróć znak** w System › Co czyta SEM.\n\nTen komunikat zniknie, gdy czujnik i liczniki będą zgodne."
     },
+    "sign_flip_disagrees": {
+      "title": "Liczniki kWh nie zgadzają się z odwróceniem {sensor}",
+      "description": "Odwróciłeś **{sensor}** w SEM za pomocą **odwróć znak**. Od godzin liczniki kWh pokazują coś przeciwnego niż to, co SEM od tego czasu czyta. SEM sam niczego nie zmienia.\n\nJeśli SEM pokazuje tę moc odwrotnie, dotknij ponownie **odwróć znak** w System › Co czyta SEM. Jeśli SEM pokazuje ją dobrze, sprawdź w **ustawieniach Energii w Home Assistant**, czy dwa liczniki kWh nie są zamienione.\n\nTen komunikat zniknie, gdy czujnik i liczniki będą zgodne."
+    },
     "charger_device_gone": {
       "title": "Ładowarka {name}: brak urządzenia",
       "description": "Home Assistant nie ma już urządzenia ładowarki {name}. SEM nie może nią sterować. Usuń ładowarkę w SEM albo dodaj urządzenie ponownie."

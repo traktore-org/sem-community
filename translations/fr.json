@@ -2030,6 +2030,10 @@
       "title": "Les compteurs kWh contredisent {sensor}",
       "description": "Depuis des heures, les compteurs kWh montrent le contraire de ce que dit **{sensor}**. SEM ne change rien de lui-même.\n\nVérifiez dans les **réglages Énergie de Home Assistant** que les deux compteurs kWh ne sont pas échangés. Si SEM affiche cette puissance à l'envers, touchez **inverser le signe** sous Système › Ce que SEM lit.\n\nCe message disparaît quand le capteur et les compteurs sont d'accord."
     },
+    "sign_flip_disagrees": {
+      "title": "Les compteurs kWh contredisent votre inversion de {sensor}",
+      "description": "Vous avez inversé **{sensor}** dans SEM avec **inverser le signe**. Depuis des heures, les compteurs kWh montrent le contraire de ce que SEM lit depuis. SEM ne change rien de lui-même.\n\nSi SEM affiche cette puissance à l'envers, touchez de nouveau **inverser le signe** sous Système › Ce que SEM lit. Si SEM l'affiche correctement, vérifiez dans les **réglages Énergie de Home Assistant** que les deux compteurs kWh ne sont pas échangés.\n\nCe message disparaît quand le capteur et les compteurs sont d'accord."
+    },
     "charger_device_gone": {
       "title": "Borne {name} : appareil introuvable",
       "description": "Home Assistant ne connaît plus l'appareil de la borne {name}. SEM ne peut pas la piloter. Supprimez la borne dans SEM ou ajoutez de nouveau l'appareil."

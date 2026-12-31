@@ -2030,6 +2030,10 @@
       "title": "Počítadla kWh nesouhlasí s {sensor}",
       "description": "Počítadla kWh už hodiny ukazují opak toho, co říká **{sensor}**. SEM sám nic nemění.\n\nZkontrolujte v **nastavení Energie v Home Assistant**, zda nejsou dvě počítadla kWh prohozená. Pokud SEM ukazuje tento výkon obráceně, klepněte na **obrátit znaménko** v Systém › Co SEM čte.\n\nTato zpráva zmizí, až se senzor a počítadla shodnou."
     },
+    "sign_flip_disagrees": {
+      "title": "Počítadla kWh nesouhlasí s vaším obrácením {sensor}",
+      "description": "V SEM jste obrátili **{sensor}** pomocí **obrátit znaménko**. Počítadla kWh už hodiny ukazují opak toho, co SEM od té doby čte. SEM sám nic nemění.\n\nPokud SEM ukazuje tento výkon obráceně, klepněte znovu na **obrátit znaménko** v Systém › Co SEM čte. Pokud jej SEM ukazuje správně, zkontrolujte v **nastavení Energie v Home Assistant**, zda nejsou dvě počítadla kWh prohozená.\n\nTato zpráva zmizí, až se senzor a počítadla shodnou."
+    },
     "charger_device_gone": {
       "title": "Nabíječka {name}: chybí zařízení",
       "description": "Home Assistant už nemá zařízení nabíječky {name}. SEM ji nemůže řídit. Odeberte nabíječku v SEM, nebo zařízení znovu přidejte."

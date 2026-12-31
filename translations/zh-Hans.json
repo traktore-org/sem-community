@@ -2030,6 +2030,10 @@
       "title": "kWh 计数器与 {sensor} 不一致",
       "description": "几个小时以来，kWh 计数器显示的与 **{sensor}** 说的相反。SEM 不会自行更改。\n\n请在 **Home Assistant 的能源设置** 中检查两个 kWh 计数器是否填反。如果 SEM 把这个功率显示反了，请在 系统 › SEM 读取的内容 下点 **翻转符号**。\n\n传感器与计数器一致后，此消息会消失。"
     },
+    "sign_flip_disagrees": {
+      "title": "kWh 计数器与您对 {sensor} 的翻转不一致",
+      "description": "您在 SEM 中用 **翻转符号** 翻转了 **{sensor}**。几个小时以来，kWh 计数器显示的与 SEM 此后读取的相反。SEM 不会自行更改。\n\n如果 SEM 把这个功率显示反了，请在 系统 › SEM 读取的内容 下再点一次 **翻转符号**。如果 SEM 显示正确，请在 **Home Assistant 的能源设置** 中检查两个 kWh 计数器是否填反。\n\n传感器与计数器一致后，此消息会消失。"
+    },
     "charger_device_gone": {
       "title": "充电桩 {name}：设备已不存在",
       "description": "Home Assistant 中已找不到充电桩 {name} 的设备。SEM 无法控制它。请在 SEM 中移除该充电桩，或重新添加设备。"

@@ -2030,6 +2030,10 @@
       "title": "kWh-tellerne motsier {sensor}",
       "description": "I flere timer har kWh-tellerne vist det motsatte av det **{sensor}** sier. SEM endrer ingenting selv.\n\nSjekk i **Energi-innstillingene i Home Assistant** at de to kWh-tellerne ikke er byttet om. Viser SEM denne effekten feil vei, trykk på **snu fortegn** under System › Hva SEM leser.\n\nDenne meldingen forsvinner når sensoren og tellerne stemmer overens."
     },
+    "sign_flip_disagrees": {
+      "title": "kWh-tellerne motsier at du snudde {sensor}",
+      "description": "Du har snudd **{sensor}** i SEM med **snu fortegn**. I flere timer har kWh-tellerne vist det motsatte av det SEM har lest siden. SEM endrer ingenting selv.\n\nViser SEM denne effekten feil vei, trykk på **snu fortegn** en gang til under System › Hva SEM leser. Viser SEM den riktig, sjekk i **Energi-innstillingene i Home Assistant** at de to kWh-tellerne ikke er byttet om.\n\nDenne meldingen forsvinner når sensoren og tellerne stemmer overens."
+    },
     "charger_device_gone": {
       "title": "Lader {name}: enheten mangler",
       "description": "Home Assistant har ikke lenger enheten bak laderen {name}. SEM kan ikke styre den. Fjern laderen i SEM, eller legg til enheten igjen."
