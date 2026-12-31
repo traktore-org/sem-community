@@ -54,7 +54,7 @@ from custom_components.solar_energy_management.coordinator.sensor_reader import 
     SensorReader,
 )
 
-from .ast_contracts import _tree_of, call_kwargs, calls
+from .ast_contracts import _tree_of, call_kwargs, calls, reads_flag
 
 CID = "ev_charger"
 VOLT = 230.0
@@ -285,6 +285,17 @@ class TestTheWatch:
         assert w.update(CID, now=t, setpoint_a=8, expected_w=8 * VOLT,
                         reading_w=6 * VOLT, house_w=None, tolerance_w=115.0) == 0.0
 
+    def test_a_step_opened_blind_still_ends_on_time(self):
+        w = OwnStepWatch()
+        t = self._steady(w, sp=6, reading=6 * VOLT)
+        w.update(CID, now=t, setpoint_a=8, expected_w=8 * VOLT,
+                 reading_w=6 * VOLT, house_w=None, tolerance_w=115.0)
+        assert w.in_flight(CID)
+        w.update(CID, now=t + OWN_STEP_MAX_S + 1, setpoint_a=8,
+                 expected_w=8 * VOLT, reading_w=6 * VOLT, house_w=None,
+                 tolerance_w=115.0)
+        assert not w.in_flight(CID)
+
     def test_no_setpoint_no_step(self):
         w = OwnStepWatch()
         t = self._steady(w)
@@ -319,6 +330,9 @@ class TestTheGuardReadsIt:
         )
         fn = SEMCoordinator._build_fleet_cycle_state
         assert calls(fn, "_own_step_by_charger") and calls(fn, "_house_shift_w")
+        assert all({"held", "clamped_w"} <= set(kw)
+                   for kw in call_kwargs(fn, "_house_shift_w"))
+        assert reads_flag(fn, "self", "_home_hold_active")
         assert any({"own_step_w", "house_own_step_w"} <= set(kw)
                    for kw in call_kwargs(fn, "FleetCycleState"))
 
@@ -377,6 +391,17 @@ class TestTheCoordinatorSide:
         got = own_step_by_charger(c, self._power(9 * VOLT, HOUSE_W + 11 * VOLT), 30.0)
         assert got == {CID: pytest.approx(2 * VOLT)}
 
+    def test_the_house_settings_size_a_charger_without_its_own(self):
+        # no ev_phases on the charger: the house's count, as build_view does
+        c = _Coord(6)
+        c._ev_charger_cfg = lambda cid: {"ev_min_current": 6}
+        c.config = {"ev_phases": 1, "ev_voltage": 230}
+        for i in range(3):
+            own_step_by_charger(c, self._power(6 * VOLT, HOUSE_W + 6 * VOLT), i * 10.0)
+        c._ev_devices[CID]._current_setpoint = 8
+        got = own_step_by_charger(c, self._power(6 * VOLT, HOUSE_W + 8 * VOLT), 30.0)
+        assert got == {CID: pytest.approx(2 * VOLT)}
+
     def test_two_chargers_never_claim_one_move_twice(self):
         # both step +2 A, only the first car follows: the meter moved 460 W,
         # and the second charger's watch must not take it as its own too
@@ -393,6 +418,24 @@ class TestTheCoordinatorSide:
         c._ev_devices["ev_charger_1"]._current_setpoint = 8
         got = own_step_by_charger(c, p(6 * VOLT, 6 * VOLT, HOUSE_W + 14 * VOLT), 30.0)
         assert sum(got.values()) == pytest.approx(2 * VOLT), got
+
+    def test_two_chargers_that_both_follow_both_keep_their_step(self):
+        # both step +2 A and both cars follow: the meter moved 920 W, which
+        # is both steps — not a house load past one step (second review)
+        c = _Coord(6)
+        c._ev_devices["ev_charger_1"] = SimpleNamespace(_current_setpoint=6)
+
+        def p(grid):
+            return SimpleNamespace(
+                ev_power_per_charger={CID: 6 * VOLT, "ev_charger_1": 6 * VOLT},
+                grid_import_power=grid, grid_power_unavailable=False)
+        for i in range(3):
+            own_step_by_charger(c, p(HOUSE_W + 12 * VOLT), i * 10.0)
+        c._ev_devices[CID]._current_setpoint = 8
+        c._ev_devices["ev_charger_1"]._current_setpoint = 8
+        got = own_step_by_charger(c, p(HOUSE_W + 16 * VOLT), 30.0)
+        assert got == {CID: pytest.approx(2 * VOLT),
+                       "ev_charger_1": pytest.approx(2 * VOLT)}
 
     def test_a_charger_with_no_reading_of_its_own_in_a_fleet_is_skipped(self):
         c = _Coord(6)
