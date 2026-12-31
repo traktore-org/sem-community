@@ -74,10 +74,15 @@ def build_diagnostics(coord: Any) -> Dict[str, Any]:
         }.get(_conf, "split-lowconf")  # type: ignore[arg-type]  # a None key gives the default
     else:
         out["diag_grid_mode"] = "combined"
-    # (#1215) what the learned lock does to this read: none on a pair
-    out["diag_grid_sign"] = (
-        "negated" if reader._grid_sign_inverted
-        and not reader.grid_read_is_pair() else "normal")
+    # (#1215) what the learned lock does to this read: none on a pair.
+    # (#1578) The read's own decision, so the user's flip and the option
+    # count too: the Grid sign row said "Normal" under a flip. Only a real
+    # True says negated (a test double answers anything).
+    try:
+        _grid_negates = getattr(reader.grid_sign_decision(), "negate", False) is True
+    except Exception:  # noqa: BLE001 — a diagnostics row never costs a cycle
+        _grid_negates = False
+    out["diag_grid_sign"] = "negated" if _grid_negates else "normal"
 
     # #588 — battery sign summary per bid (mirrors diag_grid_sign).
     # (#1215) …and a one-battery pair takes no lock: its sign is known, as
@@ -96,6 +101,15 @@ def build_diagnostics(coord: Any) -> Dict[str, Any]:
     if getattr(reader, "_battery_read_is_pair", False) is True:
         _bat_inverted[_fleet] = False
         _bat_detected[_fleet] = True
+    # (#1578) …and the user's flip on top, where the last read applied it.
+    # The Battery sign row said "Normal" while "flip sign" turned every
+    # reading over, so the user could not see that it was on.
+    # The flip is the user's word, not something still being learned.
+    _flips = getattr(reader, "_battery_read_flips", None)
+    if isinstance(_flips, frozenset):
+        for _bid in _flips:
+            _bat_inverted[_bid] = not _bat_inverted.get(_bid, False)
+            _bat_detected[_bid] = True
     out["diag_battery_sign"] = format_battery_sign_diag(
         _bat_inverted, _bat_detected)
 

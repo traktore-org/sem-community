@@ -623,6 +623,8 @@ class SensorReader:
         #: (#1210) The battery ids whose sign lock the last read applied
         #: (``_battery_lock_bids``); None before the first read.
         self._battery_read_locks: Optional[frozenset[str]] = None
+        #: (#1578) the batteries whose user flip the last read applied
+        self._battery_read_flips: Optional[frozenset[str]] = None
         self._pair_lock_said = False
         #: (#1294) the log lines that a meter's model sets the grid sign, and
         #: that a flip tapped against an old lock on it is not applied
@@ -1455,6 +1457,8 @@ class SensorReader:
         per_battery_mode = self._reads_per_battery(ed, readings)
         # (#1210) the locks this read applies, for the diagnostics sensor
         self._battery_read_locks = self._battery_lock_bids(ed, per_battery_mode)
+        # (#1578) …and the user flips it applies: the row says both
+        flips_read: set[str] = set()
 
         if per_battery_mode:
             from dataclasses import replace
@@ -1500,6 +1504,7 @@ class SensorReader:
                     if entity in flipped and bp is not None:
                         readings.batteries[f"b{idx + 1}"] = replace(
                             bp, power_w=-bp.power_w)
+                        flips_read.add(f"b{idx + 1}")
                 readings.battery_power = sum(
                     b.power_w for b in readings.batteries.values())
                 readings.calculate_derived()
@@ -1531,6 +1536,8 @@ class SensorReader:
                 self._negate_total(readings, "battery")
                 _negate_per_battery()
                 readings.calculate_derived()
+                flips_read.add(self._FLEET_BID)
+        self._battery_read_flips = frozenset(flips_read)
 
         # #589 — observe-only post-lock battery sign contradiction audit.
         # Runs here so the readings are final (all corrections applied, incl.
@@ -2370,7 +2377,8 @@ class SensorReader:
         """The audit instance for one battery id, created on first use (#647)."""
         audit = self._battery_sign_audits.get(bid)
         if audit is None:
-            audit = CounterCorrelationAudit()
+            # (#1578) a battery at rest says no direction
+            audit = CounterCorrelationAudit(held=HeldDirection.for_battery())
             self._battery_sign_audits[bid] = audit
         return audit
 
@@ -3761,7 +3769,11 @@ class SensorReader:
                     pass
             return self._battery_sign_inverted[bid]
 
-        track = self._battery_held.setdefault(bid, HeldDirection())
+        # (#1578) …and teaches no sign: below 100 W its standby use runs
+        # the counters while the power reads near 0, either way
+        track = self._battery_held.get(bid)
+        if track is None:
+            track = self._battery_held[bid] = HeldDirection.for_battery()
         # Read energy counter values
         charge_state = self.hass.states.get(charge_entity)
         discharge_state = self.hass.states.get(discharge_entity)
