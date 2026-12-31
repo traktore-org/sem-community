@@ -43,12 +43,14 @@ const table = (data) => hourTable(data, {}, AUGUST - 1, { solar: true });
 const month = (t) => periodView(t, { start: JULY, end: AUGUST }, AUGUST - 1, { tz: TZ });
 const sum = (id, skip = []) => { let s = 0; for (let t = JULY; t < AUGUST; t += HOUR) if (!skip.includes(t)) s += hourOf(t)[id]; return s; };
 
-test('the usual price: money per kWh over the rows that moved money and at least 0.1 kWh, without the steps that do not fit', () => {
+test('the usual price: money per kWh over the rows that moved money and at least 0.1 kWh, without the steps that do not fit, however many', () => {
     near(usualPrice([[0.6, 1], [0.1, 0.5], [-0.4, 2], [5, 0.05], [0, 3]]), 1.1 / 3.5);   // the small row and the row with no money say nothing
     near(usualPrice([[1, 1], [2, 1], [3, 1], [40, 1]]), 46 / 4);                          // 40 fits at 11.5
     // a broken step does not lift the price it is judged by: 0.3 per kWh, not 18
     const rows = Array.from({ length: 100 }, () => [0.3, 1]);
     near(usualPrice([...rows, [-1806.91, 0.5]]), 0.3);
+    // nor do two in a small table hide each other
+    near(usualPrice([...rows.slice(0, 30), [-1806.91, 0.5], [-1806.91, 0.5]]), 0.3);
     assert.equal(usualPrice([[1, 1], [2, 1]]), null);                                      // too few to tell
     assert.equal(usualPrice([]), null);
 });

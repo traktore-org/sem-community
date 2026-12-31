@@ -375,30 +375,35 @@ export function moneyFits(money, kwh, usual) {
     return Math.abs(money) <= Math.max(Number.isFinite(kwh) ? kwh : 0, 1) * MONEY_MAX_TIMES * usual;
 }
 
+/** A row priced more than this many times the middle row's price per kWh does not count toward the first usual price. */
+const USUAL_FENCE = 1000;
+
 /**
  * The usual price per kWh of a money statistic, from its rows (`[money, kWh]`
  * pairs) that moved money and at least 0.1 kWh: what their money comes to per
- * kWh. It starts without the largest steps (one in a hundred, at least one),
- * so a broken step does not lift the price it is judged by. Then every row
- * that fits at that price counts, and the price is worked out again until the
- * rows that count stay the same: the dear hours of a spot tariff lift it. A row
- * that moved no money says nothing about the price (a cost sensor that books
- * once a day has many). null with fewer than three rows.
+ * kWh. It starts without the rows priced over USUAL_FENCE times the middle
+ * row's price per kWh, so broken steps do not lift the price they are judged
+ * by, however many. Then every row that fits at that price counts, and the
+ * price is worked out again until the rows that count stay the same: the dear
+ * hours of a spot tariff lift it. A row that moved no money says nothing about
+ * the price (a cost sensor that books once a day has many). null with fewer
+ * than three rows.
  */
 export function usualPrice(pairs) {
     const rows = [];
     for (const [money, kwh] of pairs || []) if (Number.isFinite(money) && money !== 0 && Number.isFinite(kwh) && kwh >= USUAL_MIN_KWH) rows.push([money, kwh]);
     if (rows.length < USUAL_MIN_ROWS) return null;
     const per = (list) => { let money = 0, kwh = 0; for (const [m, k] of list) { money += Math.abs(m); kwh += k; } return money / kwh; };
-    const small = rows.slice().sort((a, b) => Math.abs(a[0]) - Math.abs(b[0]));
-    let count = rows.length - Math.max(1, Math.floor(rows.length / 100));
-    let usual = per(small.slice(0, count));
+    const prices = rows.map(([m, k]) => Math.abs(m) / k).sort((a, b) => a - b);
+    const middle = prices[prices.length >> 1];
+    let fit = rows.filter(([m, k]) => Math.abs(m) / k <= USUAL_FENCE * middle);
+    let usual = per(fit);
     for (let i = 0; i < 20; i++) {
-        const fit = rows.filter(([m, k]) => moneyFits(m, k, usual));
-        if (fit.length < USUAL_MIN_ROWS) return usual;
-        usual = per(fit);
-        if (fit.length === count) return usual;
-        count = fit.length;
+        const next = rows.filter(([m, k]) => moneyFits(m, k, usual));
+        if (next.length < USUAL_MIN_ROWS) return usual;
+        usual = per(next);
+        if (next.length === fit.length) return usual;
+        fit = next;
     }
     return usual;
 }
