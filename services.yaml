@@ -607,7 +607,7 @@ set_option:
 
     Used by the dashboard's System screen. Prefer the UI — this service
     does not validate the way the config flow does, and an unknown key is
-    stored rather than rejected.
+    stored rather than rejected. A setting SEM has removed is refused.
   fields:
     options:
       name: Options

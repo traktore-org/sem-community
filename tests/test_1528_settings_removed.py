@@ -51,6 +51,9 @@ from custom_components.solar_energy_management.going_away import (
 )
 
 from .test_1528_fewer_settings import _entry, _hass, _patched_reader
+from .test_638_shadow_mode import (  # noqa: F401  (the fixture, by its name)
+    _fake_self, _power, _scheduler, freeze_targets,
+)
 from .test_services_real import _seed_sem_input_sensors, _setup_sem
 from .test_v14_integration import MockCoordinator, confirm_stall, make_stall_charger
 
@@ -292,3 +295,117 @@ def test_every_language_says_the_setting_is_gone():
     assert texts["strings"] == texts["en"]
     others = [text for name, text in texts.items() if name not in ("strings", "en")]
     assert len(set(others)) == len(others) and texts["en"] not in others
+
+
+# ── review round 1: reads no other test would see come back ──────────────
+
+def test_a_chargers_own_row_does_not_set_the_restart_margin():
+    """The peak pause read ``peak_hysteresis`` from the charger's config. A
+    stopped car with room for its minimum plus 0.2 kW is offered a start,
+    whatever a row still holds."""
+    from types import SimpleNamespace as NS
+
+    from custom_components.solar_energy_management.coordinator.charger_types import (
+        ChargerDecision, ChargerIntent,
+    )
+    from custom_components.solar_energy_management.coordinator.decide import (
+        clamp_to_peak_slot,
+    )
+    min_w = 6 * 3 * 230.0
+    view = NS(
+        fleet=NS(peak_slot_allowed_w=500.0 + min_w + 400.0, grid_import_w=500.0,
+                 peak_committed_w=0.0),
+        power=NS(power_w=0.0),
+        config={"ev_min_current": 6, "ev_phases": 3, "ev_voltage": 230,
+                "ev_max_current": 16, **CHANGED},
+        wpa_table=None)
+    ask = ChargerDecision(
+        charger_id="wb", mode="always_max", intent=ChargerIntent.CHARGE_AT_AMPS,
+        commanded_amps=16, budget_w=16 * 690.0, reason="always_max 16A")
+    out = clamp_to_peak_slot(ask, view)
+    assert out.intent is ChargerIntent.CHARGE_AT_AMPS, out.reason
+    assert out.peak_paused is False
+
+
+def test_the_plan_gives_the_car_fifteen_minute_blocks(freeze_targets):
+    from custom_components.solar_energy_management.coordinator import (
+        energy_planner as planner,
+    )
+    fake = _fake_self()
+    fake.config.update(CHANGED)                       # the config says an hour
+    fake.config["ev_chargers"] = [
+        {**row, "ev_min_block_minutes": 60} for row in fake.config["ev_chargers"]]
+    seen = {}
+    real_pack = planner.pack_night
+
+    def spy(demands, ledger, **kw):
+        seen["demands"] = list(demands)
+        return real_pack(demands, ledger, **kw)
+
+    with patch.object(planner, "pack_night", side_effect=spy):
+        coordinator_module.SEMCoordinator._shadow_energy_plan(
+            fake, _scheduler(), energy=MagicMock(), power=_power())
+    car = [d for d in seen.get("demands", []) if d.id.startswith("ev:")]
+    assert car, "the fake world must produce a need for the car"
+    assert (car[0].min_run_s, car[0].min_gap_s) == (900, 900)
+
+
+@pytest.mark.asyncio
+async def test_the_overnight_budget_takes_no_margin_from_the_config(monkeypatch):
+    from custom_components.solar_energy_management.coordinator import (
+        spendable_budget as budget_module,
+    )
+    from .test_1523_cov_coord_cycle_faults import assert_cycle_ran, make_rig
+    rig = make_rig()
+    rig.coord.config.update(CHANGED)                  # forecast_pessimism 3.0
+    real = budget_module.spendable_budget
+    margins = []
+
+    def _budget(**kwargs):
+        margins.append(kwargs.get("pessimism"))
+        return real(**kwargs)
+
+    monkeypatch.setattr(budget_module, "spendable_budget", _budget)
+    assert_cycle_ran(await rig.tick())
+    assert margins and CHANGED["forecast_pessimism"] not in margins
+    assert margins[0] is None                         # SEM works it out
+
+
+def test_a_chargers_own_row_is_cleaned_too():
+    rows = [{"id": "keba", "ev_max_current": 16, "peak_hysteresis": 0.9},
+            {"id": "sim", "ev_max_current": 32}, "not a row"]
+    data = {"ev_chargers": [{"id": "keba", "peak_hysteresis": 0.4,
+                             "ev_min_block_minutes": 30}]}
+    new_data, new_options, dropped = _drop_removed_options(data, {"ev_chargers": rows})
+    assert new_options["ev_chargers"] == [
+        {"id": "keba", "ev_max_current": 16}, {"id": "sim", "ev_max_current": 32},
+        "not a row"]
+    assert new_data["ev_chargers"] == [{"id": "keba"}]
+    # the options' row decided, as for the house's own
+    assert dropped == [("keba: peak_hysteresis", 0.9),
+                       ("keba: ev_min_block_minutes", 30)]
+    assert rows[0]["peak_hysteresis"] == 0.9          # the caller's list is whole
+
+
+def test_charger_rows_without_one_are_left_as_they_are():
+    rows = [{"id": "keba", "ev_max_current": 16}]
+    new_data, new_options, dropped = _drop_removed_options(
+        {"ev_chargers": rows}, {"daily_ev_target": 10})
+    assert (new_data, new_options, dropped) == (
+        {"ev_chargers": rows}, {"daily_ev_target": 10}, [])
+
+
+@pytest.mark.asyncio
+async def test_set_option_refuses_one_inside_a_chargers_row(
+        sem_real_hass, sem_config_entry):
+    _seed_sem_input_sensors(sem_real_hass)
+    await _setup_sem(sem_real_hass, sem_config_entry)
+    before = (dict(sem_config_entry.data), dict(sem_config_entry.options))
+    with pytest.raises(ServiceValidationError) as refused:
+        await sem_real_hass.services.async_call(
+            DOMAIN, "set_option",
+            {"options": {"ev_chargers": [
+                {"id": "ev_charger", "ev_target_soc": 85, "peak_hysteresis": 0.9}]}},
+            blocking=True)
+    assert refused.value.translation_placeholders == {"keys": "peak_hysteresis"}
+    assert (dict(sem_config_entry.data), dict(sem_config_entry.options)) == before

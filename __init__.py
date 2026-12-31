@@ -1141,15 +1141,34 @@ def _drop_removed_options(data: dict[str, Any], options: dict[str, Any]) -> tupl
 
     Returns the two bags and what was taken, as ``(key, value)``: the value
     the home ran on (options shadow data). SEM reads none of these keys any
-    more, so a stored one would only lie there."""
+    more, so a stored one would only lie there. A charger's own row is
+    cleaned too (the peak margin was read from it); such a key is named
+    ``<charger id>: <key>``."""
     from .going_away import removed_settings
+    gone = removed_settings()
     data, options = dict(data), dict(options)
     dropped: list[tuple[str, Any]] = []
-    for key in removed_settings():
+    for key in gone:
         if key in options or key in data:
             dropped.append((key, options[key] if key in options else data[key]))
         data.pop(key, None)
         options.pop(key, None)
+    seen: set[str] = set()
+    for bag in (options, data):                 # options first: they decide
+        rows = bag.get("ev_chargers")
+        if not isinstance(rows, list):
+            continue
+        cleaned = []
+        for row in rows:
+            if isinstance(row, dict) and any(key in row for key in gone):
+                for key in gone:
+                    name = f"{row.get('id', '?')}: {key}"
+                    if key in row and name not in seen:
+                        seen.add(name)
+                        dropped.append((name, row[key]))
+                row = {k: v for k, v in row.items() if k not in gone}
+            cleaned.append(row)
+        bag["ev_chargers"] = cleaned
     return data, options, dropped
 
 
@@ -6831,7 +6850,11 @@ async def _async_register_phase_services(hass: HomeAssistant) -> None:
         # (#1528) a setting that is gone is refused, and nothing is stored:
         # SEM would not read it, so a "done" would not be true
         from .going_away import removed_settings
-        _gone = sorted(k for k in options if k in removed_settings())
+        _removed = removed_settings()
+        _rows = options.get("ev_chargers")
+        _gone = sorted({k for k in options if k in _removed} | {
+            k for row in (_rows if isinstance(_rows, list) else [])
+            if isinstance(row, dict) for k in row if k in _removed})
         if _gone:
             raise ServiceValidationError(
                 translation_domain=DOMAIN,
