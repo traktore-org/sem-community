@@ -167,7 +167,7 @@ SEM removes sensors, features, actions and settings that nothing in SEM needs. O
 
 **Fix:** When a Repair comes, change each place it lists: use another sensor, switch the feature off, or take the action call out. The Repair goes away when nothing uses the listed things any more. If you still need one, tell us in an issue on GitHub before that release.
 
-**Going in 2.5.** 16 settings that no screen shows. Only the `set_option` action could change one. If you changed one, a Repair names it with your value and, in brackets, the value SEM uses from 2.5 on. Set it to that value with the same action and the Repair goes away.
+**Going in 2.5.** 16 settings that no screen shows. Only the `set_option` action could change one. If you changed one, a Repair names it with your value and, in brackets, the value SEM uses from 2.5 on. Set it to that value with the same action and the Repair goes away. For `forecast_pessimism` set `null`: SEM then picks 1.0 or 1.2 itself.
 
 SEM does not see a template sensor written in YAML, or an automation Home Assistant has not loaded. Check those by hand.
 

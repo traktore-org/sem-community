@@ -11,8 +11,9 @@ Pinned here:
 
 * the table: each key is read by the code with exactly the value the table
   calls SEM's own, and no screen offers it;
-* the Repair: raised for a changed value, not for SEM's own value under
-  another type, cleared when the value is SEM's own again;
+* the Repair: raised for a changed value, for text and for a stored null,
+  not for SEM's own number as ``5`` or ``5.0``, cleared when the value is
+  SEM's own again;
 * the check runs again when a listed setting changes, and only then;
 * the text exists in every language with both of its blanks.
 
@@ -179,9 +180,9 @@ async def test_a_changed_setting_raises_the_repair_with_both_values(hass, item):
 @pytest.mark.asyncio
 @pytest.mark.parametrize("item", FIXED, ids=lambda item: item.key)
 async def test_sems_own_value_under_another_type_raises_nothing(hass, item):
-    """The action stores what it is given: ``5``, ``5.0`` or ``"5"``."""
+    """The action stores what it is given: ``5`` or ``5.0``."""
     same = ([item.default, int(item.default)] if isinstance(item.default, bool)
-            else [item.default, float(item.default), str(item.default)])
+            else [item.default, float(item.default), -0.0 + item.default])
     for value in same:
         entry = _sem(hass, **{item.key: value})
         assert await async_check_going_away(hass) == {}, repr(value)
@@ -190,10 +191,51 @@ async def test_sems_own_value_under_another_type_raises_nothing(hass, item):
 
 
 @pytest.mark.asyncio
-async def test_a_setting_stored_empty_or_not_at_all_raises_nothing(hass):
+async def test_a_stored_null_counts_where_sem_has_one_value_of_its_own(hass):
+    """``config.get(key, default)`` gives the stored null, not the default:
+    such a home does not run on SEM's own value today."""
     _sem(hass, **{item.key: None for item in REAL})
+    found = await async_check_going_away(hass)
+    assert list(found) == [item.key for item in FIXED]
+    assert _issue(hass).translation_placeholders["uses"].splitlines()[-1] == (
+        "- peak_hysteresis: null (0.2)")
+
+
+@pytest.mark.asyncio
+async def test_null_clears_the_setting_sem_works_out(hass):
+    """Null there means "work it out", which is what SEM does from 2.5 on."""
+    entry = _sem(hass, forecast_pessimism=1.2)
+    assert await async_check_going_away(hass) == {"forecast_pessimism": [CHANGED]}
+    hass.config_entries.async_update_entry(entry, options={"forecast_pessimism": None})
     assert await async_check_going_away(hass) == {}
     assert _issue(hass) is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("held", ["2", " 2 ", "2.0", float("nan"), float("inf"),
+                                  10 ** 400, [2], ""])
+async def test_text_and_odd_numbers_are_never_sems_own_value(hass, held):
+    """Some readers take the stored value as it is, so ``"2"`` is not 2. A
+    number too large to compare must not silence the other settings."""
+    _sem(hass, ev_ramp_rate_amps=held, peak_hysteresis=0.5)
+    assert going_away.settings_changed(hass) != []
+    assert set(await async_check_going_away(hass)) == {
+        "ev_ramp_rate_amps", "peak_hysteresis"}
+
+
+@pytest.mark.asyncio
+async def test_a_stored_nan_arms_no_check_by_itself(hass, monkeypatch):
+    """NaN is not equal to itself; it must not read as a change each time."""
+    entry = _sem(hass, ev_ramp_rate_amps=float("nan"))
+    run = _Scheduled(hass, monkeypatch, entry)
+    try:
+        await run.first_check()
+        hass.config_entries.async_update_entry(
+            entry, options={"ev_ramp_rate_amps": float("nan"), "daily_ev_target": 12})
+        await run.after(going_away.RECHECK_DELAY_S + 1)
+        assert run.checks == 1
+    finally:
+        run.unload()
 
 
 @pytest.mark.asyncio
@@ -378,4 +420,5 @@ def test_the_user_doc_says_what_goes_and_how_the_repair_reads():
     section = section.split("\n### ")[0]
     assert f"**Going in {GONE_IN[:3]}.** 16 settings that no screen shows." in section
     assert "`set_option`" in section and "in brackets" in section
+    assert "For `forecast_pessimism` set `null`" in section
     assert "`settings_going_away`" in page

@@ -49,7 +49,6 @@ from __future__ import annotations
 
 import json
 import logging
-import math
 import os
 import re
 from typing import (
@@ -399,31 +398,39 @@ def features_on(hass: Any) -> List[GoingAway]:
 
 
 def _is_own_value(stored: Any, default: Any) -> bool:
-    """True when ``stored`` is SEM's own value under any type the action may
-    have stored it in (``5``, ``5.0``, ``"5"``). A switch counts the way the
-    code reads it: by truth. A value that is no number is not SEM's own."""
+    """True when ``stored`` is SEM's own value as a number (``5``, ``5.0``).
+    A switch counts the way the code reads it: by truth. Text is never SEM's
+    own value, not even ``"5"``: some readers take the stored value as it
+    is. Nor is a number too large to compare, or NaN."""
     if isinstance(default, bool):
         return bool(stored) is default
+    if isinstance(stored, (str, bytes)):
+        return False
     try:
         number = float(stored)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return False
-    return math.isfinite(number) and abs(number - float(default)) < 1e-9
+    return abs(number - float(default)) < 1e-9
 
 
 def settings_changed(hass: Any) -> List[Tuple[GoingAway, Any]]:
     """(#1528) The table's settings this home holds with another value than
     SEM's own, each with the value it holds. Read like :func:`features_on`.
-    A key that is not stored, or stored empty, is not changed. Empty when
-    the entry cannot be read."""
+    A key that is not stored is not changed. A key stored empty (null) IS
+    changed where SEM has one value of its own: the readers take the stored
+    null, not that value. Where SEM works the value out, null means "work
+    it out" and is not changed. Empty when the entry cannot be read."""
     try:
         config = _own_config(hass)
         found: List[Tuple[GoingAway, Any]] = []
         for item in of_kind(KIND_SETTING):
-            stored = config.get(item.key)
-            if stored is None:
+            if item.key not in config:
                 continue
-            if item.default is None or not _is_own_value(stored, item.default):
+            stored = config[item.key]
+            if item.default is None:
+                if stored is not None:
+                    found.append((item, stored))
+            elif not _is_own_value(stored, item.default):
                 found.append((item, stored))
         return found
     except Exception as err:  # noqa: BLE001 — unreadable is "nothing changed"
@@ -628,9 +635,12 @@ def _settings_held(hass: Any) -> Set[Tuple[str, Any]]:
     held: Set[Tuple[str, Any]] = set()
     for item, value in settings_changed(hass):
         try:
-            held.add((item.key, float(value)))
-        except (TypeError, ValueError):
+            number = float(value)
+        except (TypeError, ValueError, OverflowError):
             held.add((item.key, _shown(value)))
+            continue
+        # NaN is not equal to itself and would read as a change every time
+        held.add((item.key, number if number == number else _shown(value)))
     return held
 
 
