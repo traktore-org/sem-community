@@ -183,3 +183,19 @@ async def test_registration_refuses_a_field_its_schema_does_not_take(hass, field
         await call(hass, "register_surplus_device", {
             "device_id": "pool", "entity_id": "switch.pool", field: "sensor.x"})
     registry.seed_goals.assert_not_called()
+
+
+@pytest.mark.parametrize("field, bad", [
+    ("phase", "x"), ("schedule_mode", "always"), ("schedule_entity", "switch.pool"),
+    ("daily_min_runtime_min", 2000), ("daily_max_runtime_min", -1),
+    ("top_up_policy", "whenever"), ("stop_at", "warm"),
+    ("battery_assist_enabled", "maybe"),
+])
+async def test_registration_refuses_a_value_the_field_cannot_hold(hass, field, bad):
+    """The table moved; each field's own check came with it."""
+    sem_ = await running_sem(hass)
+    registry = sem_.coordinator._device_registry = registry_stand_in()
+    with pytest.raises(vol.Invalid):
+        await call(hass, "register_surplus_device", {
+            "device_id": "pool", "entity_id": "switch.pool", field: bad})
+    registry.seed_goals.assert_not_called()
