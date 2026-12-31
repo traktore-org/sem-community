@@ -2030,6 +2030,10 @@
       "title": "I contatori kWh contraddicono {sensor}",
       "description": "Da ore i contatori kWh mostrano il contrario di quello che dice **{sensor}**. SEM non cambia nulla da solo.\n\nControlla nelle **impostazioni Energia di Home Assistant** che i due contatori kWh non siano scambiati. Se SEM mostra questa potenza al contrario, tocca **inverti segno** in Sistema › Cosa legge SEM.\n\nQuesto messaggio sparisce quando sensore e contatori concordano."
     },
+    "sign_flip_disagrees": {
+      "title": "I contatori kWh contraddicono la tua inversione di {sensor}",
+      "description": "Hai invertito **{sensor}** in SEM con **inverti segno**. Da ore i contatori kWh mostrano il contrario di quello che SEM legge da allora. SEM non cambia nulla da solo.\n\nSe SEM mostra questa potenza al contrario, tocca di nuovo **inverti segno** in Sistema › Cosa legge SEM. Se SEM la mostra giusta, controlla nelle **impostazioni Energia di Home Assistant** che i due contatori kWh non siano scambiati.\n\nQuesto messaggio sparisce quando sensore e contatori concordano."
+    },
     "charger_device_gone": {
       "title": "Caricatore {name}: dispositivo mancante",
       "description": "Home Assistant non ha più il dispositivo del caricatore {name}. SEM non può comandarlo. Rimuovi il caricatore in SEM o aggiungi di nuovo il dispositivo."

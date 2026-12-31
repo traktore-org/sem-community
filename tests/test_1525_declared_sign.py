@@ -666,6 +666,10 @@ def test_a_battery_per_direction_hears_that_two_sensors_are_swapped(repairs):
 
 
 def test_the_user_flip_is_the_last_word(repairs):
+    # (#1593) These homes are new: under a flip nothing is learned, and a
+    # sign that was never learned is not checked, so no counters' answer
+    # comes. A flip on a LEARNED sign is told when the counters disagree
+    # (tests/test_1593_flipped_sign_is_told.py); the sign stays as flipped.
     for kind in ("inverted", "standard"):
         repairs.clear()
         home = _new(bat(kind=kind), grid(kind=kind))

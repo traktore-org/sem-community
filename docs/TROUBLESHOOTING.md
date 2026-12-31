@@ -278,6 +278,7 @@ SEM never turns a direction it uses because the counters disagree. When they dis
 3. A battery set up per direction has its two power sensors swapped.
 4. The Energy settings set the direction, and you also turned it in SEM.
 5. The kWh counters show the opposite of the direction SEM learned.
+6. You turned the direction in SEM, and the kWh counters show the opposite of what SEM reads since.
 
 **Fix:**
 1. Open **Settings → Dashboards → Energy** and edit the grid or battery entry.
@@ -671,6 +672,7 @@ Each Repair is a notice in `Settings › System › Repairs`. The key names the 
 | `sign_sensors_swapped` | The two power sensors of a battery are swapped in the Energy settings. Swap them there. |
 | `sign_declared_turned` | The direction is set in the Energy settings and also turned in SEM. Keep one of the two. |
 | `sign_learned_unsure` | The kWh counters disagree with the direction SEM learned. Check that the two counters are not swapped. |
+| `sign_flip_disagrees` | You turned the direction with **flip sign**, and the kWh counters disagree since. Tap **flip sign** again to turn it off, or check that the two counters are not swapped. |
 
 **Price**
 

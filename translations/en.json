@@ -2030,6 +2030,10 @@
       "title": "The kWh counters disagree with {sensor}",
       "description": "For hours, the kWh counters have shown the opposite of what **{sensor}** says. SEM changes nothing on its own.\n\nCheck in **Home Assistant's Energy settings** that the two kWh counters are not swapped. If SEM shows this power the wrong way round, tap **flip sign** under System › What SEM reads.\n\nThis message goes away when the sensor and the counters agree."
     },
+    "sign_flip_disagrees": {
+      "title": "The kWh counters disagree with your flip of {sensor}",
+      "description": "You turned **{sensor}** in SEM with **flip sign**. For hours, the kWh counters have shown the opposite of what SEM reads since. SEM changes nothing on its own.\n\nIf SEM shows this power the wrong way round, tap **flip sign** again under System › What SEM reads. If SEM shows it right, check in **Home Assistant's Energy settings** that the two kWh counters are not swapped.\n\nThis message goes away when the sensor and the counters agree."
+    },
     "charger_device_gone": {
       "title": "Charger {name}: its device is gone",
       "description": "Home Assistant no longer has the device behind the charger {name}. SEM cannot drive it. Remove the charger in SEM, or add the device back."

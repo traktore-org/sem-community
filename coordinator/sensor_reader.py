@@ -5625,9 +5625,16 @@ class SensorReader:
             )
 
     def _sign_story(self, key: str, kind: str, inverted: bool, flipped: bool,
-                    audit: CounterCorrelationAudit | None) -> Optional[str]:
+                    audit: CounterCorrelationAudit | None,
+                    checked_before_flip: bool = False) -> Optional[str]:
         """(#1525) Which Repair, if any, this sensor's direction needs. SEM
-        only says it; the sign is not touched."""
+        only says it; the sign is not touched.
+
+        ``checked_before_flip`` (#1593): the grid's check reads the power
+        before the user's flip is applied, a battery's reads it after. Under
+        a flip the grid's answer is about the direction below the flip, so
+        it is turned over here: counters that agree with that direction
+        disagree with the one SEM uses."""
         negate, final = declared_sign(kind)
         now = bool(inverted) != flipped
         if self._sign_verdicts.get(key, (None,))[0] != now:
@@ -5636,7 +5643,18 @@ class SensorReader:
         if isinstance(audit, CounterCorrelationAudit):
             audit.lasting = lasting         # it goes on from what is saved
         verdict = lasting.said
+        if flipped and checked_before_flip:
+            verdict = {"agrees": "contradicts", "contradicts": "agrees"}.get(
+                verdict or "")
         if flipped:
+            # (#1593) The flip stays the last word on the sign. But a home
+            # that flipped a right sign reads backwards, and nothing told
+            # it. When the counters disagree with what SEM reads under the
+            # flip, that is said first, whatever is declared: the way back
+            # is the same tap. The other stories would send the user to the
+            # Energy settings, which were right.
+            if verdict == "contradicts":
+                return _ri.SIGN_FLIP_DISAGREES
             return _ri.SIGN_DECLARED_TURNED if final and now != negate else None
         if verdict == "contradicts":
             story = (_ri.SIGN_DECLARED_DISAGREES if final and now == negate
@@ -5671,7 +5689,8 @@ class SensorReader:
                 decision = self.grid_sign_decision()
                 story = self._sign_story(
                     f"grid:{sensor}", grid_declared_kind(ed, sensor),
-                    decision.base_negate, decision.flip, self._grid_sign_audit)
+                    decision.base_negate, decision.flip, self._grid_sign_audit,
+                    checked_before_flip=True)
                 if story:
                     want["grid"] = (story, sensor.replace("+", ", "))
         except Exception:  # noqa: BLE001 — a Repair never costs a power read

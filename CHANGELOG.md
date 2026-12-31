@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 # [Unreleased]
 
+- 🐛 **A sign you flipped by hand is now told when the kWh counters disagree** (#1593). Before, a wrong flip stayed unseen. SEM turns nothing itself.
 - 🐛 **A kWh sensor you show in Wh no longer reads 1000 times too high on the cards** (#1590). MWh read 1000 times too low.
 - 🐛 **A month no longer reads below zero bought** (#1591). A cost step in Home Assistant's data no price explains is left out. Thanks to bjasiewicz.
 - 🐛 **A load's own tariff can be saved on the Devices screen** (#1586). Home Assistant refused its three fields before SEM saw them.

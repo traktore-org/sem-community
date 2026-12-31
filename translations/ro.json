@@ -2030,6 +2030,10 @@
       "title": "Contoarele kWh contrazic {sensor}",
       "description": "De ore întregi, contoarele kWh arată contrariul a ceea ce spune **{sensor}**. SEM nu schimbă nimic singur.\n\nVerifică în **setările Energie din Home Assistant** că cele două contoare kWh nu sunt inversate. Dacă SEM arată această putere invers, atinge **inversează semnul** în Sistem › Ce citește SEM.\n\nAcest mesaj dispare când senzorul și contoarele sunt de acord."
     },
+    "sign_flip_disagrees": {
+      "title": "Contoarele kWh contrazic inversarea ta pentru {sensor}",
+      "description": "Ai inversat **{sensor}** în SEM cu **inversează semnul**. De ore întregi, contoarele kWh arată contrariul a ceea ce citește SEM de atunci. SEM nu schimbă nimic singur.\n\nDacă SEM arată această putere invers, atinge din nou **inversează semnul** în Sistem › Ce citește SEM. Dacă SEM o arată corect, verifică în **setările Energie din Home Assistant** că cele două contoare kWh nu sunt inversate.\n\nAcest mesaj dispare când senzorul și contoarele sunt de acord."
+    },
     "charger_device_gone": {
       "title": "Încărcătorul {name}: dispozitivul lipsește",
       "description": "Home Assistant nu mai are dispozitivul încărcătorului {name}. SEM nu îl poate comanda. Șterge încărcătorul din SEM sau adaugă din nou dispozitivul."

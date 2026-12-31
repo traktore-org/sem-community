@@ -2024,11 +2024,15 @@
     },
     "sign_declared_turned": {
       "title": "Kierunek {sensor} jest ustawiony w dwóch miejscach",
-      "description": "Ustawienia Energii w Home Assistant mówią, w którą stronę liczy **{sensor}**. Odwróciłeś go też w SEM opcją **odwróć znak**. SEM stosuje się do twojego wyboru, więc czyta odwrotnie niż ustawienia Energii.\n\nAby zostało jedno ustawienie: popraw ten wpis w **ustawieniach Energii w Home Assistant**, a potem ponownie dotknij **odwróć znak** w System › Co czyta SEM, aby to wyłączyć."
+      "description": "Ustawienia Energii w Home Assistant mówią, w którą stronę liczy **{sensor}**. Odwróciłeś go też w SEM opcją **odwróć znak**. SEM stosuje się do twojego wyboru, więc czyta odwrotnie niż ustawienia Energii.\n\nAby zostało jedno ustawienie: popraw ten wpis w **ustawieniach Energii w Home Assistant**, a potem ponownie dotknij **odwróć znak** w System › Co SEM odczytuje, aby to wyłączyć."
     },
     "sign_learned_unsure": {
       "title": "Liczniki kWh nie zgadzają się z {sensor}",
-      "description": "Od godzin liczniki kWh pokazują coś przeciwnego niż **{sensor}**. SEM sam niczego nie zmienia.\n\nSprawdź w **ustawieniach Energii w Home Assistant**, czy dwa liczniki kWh nie są zamienione. Jeśli SEM pokazuje tę moc odwrotnie, dotknij **odwróć znak** w System › Co czyta SEM.\n\nTen komunikat zniknie, gdy czujnik i liczniki będą zgodne."
+      "description": "Od godzin liczniki kWh pokazują coś przeciwnego niż **{sensor}**. SEM sam niczego nie zmienia.\n\nSprawdź w **ustawieniach Energii w Home Assistant**, czy dwa liczniki kWh nie są zamienione. Jeśli SEM pokazuje tę moc odwrotnie, dotknij **odwróć znak** w System › Co SEM odczytuje.\n\nTen komunikat zniknie, gdy czujnik i liczniki będą zgodne."
+    },
+    "sign_flip_disagrees": {
+      "title": "Liczniki kWh nie zgadzają się z odwróceniem {sensor}",
+      "description": "Odwrócono **{sensor}** w SEM za pomocą **odwróć znak**. Od godzin liczniki kWh pokazują coś przeciwnego niż to, co SEM od tego czasu czyta. SEM sam niczego nie zmienia.\n\nJeśli SEM pokazuje tę moc odwrotnie, dotknij ponownie **odwróć znak** w System › Co SEM odczytuje. Jeśli SEM pokazuje ją dobrze, sprawdź w **ustawieniach Energii w Home Assistant**, czy dwa liczniki kWh nie są zamienione.\n\nTen komunikat zniknie, gdy czujnik i liczniki będą zgodne."
     },
     "charger_device_gone": {
       "title": "Ładowarka {name}: brak urządzenia",

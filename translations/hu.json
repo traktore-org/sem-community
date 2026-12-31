@@ -2024,11 +2024,15 @@
     },
     "sign_declared_turned": {
       "title": "A(z) {sensor} iránya két helyen van beállítva",
-      "description": "A Home Assistant Energia beállításai megadják, merre számol a(z) **{sensor}**. A SEM-ben is megfordítottad az **előjel megfordítása** gombbal. A SEM a te választásodat követi, így az Energia beállítások ellenkezőjét olvassa.\n\nHogy egy beállítás maradjon: javítsd ki ezt a bejegyzést a **Home Assistant Energia beállításaiban**, majd koppints újra az **előjel megfordítása** gombra a Rendszer › Amit a SEM olvas alatt, hogy kikapcsold."
+      "description": "A Home Assistant Energia beállításai megadják, merre számol a(z) **{sensor}**. A SEM-ben is megfordítottad az **előjel megfordítása** gombbal. A SEM a te választásodat követi, így az Energia beállítások ellenkezőjét olvassa.\n\nHogy egy beállítás maradjon: javítsd ki ezt a bejegyzést a **Home Assistant Energia beállításaiban**, majd koppints újra az **előjel megfordítása** gombra a Rendszer › Mit olvas a SEM alatt, hogy kikapcsold."
     },
     "sign_learned_unsure": {
       "title": "A kWh-számlálók ellentmondanak ennek: {sensor}",
-      "description": "A kWh-számlálók órák óta az ellenkezőjét mutatják annak, amit a(z) **{sensor}** mond. A SEM magától semmit nem változtat.\n\nEllenőrizd a **Home Assistant Energia beállításaiban**, hogy a két kWh-számláló nincs-e felcserélve. Ha a SEM fordítva mutatja ezt a teljesítményt, koppints az **előjel megfordítása** gombra a Rendszer › Amit a SEM olvas alatt.\n\nEz az üzenet eltűnik, amint az érzékelő és a számlálók egyeznek."
+      "description": "A kWh-számlálók órák óta az ellenkezőjét mutatják annak, amit a(z) **{sensor}** mond. A SEM magától semmit nem változtat.\n\nEllenőrizd a **Home Assistant Energia beállításaiban**, hogy a két kWh-számláló nincs-e felcserélve. Ha a SEM fordítva mutatja ezt a teljesítményt, koppints az **előjel megfordítása** gombra a Rendszer › Mit olvas a SEM alatt.\n\nEz az üzenet eltűnik, amint az érzékelő és a számlálók egyeznek."
+    },
+    "sign_flip_disagrees": {
+      "title": "A kWh-számlálók ellentmondanak a megfordításodnak: {sensor}",
+      "description": "A SEM-ben megfordítottad ezt: **{sensor}** (**előjel megfordítása**). A kWh-számlálók órák óta az ellenkezőjét mutatják annak, amit a SEM azóta olvas. A SEM magától semmit nem változtat.\n\nHa a SEM fordítva mutatja ezt a teljesítményt, koppints újra az **előjel megfordítása** gombra a Rendszer › Mit olvas a SEM alatt. Ha a SEM jól mutatja, ellenőrizd a **Home Assistant Energia beállításaiban**, hogy a két kWh-számláló nincs-e felcserélve.\n\nEz az üzenet eltűnik, amint az érzékelő és a számlálók egyeznek."
     },
     "charger_device_gone": {
       "title": "{name} töltő: az eszköz hiányzik",
