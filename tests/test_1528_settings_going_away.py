@@ -33,6 +33,9 @@ from homeassistant.helpers import issue_registry as ir
 
 from custom_components.solar_energy_management import going_away
 from custom_components.solar_energy_management.const import DOMAIN
+from custom_components.solar_energy_management.coordinator.battery_adapters import (
+    HIDDEN_SETTINGS,
+)
 from custom_components.solar_energy_management.going_away import (
     CHANGED, GOING_AWAY, GONE_IN, KIND_SETTING, async_check_going_away, of_kind,
 )
@@ -99,6 +102,10 @@ def _sem(hass, data=None, **options) -> MockConfigEntry:
 
 def test_the_table_holds_sixteen_settings_one_release_and_no_key_twice():
     assert len(REAL) == 16 and len(FIXED) == 15 and len(WORKED_OUT) == 1
+    # a brand adapter's own setting comes from the adapters, not from the
+    # generic table (#855)
+    assert len(going_away._SETTINGS) == 14 and len(HIDDEN_SETTINGS) == 1
+    assert {key for key, _own in HIDDEN_SETTINGS} <= {item.key for item in FIXED}
     assert {item.gone_in for item in REAL} == {GONE_IN}
     assert {item.platform for item in REAL} == {"option"}
     keys = [item.key for item in GOING_AWAY]
@@ -197,8 +204,8 @@ async def test_a_stored_null_counts_where_sem_has_one_value_of_its_own(hass):
     _sem(hass, **{item.key: None for item in REAL})
     found = await async_check_going_away(hass)
     assert list(found) == [item.key for item in FIXED]
-    assert _issue(hass).translation_placeholders["uses"].splitlines()[-1] == (
-        "- peak_hysteresis: null (0.2)")
+    assert "- peak_hysteresis: null (0.2)" in (
+        _issue(hass).translation_placeholders["uses"].splitlines())
 
 
 @pytest.mark.asyncio

@@ -57,6 +57,7 @@ from typing import (
 )
 
 from .const import DOMAIN
+from .coordinator.battery_adapters import HIDDEN_SETTINGS as _ADAPTER_SETTINGS
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -154,7 +155,8 @@ _ACTION_KEYS: Tuple[str, ...] = ()
 #: one. Each is a control number no home can know a better value for
 #: (docs/internal/SETTINGS_REVIEW.md, group C). ``(key, SEM's own value)``;
 #: tests/test_1528_settings_going_away.py checks each key, its value and
-#: that no screen offers it.
+#: that no screen offers it. A brand adapter's own hidden settings join them
+#: from ``coordinator/battery_adapters`` (a generic file names no brand).
 _SETTINGS: Tuple[Tuple[str, Any], ...] = (
     ("battery_forecast_confidence", 0.8),
     ("battery_planning_window_hours", 9),
@@ -162,7 +164,6 @@ _SETTINGS: Tuple[Tuple[str, Any], ...] = (
     ("battery_replan_on_ev_change", True),
     ("battery_replan_soc_deviation", 5.0),
     ("daily_home_consumption_estimate", 18.0),
-    ("deye_snapshot_max_age_s", 300),
     ("ev_deep_deficit_grace_sec", 45),
     ("ev_max_reenable_attempts", 3),
     ("ev_min_block_minutes", 15),
@@ -187,7 +188,7 @@ GOING_AWAY: Tuple[GoingAway, ...] = (
     *_FEATURES,
     *(GoingAway("action", key, GONE_IN, KIND_ACTION) for key in _ACTION_KEYS),
     *(GoingAway("option", key, GONE_IN, KIND_SETTING, default=default)
-      for key, default in _SETTINGS),
+      for key, default in (*_SETTINGS, *_ADAPTER_SETTINGS)),
     *(GoingAway("option", key, GONE_IN, KIND_SETTING, name=uses)
       for key, uses in _SETTINGS_WORKED_OUT),
 )
