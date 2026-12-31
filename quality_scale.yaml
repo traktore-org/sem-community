@@ -2,8 +2,8 @@
 #
 # Home Assistant grades Core integrations only, so this file is SEM's own
 # yardstick. Checked rule by rule on 2026-12-22 against the 54 rules that
-# ship with Home Assistant 2026.12.2 (#1523). SEM reaches NO tier yet:
-# Bronze needs every rule below it done or exempt.
+# ship with Home Assistant 2026.12.2 (#1523). Since 2026-12-31 one rule is
+# open, on purpose: `entity-unavailable` (Silver). SEM claims no tier.
 #
 # `todo` = not met or met only in part; the comment says what is missing.
 # Keep this file true: a rule is `done` when the code says so, not before.
@@ -54,8 +54,8 @@ rules:
     status: exempt
     comment: SEM has no login or token.
   test-coverage:
-    status: todo
-    comment: 91.95 % on 2026-12-23; the rule asks for above 95 %. CI fails below 91 %. Least covered modules in docs/internal/COVERAGE.md.
+    status: done
+    comment: 95.82 % on 2026-12-31; the rule asks for above 95 %. CI fails below 95 %. Least covered modules in docs/internal/COVERAGE.md.
 
   # ── Gold ──────────────────────────────────────────────────────────────
   devices: done
