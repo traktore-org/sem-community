@@ -1159,10 +1159,10 @@ def _drop_removed_options(data: dict[str, Any], options: dict[str, Any]) -> tupl
         if not isinstance(rows, list):
             continue
         cleaned = []
-        for row in rows:
+        for place, row in enumerate(rows, start=1):
             if isinstance(row, dict) and any(key in row for key in gone):
                 for key in gone:
-                    name = f"{row.get('id', '?')}: {key}"
+                    name = f"{row.get('id') or f'charger {place}'}: {key}"
                     if key in row and name not in seen:
                         seen.add(name)
                         dropped.append((name, row[key]))

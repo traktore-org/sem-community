@@ -317,7 +317,8 @@ def test_a_chargers_own_row_does_not_set_the_restart_margin():
                  peak_committed_w=0.0),
         power=NS(power_w=0.0),
         config={"ev_min_current": 6, "ev_phases": 3, "ev_voltage": 230,
-                "ev_max_current": 16, **CHANGED},
+                "ev_max_current": 16, **CHANGED,
+                "ev_chargers": [{"id": "wb", **CHANGED}]},
         wpa_table=None)
     ask = ChargerDecision(
         charger_id="wb", mode="always_max", intent=ChargerIntent.CHARGE_AT_AMPS,
@@ -385,6 +386,14 @@ def test_a_chargers_own_row_is_cleaned_too():
     assert dropped == [("keba: peak_hysteresis", 0.9),
                        ("keba: ev_min_block_minutes", 30)]
     assert rows[0]["peak_hysteresis"] == 0.9          # the caller's list is whole
+
+
+def test_two_rows_without_an_id_are_each_named():
+    rows = [{"peak_hysteresis": 0.4}, {"id": "", "peak_hysteresis": 0.6}]
+    _data, new_options, dropped = _drop_removed_options({}, {"ev_chargers": rows})
+    assert new_options["ev_chargers"] == [{}, {"id": ""}]
+    assert dropped == [("charger 1: peak_hysteresis", 0.4),
+                       ("charger 2: peak_hysteresis", 0.6)]
 
 
 def test_charger_rows_without_one_are_left_as_they_are():
