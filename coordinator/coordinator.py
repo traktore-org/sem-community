@@ -3709,6 +3709,8 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
 
         counters: List[str] = []
         for index, charger in enumerate(chargers):
+            if not isinstance(charger, dict):
+                continue   # a broken row is skipped, as in ``_own_ev_counters``
             entity = charger.get("ev_total_energy_sensor")
             # "Primary" by POSITION, not by matching ``id`` against
             # ``chargers[0]["id"]`` — an id-less legacy entry would make that
