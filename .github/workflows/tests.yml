@@ -213,8 +213,9 @@ jobs:
       - name: Coverage summary
         working-directory: /tmp/ha-config
         env:
-          # (#1523) Measured on 23.12.2026: 91.95 %. See docs/internal/COVERAGE.md.
-          FLOOR: 91
+          # (#1523) Measured on 31.12.2026: 95.82 %. See docs/internal/COVERAGE.md.
+          # 95 is the line of Home Assistant's rule `test-coverage`.
+          FLOOR: 95
           PARTS: 8
           # The integration only: the test files are never seen as run (they
           # load under another module name) and pulled the total to 26 %.
