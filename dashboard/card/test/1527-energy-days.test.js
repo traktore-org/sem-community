@@ -35,6 +35,9 @@ function hourOf(t, bump = {}) {
     out['sensor.grid_in'] += bump[t] || 0;
     out['sensor.grid_cost'] = out['sensor.grid_in'] * price;
     out['sensor.grid_income'] = out['sensor.grid_out'] * 0.08;
+    // (#1591) a second import counter with its own cost, for the settings that name two
+    out['sensor.grid_in2'] = 0.2;
+    out['sensor.grid_cost2'] = 0.2 * price;
     return { out, price };
 }
 
@@ -594,4 +597,65 @@ test('a price of 0 is a price: such an hour takes no neighbour\'s', () => {
     assert.equal(paidPrice(0, 1), 0);
     assert.equal(paidPrice(undefined, 1), null);
     assert.equal(paidPrice(0.2, 0.04), null);
+});
+
+// ── (#1591) money that its kWh cannot have cost ──
+
+test('(#1591) a cost step no price explains is left out of the year, by the hour and by the day rows alike', async () => {
+    const t = at('2026-07-14T11:00:00Z');
+    const edit = (id, row) => { if (id === 'sensor.grid_cost' && row.start === t && 'change' in row) row.change -= 1806.91; };
+    const near = (a, b) => assert.ok(Math.abs(a - b) < 1e-6, `${a} ${b}`);
+    const good = (await open(home())).feed.view('year', NOW).total;
+    kept.clear();
+    const all = (await open(home({ edit }))).feed.view('year', NOW);
+    near(all.total.cost, good.cost - hourOf(t).out['sensor.grid_cost']);
+    near(all.total.gridIn, good.gridIn);
+    assert.deepEqual(all.leftOut, ['2026-07-14']);
+    // the counters alone: that day's hours are read, and only those
+    kept.clear();
+    const hass = home({ edit });
+    const { feed } = await open(hass, { year: 'sources' });
+    const y = feed.view('year', NOW);
+    near(y.total.cost, all.total.cost);
+    near(y.total.gridIn, all.total.gridIn);
+    assert.deepEqual(y.leftOut, ['2026-07-14']);
+    assert.equal(feed.loading('year'), false);
+    assert.deepEqual(day(hass).map((c) => [(Date.parse(c.end_time) - Date.parse(c.start_time)) / HOUR, c.statistic_ids]), [[24, ['sensor.grid_cost', 'sensor.grid_in']]]);
+});
+
+test('(#1591) two import counters that jump in the same hour: that hour\'s money is taken out once', async () => {
+    const prefs = { ...PREFS, energy_sources: [
+        { type: 'grid', flow_from: [{ stat_energy_from: 'sensor.grid_in', stat_cost: 'sensor.grid_cost' }, { stat_energy_from: 'sensor.grid_in2', stat_cost: 'sensor.grid_cost2' }],
+          flow_to: [{ stat_energy_to: 'sensor.grid_out', stat_compensation: 'sensor.grid_income' }] },
+        ...PREFS.energy_sources.slice(1)] };
+    const t = at('2026-02-11T10:00:00Z');
+    const edit = (id, row) => {
+        if (row.start !== t || !('change' in row)) return;
+        if (id === 'sensor.grid_in' || id === 'sensor.grid_in2') row.change += 4800;
+        if (id === 'sensor.grid_cost' || id === 'sensor.grid_cost2') row.change += 4800 * 0.31;
+    };
+    const near = (a, b) => assert.ok(Math.abs(a - b) < 1e-6, `${a} ${b}`);
+    const good = (await open(home({ prefs }))).feed.view('year', NOW).total;
+    kept.clear();
+    const all = (await open(home({ prefs, edit }))).feed.view('year', NOW);
+    near(all.total.cost, good.cost - hourOf(t).out['sensor.grid_cost'] - hourOf(t).out['sensor.grid_cost2']);
+    kept.clear();
+    const y = (await open(home({ prefs, edit }), { year: 'sources' })).feed.view('year', NOW);
+    near(y.total.cost, all.total.cost);
+    assert.deepEqual([all.leftOut, y.leftOut], [['2026-02-11'], ['2026-02-11']]);
+});
+
+test('(#1591) a day whose cost no price explains gives no price to the hours that have none', async () => {
+    // an hour that bought nothing takes its day's price: pick a sunny February noon
+    let t = at('2026-02-01T11:00:00Z');
+    while (!(hourOf(t).out['sensor.grid_in'] === 0 && hourOf(t).out['sensor.pv'] > 1)) t += DAY;
+    const skip = (id, h) => id === SEM_PRICE && h < PRICED;
+    const edit = (id, row) => { if (id === 'sensor.grid_cost' && row.start === t && 'change' in row) row.change -= 1806.91; };
+    const base = (await open(home({ skip }))).feed.view('year', NOW).total;
+    kept.clear();
+    const y = (await open(home({ skip, edit }))).feed.view('year', NOW);
+    assert.ok(Math.abs(y.total.cost - base.cost) < 1e-6, `${y.total.cost} ${base.cost}`);
+    assert.ok(Math.abs(y.total.saved - base.saved) < 0.5, `${y.total.saved} ${base.saved}`);
+    assert.ok(Math.abs(y.total.wouldCost - base.wouldCost) < 0.5, `${y.total.wouldCost} ${base.wouldCost}`);
+    assert.deepEqual(y.leftOut, [zonedYmd(t, TZ)]);
 });
