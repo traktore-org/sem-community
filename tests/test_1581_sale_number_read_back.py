@@ -461,6 +461,73 @@ class TestDeviceKeepsLess:
         assert hass.writes() == [3000.0, 3000.0]
         assert ad._watch().cap_w is None
 
+    async def test_the_app_twice_with_sems_value_between_is_no_limit(self, clock):
+        """Review 2: the app sets 1000 W, SEM sends 3000 W again and the
+        number keeps it; later the app sets 1000 W again. Not the device's
+        limit: the second miss, so the send waits."""
+        hass = _Hass(clock)
+        ad = _battery(hass)
+        await _sell(ad)
+        await _later(hass, clock)
+        hass.set_outside(1000.0)
+        await _sell(ad)                   # first miss: sent again
+        await _later(hass, clock)         # the number keeps 3000 W
+        await _sell(ad)
+        await _later(hass, clock, 120.0)
+        hass.set_outside(1000.0)
+        await _sell(ad)
+        assert ad._watch().cap_w is None, "an app value taken as the device's limit"
+        assert hass.writes() == [3000.0, 3000.0]
+        assert "sends it again in 60 s" in (ad.last_error or "")
+
+    async def test_two_different_smaller_values_are_no_limit(self, clock):
+        hass = _Hass(clock)
+        ad = _battery(hass)
+        await _sell(ad)
+        await _later(hass, clock)
+        hass.set_outside(1500.0)
+        await _sell(ad)
+        await _later(hass, clock, poll=False)
+        hass.set_outside(1000.0)
+        await _sell(ad)
+        assert ad._watch().cap_w is None
+        assert ad.last_intent is not BatteryIntent.FORCE_DISCHARGE
+
+    async def test_the_other_sign_is_no_limit(self, clock):
+        """The number shows a 1000 W charge where SEM sells: a miss."""
+        hass = _Hass(clock)
+        ad = _battery(hass)
+        await _sell(ad)
+        await _later(hass, clock)
+        hass.set_outside(-1000.0)
+        await _sell(ad)
+        await _later(hass, clock, poll=False)
+        hass.set_outside(-1000.0)
+        await _sell(ad)
+        assert ad._watch().cap_w is None
+        assert hass.writes() == [3000.0, 3000.0]
+
+    async def test_the_limit_is_asked_again_after_15_min(self, clock):
+        """Review 2: a short derate taken as the limit is not kept for the
+        whole block: SEM asks for its value once more, the sale shown."""
+        hass = _Hass(clock)
+        hass.cap_w = 2000.0
+        ad = _battery(hass)
+        for _ in range(3):
+            await _sell(ad)
+            await _later(hass, clock)
+        assert hass.writes() == [3000.0, 3000.0]
+        hass.cap_w = None                 # the derate is over
+        clock.step(900.0)
+        hass.poll()
+        hass.set_outside(2000.0)          # still shows the old value
+        await _sell(ad)
+        assert hass.writes() == [3000.0, 3000.0, 3000.0]
+        assert ad.last_intent is BatteryIntent.FORCE_DISCHARGE
+        await _later(hass, clock)
+        await _sell(ad)
+        assert len(hass.writes()) == 3
+
     async def test_a_device_at_zero_is_no_limit(self, clock):
         hass = _Hass(clock)
         hass.keeps = False
@@ -470,6 +537,50 @@ class TestDeviceKeepsLess:
             await _later(hass, clock)
         assert ad._watch().cap_w is None
         assert ad.last_intent is not BatteryIntent.FORCE_DISCHARGE
+
+
+@pytest.mark.asyncio
+class TestStatus:
+    async def test_not_selling_while_the_sale_waits(self, clock):
+        """Review 2: the status word "selling" (``sale_stands``) asked a
+        flag that stays set while the sale waits."""
+        from custom_components.solar_energy_management.coordinator.actuate_battery import (
+            sale_stands,
+        )
+        hass = _Hass(clock)
+        hass.keeps = False
+        ad = _battery(hass)
+        ad._sem_forced_discharge = True   # the sale landed once
+        d = _sale("b1")
+        await _sell(ad)
+        assert sale_stands(d, ad) is True
+        for _ in range(2):
+            await _later(hass, clock)
+            ad._forced_waits = ""         # the pipeline, each cycle
+            await _sell(ad)
+        assert ad._forced_waits
+        assert sale_stands(d, ad) is False, "shown as selling while it waits"
+
+    async def test_inert_hand_back_starts_the_count_again(self, clock):
+        """A Sessy handed back to its own mode: the zero is not written
+        (#1005), and the next block's sale goes out at once."""
+        hass = _Hass(clock)
+        hass.keeps = False
+        st = "select.battery_strategy"
+        hass._states[st] = SimpleNamespace(state="api", attributes={
+            "options": ["api", "nom", "eco", "idle"]})
+        ad = _battery(hass, battery_strategy_control_entity=st)
+        for _ in range(3):
+            await _sell(ad)
+            await _later(hass, clock)
+        assert hass.writes() == [3000.0, 3000.0]
+        hass._states[st].state = "nom"
+        assert ad._setpoint_is_inert()
+        await ad._zero_setpoint()
+        assert hass.writes() == [3000.0, 3000.0]
+        hass._states[st].state = "api"
+        await _sell(ad)
+        assert hass.writes()[-1] == 3000.0 and len(hass.writes()) == 3
 
 
 # ─────────────────────────────────────────────────────────────────
@@ -531,6 +642,29 @@ class TestDirectionSelect:
         await _sell(ad)
         assert len(hass.direction_writes()) == 3
         assert hass.writes() == []
+
+    async def test_a_select_read_only_at_sems_write_is_not_written(self, clock):
+        """Review 2: the select is stamped at SEM's write and not read
+        after it: it may not show the write yet."""
+        hass = _Hass(clock, direction="charge")
+        hass.select_keeps = False
+        ad = _battery(hass, **self.CFG)
+        await _sell(ad)
+        clock.step(120.0)                 # no poll: no reading since
+        await _sell(ad)
+        assert hass.direction_writes() == ["discharge"]
+
+    async def test_a_stop_lets_the_next_block_write_the_select_at_once(self, clock):
+        """Review 2: block 1's direction write was not kept; the next block
+        writes it at once, though the select was not read since."""
+        hass = _Hass(clock, direction="charge")
+        hass.select_keeps = False
+        ad = _battery(hass, **self.CFG)
+        await _sell(ad)
+        await ad.command_stop_force_discharge()
+        clock.step(10.0)
+        await _sell(ad)
+        assert hass.direction_writes() == ["discharge", "discharge"]
 
     async def test_a_select_not_read_since_sems_write_is_not_written(self, clock):
         """A cloud select that has not been read again since SEM's write
@@ -618,6 +752,31 @@ class TestTwoBatteriesOneNumber:
             assert ad.last_intent is not BatteryIntent.FORCE_DISCHARGE
         assert b2._setpoint_watch is b1._setpoint_watch
 
+    async def test_one_miss_counts_once_when_the_writer_fails(
+            self, monkeypatch, clock):
+        """Review 2: b1 sees the miss and its send again raises; b2 takes
+        the number with the same reading. That is still the first miss:
+        b2 sends at once, it does not wait."""
+        hass = _Hass(clock)
+        b1, b2 = _battery(hass), _battery(hass, battery_discharge_control_entity=LIMIT2)
+        stub = _stub(hass, {"b1": b1, "b2": b2})
+        both = {"b1": _sale("b1"), "b2": _sale("b2")}
+        await _cycle(monkeypatch, stub, both)
+        await _later(hass, clock)
+        hass.set_outside(0.0)
+        real, fails = hass.services.async_call, [1]
+
+        async def _once(domain, service, data=None, **kw):
+            if service == "set_value" and fails:
+                fails.pop()
+                hass.calls.append((domain, "refused", dict(data or {})))
+                raise RuntimeError("modbus")
+            return await real(domain, service, data, **kw)
+        hass.services.async_call = _once
+        await _cycle(monkeypatch, stub, both)
+        assert hass.writes() == [3000.0, 3000.0], "b2 waited on b1's miss"
+        assert b2._sale_sent is True
+
     async def test_a_stop_by_the_other_battery_starts_the_count_again(
             self, monkeypatch, clock):
         """Review: b2's sale waits; b1 writes the 0 W at the block end. The
@@ -662,6 +821,29 @@ async def test_huawei_number_sale_that_waits(clock):
     hass.set_outside(1500.0)              # the app, during the wait
     await ad.command_stop_force_discharge()
     assert hass.writes()[-1] == 0.0, "review: the block end sent no stop"
+
+
+@pytest.mark.asyncio
+async def test_huawei_device_sale_that_waits_is_not_selling(clock, monkeypatch):
+    """Review 2, the #1579 sibling: a Huawei device sale the battery ended
+    twice waits, and the status does not say "selling" meanwhile."""
+    import time as real_time
+    from custom_components.solar_energy_management.coordinator.actuate_battery import (
+        sale_stands,
+    )
+    hass = _Hass(clock)
+    ad = HuaweiBatteryAdapter(hass, {"battery_max_discharge_power": MAX_W})
+    ad._inverter_device_id = "dev1"
+    ad._startup_orphan_checked = True
+    ad._forcible_discharging = True
+    ad._last_force_discharge_w = 3000.0
+    ad._sem_forced_discharge = True
+    ad._sale_ends.ended(real_time.monotonic())      # one end already
+    monkeypatch.setattr(ad, "_device_forcible", lambda since=None: "stopped")
+    monkeypatch.setattr(ad, "_within_device_max", lambda w, k: w)
+    await ad.command_force_discharge(3000.0, 20.0)
+    assert ad._forced_waits
+    assert sale_stands(_sale("b1"), ad) is False
 
 
 # ─────────────────────────────────────────────────────────────────

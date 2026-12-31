@@ -275,6 +275,7 @@ def _not_out(adapter: Any, why: str) -> None:
     if getattr(adapter, "last_intent", None) is lost:
         _set(adapter, "_last_intent", None)
     _set(adapter, "_last_error", why)
+    _set(adapter, "_forced_waits", why)
 
 
 async def _settle_setpoint(ads: dict[str, Any], ranked: list[Any], record: Any) -> str:
@@ -285,7 +286,7 @@ async def _settle_setpoint(ads: dict[str, Any], ranked: list[Any], record: Any) 
     ``record`` is the entity's record before the commands: no write landed
     since, and a command may have set its own without one."""
     writer = ranked[0]
-    waits = getattr(ads[writer], "_setpoint_waits", "")
+    waits = getattr(ads[writer], "_forced_waits", "")
     if waits and not getattr(ads[writer], "_setpoint_spoke", False):
         # (#1581) The entity did not keep the writer's value, and its next
         # send waits: no other battery writes it meanwhile, and a sale or
@@ -425,7 +426,7 @@ async def actuate_batteries(
             _set(ad, "_sale_sent", False)
             _set(ad, "_limit_withheld", None)
             _set(ad, "_setpoint_spoke", False)
-            _set(ad, "_setpoint_waits", "")             # (#1581)
+            _set(ad, "_forced_waits", "")             # (#1581)
             _set(ad, "_setpoint_withheld", None)
             _set(ad, "_stop_withheld", False)
         for bid, ad, decision in ([r for r in rows if r[0] not in writers]

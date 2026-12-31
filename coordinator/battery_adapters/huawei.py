@@ -1019,6 +1019,7 @@ class HuaweiBatteryAdapter(BatteryControlAdapter):
             return False
         self._last_error = ("the battery ended SEM's sale — SEM sends it "
                             f"again in {self._sale_ends.wait_s():.0f} s")
+        self._forced_waits = self._last_error   # (#1581) not "selling"
         return True
 
     #: (#1509) the lowest target the forcible ``*_soc`` services take

@@ -62,9 +62,13 @@ class SetpointWatch:
     ``ends``: the wait before SEM sends a value the entity did not keep
     again (``EndedWait``: at once, then 60 s doubling to 15 min).
     ``ended_w``: SEM's value the entity did not keep last; ``shown_w``: what
-    the entity showed then. ``cap_w``: the most the device keeps of SEM's
-    sale or charge (its own limit, below the entity's range), once the
-    entity came back to it after SEM sent its value again."""
+    the entity showed then (None again once it shows SEM's value);
+    ``ended_sent_at``: the send that miss was about. ``cap_w``: the most the
+    device keeps of SEM's sale or charge (its own limit, below the entity's
+    range), taken at ``cap_at`` (monotonic) and asked again after
+    ``CAP_ASK_AGAIN_S``."""
+
+    CAP_ASK_AGAIN_S = 900.0
 
     def __init__(self) -> None:
         from .force_charge import EndedWait
@@ -72,12 +76,15 @@ class SetpointWatch:
         self.ends = EndedWait()
         self.ended_w: Optional[float] = None
         self.shown_w: Optional[float] = None
+        self.ended_sent_at: Optional[float] = None
         self.cap_w: Optional[float] = None
+        self.cap_at: Optional[float] = None
 
     def new_block(self) -> None:
         """A stop landed, or the other direction goes out: a new block."""
         self.ends.reset()
-        self.ended_w = self.shown_w = self.cap_w = None
+        self.ended_w = self.shown_w = self.ended_sent_at = None
+        self.cap_w = self.cap_at = None
 
 
 def export_recipe_well_formed(recipe: dict[str, Any]) -> bool:
@@ -345,10 +352,11 @@ class BatteryControlAdapter(ABC):
     _sign_cut_refused: str = ""
     #: (#1581) The sale power entity's ``SetpointWatch``; see there.
     _setpoint_watch: "Optional[SetpointWatch]" = None
-    #: (#1581) The text when this cycle's setpoint write waits: the entity
-    #: did not keep SEM's value, and the next send waits. ``""``: it does
-    #: not wait. Reset by every write and, by the pipeline, each cycle.
-    _setpoint_waits: str = ""
+    #: (#1581) The text when this cycle's forced sale or charge waits: the
+    #: device did not keep SEM's op, and the next send waits. ``""``: it
+    #: does not wait. The status "selling" asks it. Reset by every setpoint
+    #: write and, by the pipeline, each cycle.
+    _forced_waits: str = ""
     #: (#1581) The first wait before SEM writes a direction the select did
     #: not keep again, doubling to ``DIRECTION_RETRY_MAX_S``.
     DIRECTION_RETRY_S: float = 60.0
@@ -1010,7 +1018,7 @@ class BatteryControlAdapter(ABC):
         else:
             # (#1571) a sale the sign setting cut keeps its own text;
             # (#1581) so does one that waits
-            self._last_error = (self._sign_cut_refused or self._setpoint_waits
+            self._last_error = (self._sign_cut_refused or self._forced_waits
                                 or "write_force_discharge failed")
 
     async def command_stop_force_discharge(self) -> Any:
@@ -1428,7 +1436,14 @@ class BatteryControlAdapter(ABC):
         direction ``watts`` needs. Otherwise write it (once per wanted
         value) and answer False — the number waits for the next cycle,
         which is when a Modbus-backed select shows what it took (#978)."""
-        if self._setpoint_model() != "direction_select" or watts == 0:
+        if self._setpoint_model() != "direction_select":
+            return True
+        if watts == 0:
+            # (#1581 review) a stop ends the block: the next block's first
+            # direction write goes out at once
+            done = getattr(self, "_direction_sent", None)
+            if isinstance(done, dict):
+                done.clear()
             return True
         ent = str(self._config.get("battery_power_direction_entity") or "")
         if not ent:
@@ -1574,16 +1589,30 @@ class BatteryControlAdapter(ABC):
             return False
         shown = self._setpoint_shown_w(watch.sent_at + self._WRITE_GRACE_S)
         tol = self._setpoint_tolerance_w()
-        if shown is None or abs(shown - record) < tol:
+        if shown is None:
             return False
-        if self._device_keeps_at_most(watch, record, shown, tol):
+        if abs(shown - record) < tol:
+            watch.shown_w = None    # SEM's value: the next miss is not in a row
             return False
+        kept = self._device_keeps_at_most(watch, record, shown, tol)
+        if kept is True:
+            return False
+        if kept is None:
+            # (review) the device's own limit, asked again: SEM sends its
+            # value once more and the sale stays shown
+            watch.ended_sent_at = watch.sent_at
+            return True
         self._last_force_discharge_w = None
-        watch.ended_w, watch.shown_w = record, shown
         lost = (BatteryIntent.FORCE_DISCHARGE if record > 0
                 else BatteryIntent.FORCE_CHARGE)
         if self._last_intent is lost:
             self._last_intent = None        # nothing of SEM's runs there
+        if watch.ended_sent_at == watch.sent_at:
+            # (review) this send's miss is counted already: a second battery
+            # on the number read the same entity in this cycle
+            return True
+        watch.ended_w, watch.shown_w = record, shown
+        watch.ended_sent_at = watch.sent_at
         wait = watch.ends
         secs = wait.ended(time.monotonic())
         _LOGGER.log(
@@ -1594,21 +1623,31 @@ class BatteryControlAdapter(ABC):
         return True
 
     def _device_keeps_at_most(self, watch: SetpointWatch, record: float,
-                              shown: float, tol: float) -> bool:
+                              shown: float, tol: float) -> "Optional[bool]":
         """(#1581 review) Does the entity show the device's own limit for
-        SEM's value ``record``? Known (``cap_w``), or seen now for the second
-        time in a row, right after SEM sent its value again: the same
-        smaller value, the same sign, at least 100 W."""
+        SEM's value ``record``? True: known (``cap_w``), or seen for the
+        second miss in a row, right after SEM sent its value again (no
+        reading of SEM's value between): the same smaller value, the same
+        sign, at least 100 W. None: the known limit is ``CAP_ASK_AGAIN_S``
+        old, and SEM asks for its value once more. False: not a limit."""
         if shown * record <= 0 or abs(shown) < 100.0 or abs(shown) >= abs(record):
             return False
+        now = time.monotonic()
         cap = watch.cap_w
         if cap is not None and abs(shown - cap) < tol:
+            if (watch.cap_at is not None
+                    and now - watch.cap_at >= watch.CAP_ASK_AGAIN_S):
+                watch.cap_w = watch.cap_at = None
+                watch.ended_w, watch.shown_w = record, shown
+                return None
             return True
         last = watch.shown_w
         if (last is None or abs(shown - last) >= tol
-                or watch.ended_w is None or abs(watch.ended_w - record) >= 100.0):
+                or watch.ended_w is None or abs(watch.ended_w - record) >= 100.0
+                or watch.ended_sent_at is None
+                or watch.sent_at is None or watch.sent_at <= watch.ended_sent_at):
             return False
-        watch.cap_w = shown
+        watch.cap_w, watch.cap_at = shown, now
         _LOGGER.info(
             "Battery: %s keeps %.0f W of the %.0f W SEM sent, also after SEM "
             "sent it again — taken as the device's own limit (#1581)",
@@ -1669,7 +1708,7 @@ class BatteryControlAdapter(ABC):
         an exception from the HA service call. Callers must check the
         return value and NOT record intent when False (#589)."""
         self._sign_cut_refused = ""
-        self._setpoint_waits = ""
+        self._forced_waits = ""
         if not self._force_discharge_entity:
             return True  # no-op needed — benign success
         if self._setpoint_writer is not None:
@@ -1816,7 +1855,7 @@ class BatteryControlAdapter(ABC):
                 self._last_force_discharge_w = watts
                 self._setpoint_spoke = True
                 return True
-            self._setpoint_waits = (
+            self._forced_waits = (
                 f"{self._force_discharge_entity} did not keep SEM's value — "
                 f"SEM sends it again in {left:.0f} s")
             return False

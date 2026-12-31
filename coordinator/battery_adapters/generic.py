@@ -800,7 +800,7 @@ class GenericBatteryAdapter(BatteryControlAdapter):
                 # (#1571) a charge the sign setting cut keeps its own text;
                 # (#1581) so does one that waits
                 self._last_error = (self._sign_cut_refused
-                                    or self._setpoint_waits
+                                    or self._forced_waits
                                     or "bidirectional charge write failed")
                 # _last_intent intentionally NOT updated — retry next cycle (#589)
             return

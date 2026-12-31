@@ -237,6 +237,10 @@ def sale_stands(decision: "BatteryDecision", adapter: Any, *,
     landed = getattr(adapter, "_sem_forced_discharge", None) is True
     if observer or yielded:
         return landed
+    if getattr(adapter, "_forced_waits", ""):
+        # (#1581) the device did not keep SEM's sale and the next send
+        # waits: nothing of SEM's sells there now
+        return False
     return (decision.intent is BatteryIntent.FORCE_DISCHARGE
             and unsent_why(decision, adapter) is None and landed)
 
