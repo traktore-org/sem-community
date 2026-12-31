@@ -13,6 +13,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 # [Unreleased]
 
+- 🐛 **A load's own tariff can be saved on the Devices screen** (#1586). Home Assistant refused its three fields before SEM saw them.
+- 🐛 **A first install builds the dashboard once and restarts once** (#1587). It did both twice.
+- 🐛 **A broken row in the charger list no longer stops the car's energy count** (#1523).
 - 📣 **A Repair tells you when a setting you changed by hand will go** (#1528). 16 settings no screen shows go in 2.5.0.
 - 🐛 **A Huawei battery now charges from the grid when the plan says so** (#1509, #1578). The charge never reached it. Thanks to bekovan.
 - 🐛 **A Huawei charge or sale stopped outside SEM no longer shows as running** (#1579). SEM reads the battery's own status and sends it again.

@@ -696,6 +696,13 @@ class UnifiedDeviceRegistry:
         "cop_source",
     )
 
+    #: (#1586) The goal properties the ``update_device_config`` action takes:
+    #: every one a screen can set. ``start_reserve_w`` has no row on any
+    #: screen and stays out. The action's schema and its handler both read
+    #: THIS, so neither can know a property the other refuses.
+    ACTION_GOAL_PROPERTIES = tuple(
+        prop for prop in GOAL_PROPERTIES if prop != "start_reserve_w")
+
     def own_name(self, device_id: str) -> str:
         """(#1341) The name the user gave this load, or ``""``."""
         goals = getattr(self, "_device_goals", None) or {}

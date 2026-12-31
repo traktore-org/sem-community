@@ -3995,10 +3995,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: SEMConfigEntry) -> bool:
                 },
                 blocking=False,
             )
-            hass.config_entries.async_update_entry(
-                entry,
-                options={**entry.options, "_welcome_notification_fired": True},
-            )
+            # (#1587) no reload: the first setup must not run twice
+            _store_marker(hass, entry, _welcome_notification_fired=True)
             _LOGGER.info("SEM first-run welcome notification fired")
         except Exception as err:
             # Non-critical — never fail the setup over a notification.
@@ -4065,10 +4063,15 @@ async def async_setup_entry(hass: HomeAssistant, entry: SEMConfigEntry) -> bool:
 
     # One-shot: if the user opted in during the install flow, generate the
     # SEM dashboard right after first setup. The dashboard service schedules
-    # an HA restart 5s after success, so we set a marker in entry.options
-    # *before* calling the service. The reload triggered by setting the
-    # marker will see it on the second setup_entry pass and skip; the same
-    # marker survives the HA restart and prevents a third regeneration.
+    # an HA restart 5 s after success. A marker in entry.options says it is
+    # done; it survives the restart, so the dashboard is built once.
+    #
+    # (#1587) A first install built it twice and asked for two restarts:
+    # storing "welcome said" reloaded SEM, and each setup pass started a
+    # timer of its own. Now a marker is stored without a reload, the timer
+    # ends with the setup that started it, and when it fires it reads again
+    # whether the dashboard is built or being built (a reload while the
+    # build runs starts a new timer).
     install_flag = entry.data.get("generate_dashboard_on_install")
     already_generated = entry.options.get("_install_dashboard_generated", False)
     if install_flag and not already_generated:
@@ -4077,28 +4080,47 @@ async def async_setup_entry(hass: HomeAssistant, entry: SEMConfigEntry) -> bool:
         )
 
         async def _run_once_install_dashboard(_now: datetime | None = None) -> None:
+            if (entry.options.get("_install_dashboard_generated", False)
+                    or entry.entry_id in _INSTALL_DASHBOARD_BUILDING):
+                return   # built, or being built, while this timer waited
+            _INSTALL_DASHBOARD_BUILDING.add(entry.entry_id)
             try:
                 await hass.services.async_call(
                     DOMAIN, "generate_dashboard", {}, blocking=True
                 )
-                hass.config_entries.async_update_entry(
-                    entry,
-                    options={
-                        **entry.options,
-                        "_install_dashboard_generated": True,
-                    },
-                )
+                _store_marker(hass, entry, _install_dashboard_generated=True)
             except Exception as gen_err:
                 _LOGGER.error(
                     "Post-install dashboard generation failed: %s", gen_err
                 )
+            finally:
+                _INSTALL_DASHBOARD_BUILDING.discard(entry.entry_id)
 
         from homeassistant.helpers.event import async_call_later as _acl
-        _acl(hass, 2, _run_once_install_dashboard)
+        entry.async_on_unload(_acl(hass, 2, _run_once_install_dashboard))
 
     _note_setup_ok(entry.entry_id)
     _LOGGER.info("Solar Energy Management integration setup completed successfully")
     return True
+
+
+#: (#1587) the entries whose first-install dashboard is being built right now
+_INSTALL_DASHBOARD_BUILDING: set[str] = set()
+
+
+def _store_marker(hass: HomeAssistant, entry: SEMConfigEntry, **markers: Any) -> None:
+    """(#1587) Store one of SEM's own markers in the entry, without a reload.
+
+    A marker ("welcome said", "dashboard built") changes nothing the running
+    SEM reads, so it is no reason to set SEM up again. The options listener
+    skips a write whose result it was told to expect (``_skip_options_reload``,
+    the way ``dashboard_migration`` stores its own marker).
+    """
+    new_options = {**entry.options, **markers}
+    coordinator = getattr(entry, "runtime_data", None)
+    if coordinator is not None:
+        coordinator._skip_options_reload = dict(new_options)
+    hass.config_entries.async_update_entry(entry, options=new_options)
 
 
 def _schedule_post_startup_tasks(
@@ -4779,6 +4801,63 @@ async def _async_end_store(coordinator: Any, why: str) -> None:
         await storage.async_close()
     except Exception:  # noqa: BLE001 — teardown must finish
         _LOGGER.warning("could not save SEM's store on %s", why, exc_info=True)
+
+
+#: (#1586) The properties of ``update_device_config`` that are not goals:
+#: the three flags, the control mode and the dependency.
+_DEVICE_FLAG_PROPERTIES: tuple[str, ...] = ("critical", "controllable", "hands_off")
+_DEVICE_OWN_PROPERTIES: tuple[str, ...] = (
+    *_DEVICE_FLAG_PROPERTIES, "control_mode", "depends_on")
+
+
+def _device_goal_properties() -> tuple[str, ...]:
+    """(#1586) The goal properties the action takes, from the registry."""
+    from .features.device_registry import UnifiedDeviceRegistry
+    return tuple(UnifiedDeviceRegistry.ACTION_GOAL_PROPERTIES)
+
+
+def _register_goal_schema() -> dict[Any, Any]:
+    """(#1586) The goal fields ``register_surplus_device`` takes, each with
+    its check. The action's schema and its handler both read this table: a
+    field in one and not in the other was either refused by Home Assistant
+    or taken and dropped.
+    """
+    return {
+        vol.Optional("daily_min_runtime_min"): vol.All(
+            vol.Coerce(float), vol.Range(min=0, max=1440)
+        ),
+        vol.Optional("top_up_policy"): vol.In(
+            ["solar_only", "cheap_hours"]
+        ),
+        vol.Optional("stop_entity"): cv.string,
+        vol.Optional("stop_at"): vol.Coerce(float),
+        # (#620) max cap + battery tiers
+        vol.Optional("daily_max_runtime_min"): vol.All(
+            vol.Coerce(float), vol.Range(min=0, max=1440)
+        ),
+        vol.Optional("battery_assist_enabled"): cv.boolean,
+        vol.Optional("battery_eligible_overnight"): cv.boolean,
+        # (#1020) a Schedule helper that sets the mode while it is on
+        vol.Optional("schedule_entity"): vol.Any(
+            "", vol.All(cv.string, vol.Match(r"^schedule\."))),
+        vol.Optional("schedule_mode"): vol.In(
+            ["", "off", "peak_only", "surplus"]),
+        # (#1048) the supply phase the load sits on
+        vol.Optional("phase"): vol.In(
+            ["L1", "L2", "L3", "3ph", "unknown"]
+        ),
+    }
+
+
+def device_config_properties() -> tuple[str, ...]:
+    """(#1586) Every property the ``update_device_config`` action takes.
+
+    ONE list for the action's schema and its handler. They used to hold a
+    list each: ``hands_off`` (#888) and then the load's own tariff were
+    known to the handler and refused by the schema, so the row on the
+    Devices screen could not be saved.
+    """
+    return (*_DEVICE_OWN_PROPERTIES, *_device_goal_properties())
 
 
 async def _async_register_services(hass: HomeAssistant) -> None:
@@ -5810,7 +5889,7 @@ async def _async_register_services(hass: HomeAssistant) -> None:
         prop = call.data.get("property")
         value = call.data.get("value")
 
-        if prop in ("critical", "controllable", "hands_off"):
+        if prop in _DEVICE_FLAG_PROPERTIES:
             # (#650) Persist via the REGISTRY. Writing only into the
             # LoadManagement dict — as this did pre-fix — lost the flag on the
             # next `_sync_to_load_manager`, which replaces that entry wholesale
@@ -5905,34 +5984,7 @@ async def _async_register_services(hass: HomeAssistant) -> None:
                     translation_key="device_not_found",
                     translation_placeholders={"device_id": device_id},
                 )
-        elif prop in (
-            "daily_min_runtime_min", "top_up_policy", "stop_entity", "stop_at",
-            # (#620) max cap + battery tiers
-            "daily_max_runtime_min", "battery_assist_enabled",
-            "battery_eligible_overnight",
-            # (#688) per-load anti-cycling (minutes)
-            "min_on_time_min", "min_off_time_min",
-            # (#705) thermal comfort band
-            "comfort_entity", "comfort_target", "comfort_offset", "comfort_limit",
-            # (#1081) heat on to the top in the planned cheap hours
-            "preheat",
-            # (#1020) a Schedule helper that sets the mode while it is on
-            "schedule_entity", "schedule_mode",
-            # (#1048) the supply phase the load sits on
-            "phase",
-            # (#1021) behind the grid operator's relay
-            "behind_operator_relay",
-            # (#1323) a climate unit's mode
-            "hvac_mode",
-            # (#812) the load's own tariff and meter
-            "tariff_rate", "tariff_entity", "tariff_meter",
-            # (#1341) the load's own name — display only
-            "name",
-            # (#1081) a heat pump's COP against the outdoor temperature
-            "cop_curve",
-            # (#1081) where its COP comes from: flat, curve or learned
-            "cop_source",
-        ):
+        elif prop in _device_goal_properties():
             # (#559/#620) goal engine — persisted + applied live
             registry = getattr(coordinator, "_device_registry", None)
             if not registry:
@@ -6100,41 +6152,9 @@ async def _async_register_services(hass: HomeAssistant) -> None:
             async_update_device_config,
             schema=vol.Schema({
                 vol.Required("device_id"): cv.string,
-                vol.Required("property"): vol.In([
-                    "controllable", "critical", "control_mode", "depends_on",
-                    # (#888) the permission axis under its own name. The
-                    # handler has accepted "hands_off" since #780; it was
-                    # never added HERE, so voluptuous refused the call before
-                    # it arrived — the axis had a reader, a store and a
-                    # handler, and no way in.
-                    "hands_off",
-                    # (#559) goal engine — grounded core
-                    "daily_min_runtime_min", "top_up_policy",
-                    "stop_entity", "stop_at",
-                    # (#620) max cap + battery tiers
-                    "daily_max_runtime_min", "battery_assist_enabled",
-                    "battery_eligible_overnight",
-                    # (#688) per-load anti-cycling
-                    "min_on_time_min", "min_off_time_min",
-                    # (#705) thermal comfort band
-                    "comfort_entity", "comfort_target", "comfort_offset", "comfort_limit",
-                    # (#1081) heat on to the top in the planned cheap hours
-                    "preheat",
-                    # (#1020) a Schedule helper that sets the mode while on
-                    "schedule_entity", "schedule_mode",
-                    # (#1048) the supply phase
-                    "phase",
-                    # (#1021) behind the grid operator's relay
-                    "behind_operator_relay",
-                    # (#1323) a climate unit's mode
-                    "hvac_mode",
-                    # (#1341) the load's own name
-                    "name",
-                    # (#1081) a heat pump's COP curve, "-7:2.5, 2:3.2, 12:4.2"
-                    "cop_curve",
-                    # (#1081) flat / curve / learned ("" = as before)
-                    "cop_source",
-                ]),
+                # (#1586) the handler's own list: a name it knows is
+                # never refused here
+                vol.Required("property"): vol.In(list(device_config_properties())),
                 vol.Required("value"): cv.string,
             }),
         )
@@ -6606,21 +6626,11 @@ async def _async_register_phase_services(hass: HomeAssistant) -> None:
             "hvac_mode": call.data.get("hvac_mode", "cool"),
             "target_temperature": call.data.get("target_temperature"),
         }
+        # (#1586) the goal fields of this action's own schema, read from it:
+        # a field the schema takes is never dropped here
         goal_fields = {
             k: call.data[k]
-            for k in (
-                "daily_min_runtime_min", "top_up_policy",
-                "stop_entity", "stop_at",
-                # (#620) max cap + battery tiers
-                "daily_max_runtime_min", "battery_assist_enabled",
-                "battery_eligible_overnight",
-                # (#705) thermal comfort band
-                "comfort_entity", "comfort_target", "comfort_offset", "comfort_limit",
-                # (#1020) a Schedule helper that sets the mode while on
-                "schedule_entity", "schedule_mode",
-                # (#1048) the supply phase
-                "phase",
-            )
+            for k in (str(field) for field in _register_goal_schema())
             if k in call.data
         }
         registry = getattr(coordinator, "_device_registry", None)
@@ -6681,31 +6691,8 @@ async def _async_register_phase_services(hass: HomeAssistant) -> None:
             ),
             vol.Optional("target_temperature"): vol.Coerce(float),
             # (#559) goal engine — grounded core (runtime target + policy)
-            vol.Optional("daily_min_runtime_min"): vol.All(
-                vol.Coerce(float), vol.Range(min=0, max=1440)
-            ),
-            vol.Optional("top_up_policy"): vol.In(
-                ["solar_only", "cheap_hours"]
-            ),
-            vol.Optional("stop_entity"): cv.string,
-            vol.Optional("stop_at"): vol.Coerce(float),
-            # (#620) max cap + battery tiers — must be in the schema too, else
-            # voluptuous rejects them as extra keys (400) even though the
-            # handler reads them into goal_fields.
-            vol.Optional("daily_max_runtime_min"): vol.All(
-                vol.Coerce(float), vol.Range(min=0, max=1440)
-            ),
-            vol.Optional("battery_assist_enabled"): cv.boolean,
-            vol.Optional("battery_eligible_overnight"): cv.boolean,
-            # (#1020) a Schedule helper that sets the mode while it is on
-            vol.Optional("schedule_entity"): vol.Any(
-                "", vol.All(cv.string, vol.Match(r"^schedule\."))),
-            vol.Optional("schedule_mode"): vol.In(
-                ["", "off", "peak_only", "surplus"]),
-            # (#1048) the supply phase the load sits on
-            vol.Optional("phase"): vol.In(
-                ["L1", "L2", "L3", "3ph", "unknown"]
-            ),
+            # the goal fields: one table for the schema and the handler
+            **_register_goal_schema(),
         }),
         supports_response=SupportsResponse.OPTIONAL,
     )

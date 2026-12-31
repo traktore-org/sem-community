@@ -109,10 +109,13 @@ class TestSurfaceExists:
         assert "min_off_time_min" in UnifiedDeviceRegistry.GOAL_PROPERTIES
 
     def test_service_allowlist_accepts_anti_cycle(self):
-        src = (_ROOT / "__init__.py").read_text()
+        from custom_components.solar_energy_management import (
+            device_config_properties,
+        )
         for key in ("min_on_time_min", "min_off_time_min"):
-            # routing branch + schema vol.In (at least two occurrences)
-            assert src.count(f'"{key}"') >= 2, f"{key} not wired into update_device_config"
+            # (#1586) one list for the action's schema and its handler
+            assert key in device_config_properties(), (
+                f"{key} not wired into update_device_config")
 
     def test_load_card_has_anti_cycle_control(self):
         from ._dashboard_src import dashboard_src

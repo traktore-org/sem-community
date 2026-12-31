@@ -195,20 +195,12 @@ class TestTheEditorReadsBothNames:
 @pytest.mark.unit
 class TestTheServiceTakesIt:
     def test_update_device_config_routes_the_name_to_the_goal_store(self):
-        """Both service lists name the property: the handler's routing tuple
-        and the schema's allowed values."""
-        import ast
-        from pathlib import Path
-
-        tree = ast.parse((Path(__file__).resolve().parent.parent
-                          / "__init__.py").read_text(encoding="utf-8"))
-        holders = [n for n in ast.walk(tree)
-                   if isinstance(n, (ast.Tuple, ast.List))
-                   and {"hvac_mode", "behind_operator_relay"} <= {
-                       getattr(e, "value", None) for e in n.elts}]
-        assert len(holders) >= 2
-        assert all("name" in {getattr(e, "value", None) for e in h.elts}
-                   for h in holders)
+        """The action's one list names the property (#1586): its schema and
+        its handler both read it."""
+        from custom_components.solar_energy_management import (
+            device_config_properties,
+        )
+        assert "name" in device_config_properties()
 
 
 @pytest.mark.unit
