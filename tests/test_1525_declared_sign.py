@@ -732,7 +732,8 @@ def test_real_homes_learn_right_and_about_as_fast_as_before(name, scale):
     """The vote's own rule on three days of each home, the power meter right
     or 10 % off: never a wrong sign, and within 1.6 times the hours the
     version before needed (it locked three of these homes wrong)."""
-    held = {"grid": HeldDirection(), "battery": HeldDirection()}
+    # (#1578) the battery's own: a step below 100 W says nothing
+    held = {"grid": HeldDirection(), "battery": HeldDirection.for_battery()}
     votes = {k: [0.0, 0.0, 0] for k in held}
     learned, last = {}, None
     for now, bat_w, grid_w, kwh in live(name):

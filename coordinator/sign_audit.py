@@ -52,6 +52,15 @@ class HeldDirection:
     The first step after a start also holds what flowed before it, which is
     not known. It counts by the second case only, and weighs ``STRONG_W`` at
     most, so it never outweighs the whole steps after it.
+
+    (#1578) ``weakest_w``: a step that comes while the power reads fewer
+    watts says nothing. A grid meter counts the flow its power sensor
+    shows, so the grid keeps 0 (a night of 40 W export counts). A battery's
+    counters also count its own standby use while its power reads near 0,
+    either way: a Huawei pack at rest read +15 W while its discharge counter
+    climbed 20 W. So a battery takes ``for_battery``: the 100 W every sign
+    check skipped before #1525. It is read at the step, not as the step's
+    mean, so a small battery on a 1 kWh counter still learns.
     """
 
     STRONG_W = 100.0
@@ -60,7 +69,13 @@ class HeldDirection:
     MATCH, OFF = 0.15, 0.4      # how far a way's energy is from the step
     GAP_S = 900.0               # no reading for longer: nothing is known
 
-    def __init__(self) -> None:
+    @classmethod
+    def for_battery(cls) -> "HeldDirection":
+        """(#1578) A battery's: a step read under ``STRONG_W`` says nothing."""
+        return cls(cls.STRONG_W)
+
+    def __init__(self, weakest_w: float = 0.0) -> None:
+        self.weakest_w = float(weakest_w)
         # per counter: one strong way (None nothing seen yet, 0 mixed), and
         # [kWh +, kWh -, hours, a whole step?] since its last step, or None:
         # not known
@@ -95,7 +110,12 @@ class HeldDirection:
                 self._since[i] = way
             elif self._since[i] != way:
                 self._since[i] = 0
-        return said[0] if len(said) == 1 else 0.0
+        # (#1578) a step that comes while the power reads under
+        # ``weakest_w`` says nothing: the rule every sign check had before
+        # #1525, kept where the counters count more than the power shows
+        if len(said) != 1 or abs(power) < self.weakest_w:
+            return 0.0
+        return said[0]
 
     def _fits(self, sums: Optional[list[Any]], delta: float) -> float:
         if sums is None or sums[2] <= 0:
@@ -199,7 +219,7 @@ class CounterCorrelationAudit:
         is raised (default 5).
     """
 
-    def __init__(self, threshold: int = 5) -> None:
+    def __init__(self, threshold: int = 5, held: Optional[HeldDirection] = None) -> None:
         self._threshold = threshold
 
         # Mutable state — mirrors the old scattered fields.
@@ -208,8 +228,9 @@ class CounterCorrelationAudit:
         self.votes: int = 0
         self.flagged: bool = False
         self.warned: bool = False
-        # (#1525) only trusted samples, and what they say over hours
-        self.held = HeldDirection()
+        # (#1525) only trusted samples, and what they say over hours;
+        # (#1578) a battery's skips its rest (``HeldDirection.for_battery``)
+        self.held = held if held is not None else HeldDirection()
         self.lasting = LastingVerdict()
 
     # ------------------------------------------------------------------
