@@ -5646,18 +5646,19 @@ class SensorReader:
         if flipped and checked_before_flip:
             verdict = {"agrees": "contradicts", "contradicts": "agrees"}.get(
                 verdict or "")
-        if flipped and final and now != negate:
-            return _ri.SIGN_DECLARED_TURNED
+        if flipped:
+            # (#1593) The flip stays the last word on the sign. But a home
+            # that flipped a right sign reads backwards, and nothing told
+            # it. When the counters disagree with what SEM reads under the
+            # flip, that is said first, whatever is declared: the way back
+            # is the same tap. The other stories would send the user to the
+            # Energy settings, which were right.
+            if verdict == "contradicts":
+                return _ri.SIGN_FLIP_DISAGREES
+            return _ri.SIGN_DECLARED_TURNED if final and now != negate else None
         if verdict == "contradicts":
-            # (#1593) Under the user's flip too. It stays the last word on
-            # the sign; but a home that flipped a right sign reads backwards,
-            # and nothing told it. The counters' answer is said, as for any
-            # other direction SEM uses.
             story = (_ri.SIGN_DECLARED_DISAGREES if final and now == negate
-                     else _ri.SIGN_FLIP_DISAGREES if flipped
                      else _ri.SIGN_LEARNED_UNSURE)
-        elif flipped:
-            return None
         elif verdict == "agrees" and final and now != negate:
             story = _ri.SIGN_COUNTERS_WIN
         else:

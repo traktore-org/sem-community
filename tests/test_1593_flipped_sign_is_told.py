@@ -140,14 +140,18 @@ def _story(kind, inverted, flipped, verdict, before_flip=False):
     ("standard", False, True, "agrees", None),
     ("standard", False, True, None, None),
     # flipped against a fixed declaration ("Inverted": read as it is):
-    # "set in two places", whatever the counters say
-    ("inverted", False, True, "contradicts", sr._ri.SIGN_DECLARED_TURNED),
+    # "set in two places"; but when the counters disagree with what SEM
+    # reads, the flip is the thing to undo, and that is said first
+    ("inverted", False, True, "contradicts", TOLD),
     ("inverted", False, True, "agrees", sr._ri.SIGN_DECLARED_TURNED),
     ("inverted", False, True, None, sr._ri.SIGN_DECLARED_TURNED),
-    # the flip is what makes SEM follow the declaration: the Energy
-    # settings and the counters disagree, as without a flip
-    ("inverted", True, True, "contradicts", sr._ri.SIGN_DECLARED_DISAGREES),
+    # the flip is what makes SEM follow the declaration, and the counters
+    # disagree: SEM follows the FLIP, so the flip is named, not the
+    # Energy settings
+    ("inverted", True, True, "contradicts", TOLD),
     ("inverted", True, True, "agrees", None),
+    ("per_direction", True, True, "contradicts", TOLD),
+    ("per_direction", False, False, "contradicts", sr._ri.SIGN_SENSORS_SWAPPED),
 ])
 def test_each_case_gets_its_own_story(kind, inverted, flipped, verdict, story):
     assert _story(kind, inverted, flipped, verdict) == story
@@ -165,6 +169,69 @@ def test_each_case_gets_its_own_story(kind, inverted, flipped, verdict, story):
 def test_the_grids_answer_is_read_from_below_the_flip(flipped, below_the_flip, story):
     assert _story("standard", False, flipped, below_the_flip,
                   before_flip=True) == story
+
+
+def test_a_change_of_the_direction_in_use_starts_the_answer_again():
+    """An answer belongs to the direction it was made on. The tap changes
+    that direction, so what the counters said before says nothing about it:
+    "contradicts" from before the flip must not come out as "your flip is
+    wrong" the moment it is tapped."""
+    home = _pack()
+    said = sr.LastingVerdict()
+    said.verdict = "contradicts"
+    home.r._sign_verdicts["sensor.x"] = (False, said)
+    assert home.r._sign_story("sensor.x", "standard", False, False, None) == (
+        sr._ri.SIGN_LEARNED_UNSURE)
+
+    assert home.r._sign_story("sensor.x", "standard", False, True, None) is None
+    now, fresh = home.r._sign_verdicts["sensor.x"]
+    assert now is True and fresh is not said and fresh.said is None
+    # …and back: the old answer does not return either
+    assert home.r._sign_story("sensor.x", "standard", False, False, None) is None
+    # the lock and the flip both changed, the direction in use did not: kept
+    kept = sr.LastingVerdict()
+    kept.verdict = "contradicts"
+    home.r._sign_verdicts["sensor.y"] = (True, kept)
+    assert home.r._sign_story("sensor.y", "standard", True, False, None) == (
+        sr._ri.SIGN_LEARNED_UNSURE)
+    assert home.r._sign_story("sensor.y", "standard", False, True, None) == TOLD
+    assert home.r._sign_verdicts["sensor.y"][1] is kept
+
+
+async def test_the_repair_itself_carries_the_new_text(hass, monkeypatch):
+    """The other tests watch which story is picked. This one raises it for
+    real: the Repair's text key, its blank and where "Learn more" leads."""
+    from homeassistant.helpers import issue_registry as ir
+
+    from custom_components.solar_energy_management.const import DOMAIN
+    from custom_components.solar_energy_management.coordinator import repair_issues
+
+    monkeypatch.undo()                      # the real raise, not the fixture's
+    repair_issues.raise_sign_direction(hass, "battery", TOLD, sensor="sensor.a")
+    issue = ir.async_get(hass).async_get_issue(DOMAIN, "sign_direction_battery")
+    assert issue is not None
+    assert issue.translation_key == "sign_flip_disagrees"
+    assert issue.translation_placeholders == {"sensor": "sensor.a"}
+    assert issue.severity is ir.IssueSeverity.WARNING and issue.is_persistent is False
+    assert issue.learn_more_url.endswith(
+        "docs/TROUBLESHOOTING.md#the-direction-of-a-power-sensor-is-in-doubt")
+    repair_issues.clear_sign_direction(hass, "battery")
+    assert ir.async_get(hass).async_get_issue(DOMAIN, "sign_direction_battery") is None
+
+
+def test_the_text_uses_the_names_the_screen_shows():
+    """The button and the section are named as the dashboard names them."""
+    import json
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[1]
+    labels = json.loads((root / "dashboard" / "translations.json").read_text(
+        encoding="utf-8"))
+    for lang, words in labels.items():
+        path = root / "translations" / f"{'zh-Hans' if lang == 'zh' else lang}.json"
+        text = json.loads(path.read_text(encoding="utf-8"))["issues"][TOLD]["description"]
+        assert text.count(f"**{words['next_flip_sign']}**") == 2, lang
+        assert words["next_g_reads"] in text, lang
 
 
 def test_every_language_has_the_text_with_its_blank():
