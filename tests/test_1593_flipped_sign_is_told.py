@@ -232,6 +232,12 @@ def test_the_text_uses_the_names_the_screen_shows():
         text = json.loads(path.read_text(encoding="utf-8"))["issues"][TOLD]["description"]
         assert text.count(f"**{words['next_flip_sign']}**") == 2, lang
         assert words["next_g_reads"] in text, lang
+        # the older sign Repairs that name the button name it the same way
+        issues = json.loads(path.read_text(encoding="utf-8"))["issues"]
+        for key in (sr._ri.SIGN_LEARNED_UNSURE, sr._ri.SIGN_DECLARED_TURNED):
+            older = issues[key]["description"]
+            assert f"**{words['next_flip_sign']}**" in older, (lang, key)
+            assert words["next_g_reads"] in older, (lang, key)
 
 
 def test_every_language_has_the_text_with_its_blank():

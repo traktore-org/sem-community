@@ -2024,11 +2024,11 @@
     },
     "sign_declared_turned": {
       "title": "El sentido de {sensor} está ajustado en dos sitios",
-      "description": "Los ajustes de Energía de Home Assistant dicen en qué sentido cuenta **{sensor}**. También lo giraste en SEM con **invertir signo**. SEM sigue tu giro, así que lee lo contrario de los ajustes de Energía.\n\nPara dejar un solo ajuste: corrige esta entrada en los **ajustes de Energía de Home Assistant** y luego toca otra vez **invertir signo** en Sistema › Lo que SEM lee para apagarlo."
+      "description": "Los ajustes de Energía de Home Assistant dicen en qué sentido cuenta **{sensor}**. También lo giraste en SEM con **invertir signo**. SEM sigue tu giro, así que lee lo contrario de los ajustes de Energía.\n\nPara dejar un solo ajuste: corrige esta entrada en los **ajustes de Energía de Home Assistant** y luego toca otra vez **invertir signo** en Sistema › Qué lee SEM para apagarlo."
     },
     "sign_learned_unsure": {
       "title": "Los contadores de kWh contradicen a {sensor}",
-      "description": "Desde hace horas, los contadores de kWh muestran lo contrario de lo que dice **{sensor}**. SEM no cambia nada por sí solo.\n\nComprueba en los **ajustes de Energía de Home Assistant** que los dos contadores de kWh no estén intercambiados. Si SEM muestra esta potencia al revés, toca **invertir signo** en Sistema › Lo que SEM lee.\n\nEste mensaje desaparece cuando el sensor y los contadores coinciden."
+      "description": "Desde hace horas, los contadores de kWh muestran lo contrario de lo que dice **{sensor}**. SEM no cambia nada por sí solo.\n\nComprueba en los **ajustes de Energía de Home Assistant** que los dos contadores de kWh no estén intercambiados. Si SEM muestra esta potencia al revés, toca **invertir signo** en Sistema › Qué lee SEM.\n\nEste mensaje desaparece cuando el sensor y los contadores coinciden."
     },
     "sign_flip_disagrees": {
       "title": "Los contadores de kWh contradicen tu inversión de {sensor}",
