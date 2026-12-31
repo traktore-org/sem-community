@@ -15,6 +15,11 @@
  * "mWh"), which lower-cased read as mega. A unit SEM does not know keeps the
  * number as it is, like the backend. The energy table (`energyFactor`) holds
  * every unit of HA's `UnitOfEnergy`; `ha-energy.js::toKwh` reads through it.
+ *
+ * (#1590) The cards read SEM's own kWh sensors (day, session, forecast,
+ * battery size) as kWh and never looked at the unit, so one shown in Wh read
+ * 1000 times too high. Every card reader (`_num`, `_state`, `_val`) now goes
+ * through `readValue`, which reads a sensor's energy in kWh by its unit.
  */
 import { readNumber } from './missing-value.js';
 
@@ -81,6 +86,30 @@ export function energyFactor(unit) {
     if (own(EXACT_ENERGY, raw)) return EXACT_ENERGY[raw];
     const u = raw.toLowerCase() || 'kwh';
     return own(ENERGY_TO_KWH, u) ? ENERGY_TO_KWH[u] : 1;
+}
+
+/** (#1590) Is `unit` one Home Assistant counts energy in (Wh, kWh, MWh, J, …)? */
+export function isEnergyUnit(unit) {
+    const raw = String(unit ?? '').trim();
+    return own(EXACT_ENERGY, raw) || own(ENERGY_TO_KWH, raw.toLowerCase());
+}
+
+/**
+ * (#1590) The number a card reads from an entity. A sensor in an energy unit
+ * is read in kWh by that unit: Home Assistant lets a user show SEM's kWh
+ * sensors in Wh or MWh, and the cards count in kWh. Any other unit stays as
+ * the sensor gives it (power goes through `powerW`). A setting (a number
+ * entity) is read as it is, because it is written back in its own unit.
+ * null when the entity gives no number.
+ * @param {string} entityId
+ * @param {object|undefined} stateObj  hass.states[entityId]
+ * @returns {number|null}
+ */
+export function readValue(entityId, stateObj) {
+    const v = readNumber(stateObj);
+    if (v === null || !String(entityId ?? '').startsWith('sensor.')) return v;
+    const u = rawUnit(stateObj);
+    return isEnergyUnit(u) ? v * energyFactor(u) : v;
 }
 
 /** A state's unit, trimmed, case kept; '' when it has none. */

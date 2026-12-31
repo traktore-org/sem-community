@@ -30,7 +30,7 @@ import {
 import { nightArcPos } from '../util/night-arc.js';
 import { formatTemperatureLabel } from '../util/temperature.js';
 import { MISSING, allOut, fmtValue, isMissing, pairOut, readNumber, socDisplay } from '../util/missing-value.js';
-import { powerW } from '../util/units.js';
+import { powerW, readValue } from '../util/units.js';
 import { chargerIdsFrom, evNodeSoc, evNodeSocLabel, socFromState } from '../util/ev-node-soc.js';
 import { EnergyFeed } from '../util/ha-energy.js';
 
@@ -432,10 +432,14 @@ class SEMSystemDiagramCard extends SEMLitBase {
     }
 
     // (#1200) The state as the sensor gives it, or "—" when it gives none.
+    // (#1590) The card prints "kWh" after it: a sensor shown in Wh or MWh is
+    // printed in kWh (3 decimals at most), by the rule every reader uses.
     _rawOrMissing(suffix) {
         const eid = this._eid(suffix);
         const st = eid ? this._hass?.states[eid] : undefined;
-        return isMissing(st) ? MISSING : st.state;
+        if (isMissing(st)) return MISSING;
+        const v = readValue(eid, st);
+        return v === readNumber(st) ? st.state : String(Math.round(v * 1000) / 1000);
     }
 
     _valStr(suffix) {
@@ -501,8 +505,8 @@ class SEMSystemDiagramCard extends SEMLitBase {
         const k = cacheKey.startsWith('this.') ? cacheKey.slice(5) : cacheKey;
         const t = tsKey.startsWith('this.') ? tsKey.slice(5) : tsKey;
         if (available) {
-            // (#1584) a power reading in watts by its unit, any other as given
-            const v = power ? powerW(entity) : readNumber(entity);
+            // (#1584) a power reading in watts by its unit; (#1590) energy in kWh, any other as given
+            const v = power ? powerW(entity) : readValue(eid, entity);
             if (v !== null) {
                 this[k] = v;
                 this[t] = now;

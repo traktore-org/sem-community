@@ -3,14 +3,14 @@
  * pack is rated for (sem_diag_battery_capacity, else the setting); the usable size is
  * what SEM measured per full charge. Shown together as "15.0 kWh (12.7 usable)".
  */
+import { readValue } from './units.js';
+
 const NAMEPLATE = ['sensor.sem_diag_battery_capacity', 'number.sem_battery_capacity'];
 const MEASURED = 'sensor.sem_battery_measured_capacity_kwh';
 const SPENDABLE = 'sensor.sem_battery_spendable_kwh';
 const pos = (v) => (Number.isFinite(v) && v > 0 ? v : null);
-const val = (states, id) => {
-    const s = states && states[id]?.state;
-    return s === undefined || s === null || s === '' || s === 'unknown' || s === 'unavailable' ? NaN : Number(s);
-};
+// (#1590) a size sensor shown in Wh or MWh is read in kWh by its unit
+const val = (states, id) => readValue(id, states?.[id]) ?? NaN;
 
 /** (#1518) Is the size in force the one from Home Assistant's Energy settings? */
 export function sizeFromEnergy(states) {
