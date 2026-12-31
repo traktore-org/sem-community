@@ -770,7 +770,8 @@ The **preset** **Netherlands from 2027** fills tax and VAT.
 - **Export guard**: while the export price is negative, SEM caps the feed-in at zero at
   the inverter. It needs a dynamic feed-in price. Huawei, Deye and other brands are supported.
   The **Export guard** sensor shows `engaged` while SEM caps the feed-in, and
-  `refused` when the inverter says no. When the price is no longer negative, SEM
+  `refused` when the inverter says no. On a new install, switch this sensor on
+  first under **Settings › Entities**. When the price is no longer negative, SEM
   sets the inverter's old limit or mode again, also after a restart. If the
   inverter says no, SEM tries again.
 - The switch **Start the car on negative export, buying the gap**
@@ -833,7 +834,8 @@ a price. See [Where the numbers come from](DASHBOARD_GUIDE.md#where-the-numbers-
   If you yield and pick no indicator, SEM always yields.
   If your battery yields, the export guard writes nothing to the inverter too.
   The one exception to yielding: if a phase is over its limit and the phase guard
-  enforces, SEM stops that charger. A charger that draws nothing is left
+  enforces, SEM stops that charger. With **lower the current before the phase
+  guard stops** on, SEM lowers that charger's current first. A charger that draws nothing is left
   alone. One whose power sensor is unavailable is stopped. SEM switches it
   back on when the guard is armed again and every phase has room for the charger's earlier draw. With two
   chargers, one at a time, highest priority first. The charger shows **Stopped by
@@ -860,7 +862,7 @@ a price. See [Where the numbers come from](DASHBOARD_GUIDE.md#where-the-numbers-
 
 ### Voice commands
 
-- Turn on **Voice commands** under **Settings > Devices & Services > SEM**.
+- Turn on **Voice commands** under **Settings > Devices & Services > Solar Energy Management**.
 - Without it, Assist can explain but not act.
 - Questions (always on):
   - "why is the battery doing that"
@@ -1075,7 +1077,7 @@ For one figure per month in an automation, make a **Utility meter** helper from 
 counter. SEM's screens show the same counters.
 
 Each charger, the battery, the inverter and the heat pump have their own device
-under **Settings > Devices & Services > SEM**. Entity ids are the same as before;
+under **Settings > Devices & Services > Solar Energy Management**. Entity ids are the same as before;
 only the shown names lost the "SEM" prefix, for example "Battery Power".
 
 New installs start with a few rarely used diagnostic sensors switched off. Switch
@@ -1339,7 +1341,7 @@ These fields have no row on the dashboard. Set them in that dialog:
 
 ## Removing SEM
 
-SEM removes its own entities, its device, storage, Repairs, notifications,
+SEM removes its own entities, its devices, storage, Repairs, notifications,
 labels, dashboard resources and hardware commands on uninstall. It undoes only
 its own commands. It never changes your car's authorisation. A SEM label you
 changed, or use in your own entities, devices, areas, automations or scripts,
@@ -1347,7 +1349,7 @@ stays.
 
 It keeps your history, the SEM dashboard and the saved copy of the old
 classic dashboard. To remove them too, run the action
-**SEM: Remove leftovers** before you uninstall:
+**Remove leftovers** (`solar_energy_management.remove_leftovers`) before you uninstall:
 
 | Option | Default | What it does |
 |---|---|---|

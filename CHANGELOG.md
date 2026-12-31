@@ -19,6 +19,54 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - 🐛 **A full car on a go-e no longer reads as charging** (#1577). SEM took "Car connected" for the charge. It is the plug now.
 - 🐛 **A car under a peak limit no longer jumps between 6 A and 8 A** (#1580). SEM took the car's own raise for house load.
 
+# [2.4.0] — 31.12.2026
+
+## 📦 Stable Release
+
+_Changes since [2.3.1](https://github.com/traktore-org/sem-community/releases/tag/v2.3.1)_
+
+The fourth stable release of the 2.x line. It needs Home Assistant 2026.12 or newer. SEM's screens now read their energy numbers from Home Assistant's Energy settings, so set those up first. New optional features start off.
+
+### ⚠️ Breaking
+
+- **SEM needs Home Assistant 2026.12 or newer** (#1531). On an older Home Assistant you keep the SEM you have.
+- **49 sensors are gone** (#1522, #1527). Home Assistant's Energy settings hold the same numbers. Troubleshooting lists each one and what to use instead.
+- **Chargers, battery, inverter and heat pump each get their own device** (#1547). Entity ids stay; "SEM Battery Power" is now "Battery Power".
+- **With several chargers, each in Sun buys its "At least" at night** (#1539). Never set means 10 kWh. Set 0 for none.
+- **One charger in Sun with "At least" never set follows the night plan** (#1539). It gets its 10 kWh in the planned hours.
+- **Battery charge pacing, VPP dispatch, the curtailment probe and hints are removed** (#1529). All were off by default.
+- **Four actions are removed** (#1529): `schedule_appliance`, `cancel_appliance_schedule`, `sync_priorities_from_dashboard`, `backfill_forecast_ledger`.
+- **The "Fixed per month" feed-in fee and the charger's "Start current" field are gone** (#1529, #1528). SEM used neither.
+
+### 🚀 Features and enhancements
+
+- **Energy numbers come from Home Assistant's Energy settings** (#1527). A missing counter shows where to set it up.
+- **SEM can add what it found to Home Assistant's Energy settings** (#1526). System screen, one confirm; it only adds.
+- **New sensors follow the direction set in Home Assistant's Energy settings** (#1525). Existing homes read as before.
+- **Home Assistant's Energy dashboard can use SEM's price** (#1487), so both count money with one price.
+- **Plan: past hours show what was measured** (#1478), next to what was planned. Today's sun shows what was made so far (#1458).
+- **Keep the battery full until cheap hours end** (#1439). Off by default: on low-sun nights the house buys cheap power instead.
+- **The battery can charge in cheap day hours** (#1362). Off by default.
+- **A small battery is saved for the dearest hours** (#1506), with hourly prices and "House as a battery sink" on.
+- **Sun + tariff: the car charges now when no later hour is cheaper** (#1469). The home battery stays for the house.
+- **The phase guard can lower a charger another app runs before it stops it** (#1420). Off by default; per charger, under More.
+- **Your AI assistant can say why a load is on or off, and walk you through setup** (#1535). It changes settings only after your yes.
+- **SEM finds the Marstek Venus battery's sensors and limits by itself** (#1549), with the Marstek Venus Modbus integration.
+- **SEM uses the battery size from Home Assistant's Energy settings** (#1518) while its own size is left at 15 kWh.
+- **A Repair tells you one release ahead when a sensor you use will go** (#1522).
+- **Insights → Forecast shows the expected sun for the whole day** (#1557), not only up to now.
+- **An air conditioner's mode has its row again on Devices** (#1323): Heat, Cool or By outdoor forecast.
+
+### 🐛 Bugfixes
+
+Fixed since 2.3: a car that charged at the high rate after a restart or while asleep; a restart that stopped a charging car; a battery left on hold or on grid charge by a slow cloud; export that stayed at 0 W after a refused write; a plan that counted half of the day's sun; Norwegian that stayed English; and a one-phase charger counted as three. Each beta section below lists its fixes.
+
+## 🙏 Thanks to our sponsors and contributors
+
+Sponsors: @Schariez, @markvdp, @Dioko1981, @fjbruwer, @RienduPre, and one private sponsor. You pay for the real hardware SEM is tested on.
+
+Testers and reporters of this release: @ViperRNMC, @bjasiewicz, @bekovan, @fburgod, @matekogon, @luebbe, @R4ndyyyy, @RienduPre, @appel1, @kris-tant, @nuki47, @vandalon, and everyone who tested the betas.
+
 # [2.4.0-beta.24] — 30.12.2026
 
 - 🐛 **A go-e reads its own power, not the home battery's** (#1576). SEM took a value the box only echoes. Thanks to luebbe.

@@ -72,7 +72,7 @@ are in [TROUBLESHOOTING.md](TROUBLESHOOTING.md). EV charge rules are in
 | The peak guard stops at the charger's minimum current. A slot can overrun if the house alone is above the limit. | Set a higher grid limit on Devices. |
 | A load nobody turned on is not controlled. It shows "Not controlled — turn on". | Turn it on in its Devices card. |
 | A load that needs a switch is monitored only if it has none. | Add a switch, or use *Control it* on Devices. |
-| A surplus device runs only on solar. On a dark day its daily target is missed. | Use *Peak only* and your own automation with `binary_sensor.sem_surplus_available`. See [MULTI_DEVICE_GUIDE.md](MULTI_DEVICE_GUIDE.md#use-the-surplus-signal-in-your-own-automation). |
+| A load runs on solar unless you allow more. On a dark day its daily target is missed. | Set **Finish overnight from** to Battery or Grid. Or use *Peak only* and your own automation with `binary_sensor.sem_surplus_available`. See [MULTI_DEVICE_GUIDE.md](MULTI_DEVICE_GUIDE.md#use-the-surplus-signal-in-your-own-automation). |
 | SEM does not run an appliance before a deadline. | A Home Assistant automation can do it: start the appliance when `binary_sensor.sem_surplus_available` is on, or at a set time. |
 | A camera, alarm panel, siren or lock is never a load. A service mapping with one of those domains is refused. | Use your own automation for it. |
 | With Mode *Off* or *Peak only*, SEM does not use the goals and the step-down you set on a device. | Choose *SEM runs it*. |

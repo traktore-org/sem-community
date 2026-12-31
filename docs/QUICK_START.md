@@ -20,7 +20,7 @@ Set up SEM in about 10 minutes. You need Home Assistant 2026.12 or newer.
 
 1. **Install SEM.** In HACS or in **Settings › Marketplace**, search for **Solar Energy Management** and select **Download**.
 
-   ![SEM on the HACS page](images/sem_hacs_page.png)
+   ![The HACS page in Home Assistant](images/sem_hacs_page.png)
 
 2. **Restart Home Assistant.** Go to **Settings › System › Restart**. Wait 30–60 seconds.
 
