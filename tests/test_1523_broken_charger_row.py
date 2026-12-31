@@ -50,6 +50,18 @@ def test_the_top_level_counter_stays_with_row_zero():
     assert SEMCoordinator._own_ev_counters(me) == {"second": None}
 
 
+def test_a_broken_row_zero_does_not_make_row_one_the_primary():
+    """Row 1 keeps its place: the top-level counter is row 0's, and row 0 is
+    broken, so nobody gets it while another row names a counter."""
+    me = _coordinator({
+        "ev_total_energy_sensor": "sensor.first_kwh",
+        "ev_chargers": ["garage", {"id": "second"},
+                        {"id": "third", "ev_total_energy_sensor": "sensor.third_kwh"}]})
+    assert SEMCoordinator._collect_ev_counter_entities(me) == ["sensor.third_kwh"]
+    assert SEMCoordinator._own_ev_counters(me) == {
+        "second": None, "third": "sensor.third_kwh"}
+
+
 def test_only_broken_rows_fall_back_like_an_empty_list():
     me = _coordinator({"ev_chargers": ["garage", 7]}, ed_ev="sensor.energy_dashboard_ev")
     assert SEMCoordinator._collect_ev_counter_entities(me) == [

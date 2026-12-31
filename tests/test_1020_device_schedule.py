@@ -162,18 +162,9 @@ def test_every_mode_reader_can_see_the_schedule():
 
 
 def test_the_service_accepts_the_two_properties():
-    src = (ROOT / "__init__.py").read_text(encoding="utf-8")
-    tree = ast.parse(src)
-    # Every list of goal properties: the handler's tuple, the schema's list
-    # and the one-call registration's tuple.
-    lists = [n for n in ast.walk(tree)
-             if isinstance(n, (ast.List, ast.Tuple))
-             and any(isinstance(e, ast.Constant)
-                     and e.value == "daily_min_runtime_min" for e in n.elts)]
-    assert len(lists) >= 3
-    for node in lists:
-        values = {e.value for e in node.elts if isinstance(e, ast.Constant)}
-        assert {"schedule_entity", "schedule_mode"} <= values
+    from custom_components.solar_energy_management import device_config_properties
+    # (#1586) the action's schema and its handler read one list
+    assert {"schedule_entity", "schedule_mode"} <= set(device_config_properties())
 
 
 def test_a_charger_schedule_switching_replans():

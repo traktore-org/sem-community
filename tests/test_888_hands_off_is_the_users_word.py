@@ -287,25 +287,16 @@ class TestThePermissionHasAnHonestWriter:
     """A migration that clears a flag nobody can set again is half a fix."""
 
     def _accepted_properties(self):
-        """Every literal inside a ``vol.In([...])`` in __init__.py.
+        """Every property the ``update_device_config`` action takes.
 
-        Structural, not a window of source text (#925): the first draft
-        sliced 900 characters after a marker string and asked whether a
-        word appeared in it, which is exactly the idiom the ratchet
-        exists to retire — and the ratchet caught it.
+        (#1586) The schema and the handler read one list now, so this asks
+        the list. It used to read the literals of a ``vol.In([...])`` out
+        of the source.
         """
-        src = (Path(__file__).resolve().parent.parent
-               / "__init__.py").read_text(encoding="utf-8")
-        out = set()
-        for n in ast.walk(ast.parse(src)):
-            if not (isinstance(n, ast.Call)
-                    and getattr(n.func, "attr", "") == "In"):
-                continue
-            for arg in n.args:
-                if isinstance(arg, (ast.List, ast.Tuple)):
-                    out |= {e.value for e in arg.elts
-                            if isinstance(e, ast.Constant)}
-        return out
+        from custom_components.solar_energy_management import (
+            device_config_properties,
+        )
+        return set(device_config_properties())
 
     def test_hands_off_is_an_accepted_property(self):
         props = self._accepted_properties()

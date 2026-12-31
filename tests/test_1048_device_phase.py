@@ -15,7 +15,6 @@ this attribute gives it ground truth.
 """
 from __future__ import annotations
 
-import ast
 import asyncio
 from pathlib import Path
 from types import SimpleNamespace
@@ -176,17 +175,14 @@ def test_a_charger_takes_its_measured_phases(believed, nameplate, phase, measure
 # ── The service ──────────────────────────────────────────────────────────
 
 def test_every_property_list_accepts_it():
-    """The handler's goal tuple, the schema's property list and the one-call
-    registration's tuple — a property missing from one is refused by it."""
-    tree = ast.parse((ROOT / "__init__.py").read_text(encoding="utf-8"))
-    lists = [n for n in ast.walk(tree)
-             if isinstance(n, (ast.List, ast.Tuple))
-             and any(isinstance(e, ast.Constant)
-                     and e.value == "daily_min_runtime_min" for e in n.elts)]
-    assert len(lists) >= 3
-    for node in lists:
-        assert any(isinstance(e, ast.Constant) and e.value == "phase"
-                   for e in node.elts), ast.unparse(node)[:120]
+    """The action's schema and its handler read one list (#1586), and the
+    registry's own list holds it too."""
+    from custom_components.solar_energy_management import device_config_properties
+    from custom_components.solar_energy_management.features.device_registry import (
+        UnifiedDeviceRegistry,
+    )
+    assert "phase" in device_config_properties()
+    assert "phase" in UnifiedDeviceRegistry.GOAL_PROPERTIES
 
 
 def _seed(hass):

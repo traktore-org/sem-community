@@ -12,12 +12,10 @@ Both now read one list. Pinned here:
 * the three tariff properties are taken, checked and stored;
 * every property of the one list passes the schema, and an unknown one
   is refused by it;
-* neither the schema nor the handler holds a list of names of its own.
+* a property that passes the schema is one the handler knows.
 """
 from __future__ import annotations
 
-import ast
-import inspect
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 
@@ -129,8 +127,11 @@ async def test_the_schema_passes_every_property_of_the_list(hass, prop):
         await _set(hass, prop, VALUES.get(prop, "sensor.x"))
     except vol.Invalid as err:                     # the schema refused it
         pytest.fail(f"{prop} is refused by the schema: {err}")
-    except HomeAssistantError:                     # the handler answered
-        pass
+    except HomeAssistantError as err:              # the handler answered
+        # ...and not with "I do not know this property" (its last branch)
+        unknown = (getattr(err, "translation_key", "") == "invalid_device_property"
+                   and (err.translation_placeholders or {}).get("property") == prop)
+        assert not unknown, f"{prop} passes the schema but the handler does not know it"
 
 
 async def test_the_schema_refuses_a_property_nobody_knows(hass):
@@ -139,34 +140,3 @@ async def test_the_schema_refuses_a_property_nobody_knows(hass):
         with pytest.raises(vol.Invalid):
             await _set(hass, unknown, "1")
     registry.async_update_device_goal.assert_not_awaited()
-
-
-def test_neither_the_schema_nor_the_handler_holds_names_of_its_own():
-    """Both pick their branch by the one list."""
-    tree = ast.parse(inspect.getsource(sem._async_register_services))
-    handler = next(n for n in ast.walk(tree) if isinstance(n, ast.AsyncFunctionDef)
-                   and n.name == "async_update_device_config")
-    source = ast.unparse(handler)
-    assert "prop in _DEVICE_FLAG_PROPERTIES" in source
-    assert "prop in _device_goal_properties()" in source
-    # a short tuple that says HOW a few properties are read (which ones are
-    # yes/no values) is fine; a long one is a second list of what is taken
-    known = set(sem.device_config_properties())
-    own_lists = [
-        ast.unparse(node)[:60] for node in ast.walk(handler)
-        if isinstance(node, (ast.Tuple, ast.List))
-        and sum(isinstance(e, ast.Constant) and e.value in known
-                for e in node.elts) > 8]
-    assert own_lists == []
-
-    schema = None
-    for node in ast.walk(tree):
-        if (isinstance(node, ast.Call) and len(node.args) >= 3
-                and isinstance(node.args[1], ast.Constant)
-                and node.args[1].value == "update_device_config"):
-            schema = next(k.value for k in node.keywords if k.arg == "schema")
-    assert schema is not None
-    in_calls = [n for n in ast.walk(schema) if isinstance(n, ast.Call)
-                and ast.unparse(n.func) == "vol.In"]
-    assert len(in_calls) == 1
-    assert "device_config_properties()" in ast.unparse(in_calls[0])

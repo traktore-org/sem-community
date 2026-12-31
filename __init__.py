@@ -4069,8 +4069,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: SEMConfigEntry) -> bool:
     # (#1587) A first install built it twice and asked for two restarts:
     # storing "welcome said" reloaded SEM, and each setup pass started a
     # timer of its own. Now a marker is stored without a reload, the timer
-    # ends with the setup that started it, and "done" is read again when
-    # the timer fires.
+    # ends with the setup that started it, and when it fires it reads again
+    # whether the dashboard is built or being built (a reload while the
+    # build runs starts a new timer).
     install_flag = entry.data.get("generate_dashboard_on_install")
     already_generated = entry.options.get("_install_dashboard_generated", False)
     if install_flag and not already_generated:
@@ -4079,8 +4080,10 @@ async def async_setup_entry(hass: HomeAssistant, entry: SEMConfigEntry) -> bool:
         )
 
         async def _run_once_install_dashboard(_now: datetime | None = None) -> None:
-            if entry.options.get("_install_dashboard_generated", False):
-                return   # built while this timer waited
+            if (entry.options.get("_install_dashboard_generated", False)
+                    or entry.entry_id in _INSTALL_DASHBOARD_BUILDING):
+                return   # built, or being built, while this timer waited
+            _INSTALL_DASHBOARD_BUILDING.add(entry.entry_id)
             try:
                 await hass.services.async_call(
                     DOMAIN, "generate_dashboard", {}, blocking=True
@@ -4090,6 +4093,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: SEMConfigEntry) -> bool:
                 _LOGGER.error(
                     "Post-install dashboard generation failed: %s", gen_err
                 )
+            finally:
+                _INSTALL_DASHBOARD_BUILDING.discard(entry.entry_id)
 
         from homeassistant.helpers.event import async_call_later as _acl
         entry.async_on_unload(_acl(hass, 2, _run_once_install_dashboard))
@@ -4097,6 +4102,10 @@ async def async_setup_entry(hass: HomeAssistant, entry: SEMConfigEntry) -> bool:
     _note_setup_ok(entry.entry_id)
     _LOGGER.info("Solar Energy Management integration setup completed successfully")
     return True
+
+
+#: (#1587) the entries whose first-install dashboard is being built right now
+_INSTALL_DASHBOARD_BUILDING: set[str] = set()
 
 
 def _store_marker(hass: HomeAssistant, entry: SEMConfigEntry, **markers: Any) -> None:

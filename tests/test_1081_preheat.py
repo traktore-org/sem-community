@@ -521,9 +521,10 @@ def test_the_goal_is_stored_validated_and_published():
 
 def test_the_service_takes_the_key_as_a_bool_string():
     import pathlib
+    from custom_components.solar_energy_management import device_config_properties
     root = pathlib.Path(__file__).resolve().parent.parent
-    src = (root / "__init__.py").read_text()
-    assert src.count('"preheat"') >= 3
+    # (#1586) one list for the action's schema and its handler
+    assert "preheat" in device_config_properties()
     assert "preheat" in (root / "services.yaml").read_text()
 
 
