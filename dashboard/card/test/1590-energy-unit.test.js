@@ -46,8 +46,11 @@ function energySensors() {
         if (!key) continue;
         if (!/SensorDeviceClass\.ENERGY(_STORAGE)?\b|UnitOfEnergy\.KILO_WATT_HOUR|"kWh"/.test(body)) continue;
         const pattern = key[1].split(/\{[^}]+\}/).map((p) => p.replace(/[.*+?^$()|[\]\\]/g, '\\$&')).join('[^.]+');
-        out.push({ key: key[1], re: new RegExp(`^sensor\\.sem_${pattern}$`) });
+        out.push({ key: key[1], re: new RegExp(`^sensor\\.sem_${pattern}$`), cls: /device_class=SensorDeviceClass\.ENERGY(_STORAGE)?\b/.test(body) });
     }
+    // A description cut short would drop its class: every energy class in the file is in the list.
+    const classes = (src.match(/device_class=SensorDeviceClass\.ENERGY(_STORAGE)?\b/g) || []).length;
+    assert.equal(out.filter((e) => e.cls).length, classes, 'every energy sensor of sensor.py is read');
     return out;
 }
 const ENERGY = energySensors();
@@ -177,10 +180,19 @@ function hassIn(unit, kwh = KWH) {
         ? { entity_id: id, state: String(kwh * FACTOR[unit]), attributes: { unit_of_measurement: unit } }
         : { entity_id: id, state: '1234', attributes: {} });
     const base = Object.fromEntries(DISCOVERY.map((id) => [id, sensor(id)]));
+    // Settings are not converted (they are written back in their own unit): the same in every draw.
+    const SETTINGS = {
+        'number.sem_charger_keba_daily_ev_target': S('20', { unit_of_measurement: 'kWh', min: 0, max: 100, step: 1 }),
+        'number.sem_charger_keba_ev_battery_capacity_kwh': S('60', { unit_of_measurement: 'kWh', min: 10, max: 120, step: 1, set_by_user: true }),
+        'number.sem_charger_keba_target_soc': S('80', { unit_of_measurement: '%', min: 0, max: 100, step: 1 }),
+        'select.sem_charger_keba_ev_target_type': S('kwh', { options: ['kwh', 'soc'] }),
+        'number.sem_battery_capacity': S('15', { unit_of_measurement: 'kWh', min: 1, max: 100, step: 0.5 }),
+    };
     const states = new Proxy(base, {
         get(t, k) {
             if (typeof k !== 'string') return undefined;
             if (k in t) return t[k];
+            if (k in SETTINGS) return SETTINGS[k];
             return k.startsWith('sensor.') ? sensor(k) : undefined;
         },
     });
