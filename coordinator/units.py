@@ -30,6 +30,14 @@ displays as 118 °F on a US install). :func:`temperature_state_to_celsius`
 converts the source's unit to ``°C`` before republish; an unknown/missing unit
 keeps the assume-``°C`` behaviour.
 
+#1584 — HA lists ``mW``/``mWh`` (milli) beside ``MW``/``MWh`` (mega), and a
+user may pick any HA unit as a sensor's display unit. Lower-cased, milli read
+as mega (10^9 too high); ``TW``, ``BTU/h``, ``TWh``, joules, calories and
+therms read as W or kWh. ``_EXACT_UNITS`` checks HA's milli spelling before
+the lower-case tables, which now hold every HA power and energy unit;
+``tests/test_1584_every_ha_unit.py`` walks HA's own lists against its
+converters. The cards hold the same rule in ``dashboard/card/src/util/units.js``.
+
 ``tests/test_641_units.py`` fails CI on any new ``unit_of_measurement``
 comparison against a power/energy/temperature literal outside this module, so a
 fifth divergent copy can't be written.
@@ -86,11 +94,9 @@ def finite_float(raw: Any) -> float:
 
 # unit (stripped + lowercased) → multiplier to reach WATTS.
 #
-# Known limitation: matching is case-INSENSITIVE, so ``mW`` (milliwatt) and
-# ``MW`` (megawatt) collide and both read as megawatts. That is deliberate —
-# case-sensitivity is what let a ``"kw"`` template sensor slip past four of the
-# five inline copies, and milliwatts are not in HA's power unit registry
-# (``UnitOfPower`` is W/kW/MW/GW) nor plausible for solar/EV/battery hardware.
+# Matching is case-INSENSITIVE: case-sensitivity is what let a ``"kw"``
+# template sensor slip past four of the five inline copies. The one place
+# where case carries meaning is ``_EXACT_UNITS`` below.
 _POWER_TO_W = {
     "": 1.0,            # missing unit → assume the base unit (historical)
     "w": 1.0,
@@ -105,6 +111,8 @@ _POWER_TO_W = {
     "gw": 1_000_000_000.0,
     "gigawatt": 1_000_000_000.0,
     "gigawatts": 1_000_000_000.0,
+    "tw": 1_000_000_000_000.0,
+    "btu/h": 0.29307107,  # HA's PowerConverter ratio
 }
 
 # unit (stripped + lowercased) → multiplier to reach kWh
@@ -120,6 +128,29 @@ _ENERGY_TO_KWH = {
     "megawatt-hour": 1000.0,
     "megawatt_hour": 1000.0,
     "gwh": 1_000_000.0,
+    "twh": 1_000_000_000.0,
+    # (#1584) the rest of HA's energy units (``UnitOfEnergy``), each at the
+    # ratio of HA's ``EnergyConverter``; a user may pick any as display unit.
+    # HA has no milli-joule or milli-calorie, so "mj"/"mcal" are mega.
+    "j": 1 / 3_600_000,
+    "kj": 1 / 3_600,
+    "mj": 1 / 3.6,
+    "gj": 1_000 / 3.6,
+    "cal": 4.184 / 3_600_000,
+    "kcal": 4.184 / 3_600,
+    "mcal": 4.184 / 3.6,
+    "gcal": 4_184 / 3.6,
+    "thm": 1.054804e8 / 3_600_000,
+}
+
+# (#1584) Units whose case is their meaning, checked (stripped, case kept)
+# BEFORE the lower-case tables. HA lists ``mW`` and ``mWh`` (milli) beside
+# ``MW`` and ``MWh`` (mega), and a user may pick either as a sensor's display
+# unit. Lower-cased, ``mW`` read as megawatts: 10^9 times too high. Only HA's
+# own spelling is milli; a template sensor's "mw" stays mega, as before.
+_EXACT_UNITS = {
+    "power": {"mW": 0.001},
+    "energy": {"mWh": 0.000001},
 }
 
 # (#1407) unit (stripped + lowercased) → multiplier to reach amperes
@@ -150,15 +181,32 @@ def normalize_unit(state: State | SimpleNamespace | None) -> str:
     return str(unit or "").strip().lower()
 
 
-def _convert(state: State | None, table: dict[str, float], default: float | None) -> float | None:
+def _scale(state: State | SimpleNamespace | None, table: dict[str, float], exact: dict[str, float]) -> float:
+    """The multiplier for a state's unit: a case-exact unit first (#1584),
+    then the lower-case table. An unrecognised unit is NOT an error — it is
+    very often a correctly-typed sensor with a unit SEM has no opinion about —
+    so it falls through at 1.0, which is what every inline copy did."""
+    unit = normalize_unit(state)
+    if exact:
+        attrs = getattr(state, "attributes", None) or {}
+        try:
+            raw = str(attrs.get("unit_of_measurement") or "").strip()
+        except (AttributeError, TypeError):
+            raw = ""
+        if raw in exact:
+            return exact[raw]
+    return table.get(unit, 1.0)
+
+
+def _convert(
+    state: State | None, table: dict[str, float], default: float | None,
+    exact: dict[str, float] | None = None,
+) -> float | None:
     """Shared body: parse the state, scale it by its unit."""
     value = state_number(getattr(state, "state", None))
     if value is None:
         return default
-    # An unrecognised unit is NOT an error — it is very often a correctly-typed
-    # sensor with a unit SEM has no opinion about. Fall through at 1.0, which is
-    # what every inline copy did.
-    return value * table.get(normalize_unit(state), 1.0)
+    return value * _scale(state, table, exact or {})
 
 
 def power_unit_scale(state: State | None) -> float:
@@ -169,7 +217,7 @@ def power_unit_scale(state: State | None) -> float:
     comparing before/after values — ``0.0 kW`` and ``0.0 W`` are both ``0.0``,
     which is exactly the dawn/dusk reading #575 was about.
     """
-    return _POWER_TO_W.get(normalize_unit(state), 1.0)
+    return _scale(state, _POWER_TO_W, _EXACT_UNITS["power"])
 
 
 def power_state_to_watts(state: State | None, default: Optional[float] = None) -> Optional[float]:
@@ -180,7 +228,7 @@ def power_state_to_watts(state: State | None, default: Optional[float] = None) -
     that historically returned ``0.0`` should pass ``default=0.0`` so their
     behaviour is unchanged.
     """
-    return _convert(state, _POWER_TO_W, default)
+    return _convert(state, _POWER_TO_W, default, _EXACT_UNITS["power"])
 
 
 def current_state_to_amps(state: State | None, default: Optional[float] = None) -> Optional[float]:
@@ -195,7 +243,7 @@ def energy_state_to_kwh(state: State | None, default: Optional[float] = None) ->
     Wh and MWh counters are real hardware (#551), so an unmarked value is only
     assumed to be kWh when the sensor carries no unit at all.
     """
-    return _convert(state, _ENERGY_TO_KWH, default)
+    return _convert(state, _ENERGY_TO_KWH, default, _EXACT_UNITS["energy"])
 
 
 def temperature_state_to_celsius(

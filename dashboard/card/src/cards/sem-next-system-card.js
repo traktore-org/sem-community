@@ -204,7 +204,7 @@ class SEMNextSystemCard extends SEMNextBase {
         const txt = r.state === 'ok' || r.state === 'old' ? (ageLabel(r.age) || this._t('next_fresh_ok'))
             : r.state === 'missing' ? this._t(r.load ? 'next_no_power_reading' : 'next_no_reading') : this._tCode('next_fresh_', r.state);
         const st = this._hass.states[r.entity];
-        const g = r.key === 'next_src_grid' ? gridReading(st?.state) : null;
+        const g = r.key === 'next_src_grid' ? gridReading(this._powerW(r.entity)) : null;   // (#1584) watts by its unit
         // the grid reads as Now says it: a size and import or export, not a signed number
         const val = g ? `${this._power(g.watts)}${g.dir ? ' ' + this._t(g.dir === 'import' ? 'next_import' : 'next_export').toLowerCase() : ''}`
             : !st ? '' : (typeof this._hass.formatEntityState === 'function' ? this._hass.formatEntityState(st)

@@ -600,6 +600,8 @@ export class SEMNextBase extends SEMLitBase {
     }
     /** (#1584) A power sensor in watts by its unit (util/units.js), or null. */
     _powerW(id) { return powerW(this._hass?.states[id]); }
+    /** (#1584) One of SEM's kW sensors (peak, limit) in kW, by its unit: a sensor shown in W reads right. */
+    _powerKw(id) { const w = powerW(this._hass?.states[id], 1000); return w === null ? null : w / 1000; }
     _currency() {
         const c = this._hass?.config?.currency;
         return c || 'CHF';

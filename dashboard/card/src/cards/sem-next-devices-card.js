@@ -731,8 +731,8 @@ class SEMNextDevicesCard extends SEMNextBase {
     _surplus(rows) {
         const t = (k) => this._t(k);
         const peakE = this._hass.states['sensor.sem_target_peak_limit'];
-        const total = this._num('sensor.sem_surplus_total_w');
-        const given = this._num('sensor.sem_surplus_allocated_w'), free = this._num('sensor.sem_surplus_unallocated_w');
+        const total = this._powerW('sensor.sem_surplus_total_w');
+        const given = this._powerW('sensor.sem_surplus_allocated_w'), free = this._powerW('sensor.sem_surplus_unallocated_w');
         const active = this._num('sensor.sem_surplus_active_devices'), totalN = this._num('sensor.sem_surplus_total_devices');
         const peakW = this._kwSensorW('sensor.sem_consecutive_peak_15min');
         const limitW = this._kwSensorW('sensor.sem_target_peak_limit');

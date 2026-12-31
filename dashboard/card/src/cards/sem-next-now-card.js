@@ -750,13 +750,14 @@ class SEMNextNowCard extends SEMNextBase {
             if (!holding && this._chargers.some((cid) => this._attrs('select.sem_charger_' + cid + '_charge_mode').battery_help === true) && !(floor !== null && soc < floor)) parts.push(this._t('next_why_batt_assist'));
             rows.push(this._row('mdi:battery-charging', title, `${Math.round(soc)} %`, parts.join(' '), { color: batt !== null && batt > 50 ? C.battery_in : C.battery_out }));
         }
-        const peak = this._num('sensor.sem_consecutive_peak_15min');
+        const peak = this._powerKw('sensor.sem_consecutive_peak_15min');
         const limit = this._hass?.states['sensor.sem_target_peak_limit'];
+        const limitKw = this._powerKw('sensor.sem_target_peak_limit');
         const grid = this._powerW('sensor.sem_grid_power');
         if (grid !== null) {
             const title = grid < -50 ? this._t('next_grid_import') : (grid > 50 ? this._t('next_grid_export') : this._t('next_why_grid_quiet'));
-            const text = peak === null ? '' : (limit && !isUncapped(limit) && Number.isFinite(parseFloat(limit.state))
-                ? this._tf('next_why_peak', { kw: this._fmt(peak, 1), limit: this._fmt(parseFloat(limit.state), 1) })
+            const text = peak === null ? '' : (limit && !isUncapped(limit) && limitKw !== null
+                ? this._tf('next_why_peak', { kw: this._fmt(peak, 1), limit: this._fmt(limitKw, 1) })
                 : this._tf('next_why_peak_nolimit', { kw: this._fmt(peak, 1) }));
             rows.push(this._row('mdi:transmission-tower', title, '', text, { color: grid > 50 ? C.export : C.grid }));
         }
@@ -837,11 +838,11 @@ class SEMNextNowCard extends SEMNextBase {
             rows.push(this._row('mdi:weather-sunset', this._t('next_best_surplus'), win, rem === null ? '' : this._tf('next_kwh_remaining', { kwh: this._fmt(rem, 1) }),
                 { color: C.solar, onClick: () => this._moreInfo('sensor.sem_best_surplus_window') }));
         }
-        const peak = this._num('sensor.sem_consecutive_peak_15min');
+        const peak = this._powerKw('sensor.sem_consecutive_peak_15min');
         if (peak !== null) {
             const limit = this._hass?.states['sensor.sem_target_peak_limit'];
             // %, margin and "x of y" all on the 15-minute average.
-            const lim = limit && !isUncapped(limit) ? parseFloat(limit.state) : NaN;
+            const lim = limit && !isUncapped(limit) ? (this._powerKw('sensor.sem_target_peak_limit') ?? NaN) : NaN;
             const pct = Number.isFinite(lim) && lim > 0 ? peak / lim * 100 : null;
             const margin = Number.isFinite(lim) ? Math.max(0, lim - peak) : null;
             const value = limit ? this._tf('next_of_limit', { kw: this._fmt(peak, 1), limit: peakLimitText(limit, this._t('uncapped')) }) : `${this._fmt(peak, 1)} kW`;

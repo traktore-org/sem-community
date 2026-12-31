@@ -647,7 +647,7 @@ class SEMNextInsightsCard extends SEMNextBase {
             rows.push(this._row('mdi:ev-station', this._t('next_src_car'), `${this._fmt(evC / evE, 2)} ${cur}/kWh`,
                 [per100 ? `${this._fmt(evC / evE * per100, 2)} ${cur}/100 km` : '', ...shares].filter(Boolean).join(' · '), { onClick: () => this._moreInfo(S + 'lifetime_ev_cost') }));
         }
-        const peak = this._num(S + 'monthly_consecutive_peak');
+        const peak = this._powerKw(S + 'monthly_consecutive_peak');
         if (peak !== null) {
             const charge = this._num(S + 'power_charge_cost');
             rows.push(this._row('mdi:speedometer', this._t('next_demand_charge'), `${this._fmt(peak, 1)} kW ${this._t('next_peak').toLowerCase()}`,

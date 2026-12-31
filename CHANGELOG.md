@@ -19,6 +19,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - 🐛 **A full car on a go-e no longer reads as charging** (#1577). SEM took "Car connected" for the charge. It is the plug now.
 - 🐛 **A car under a peak limit no longer jumps between 6 A and 8 A** (#1580). SEM took the car's own raise for house load.
 - 🐛 **The flow picture shows a load in kW at its real power** (#1584). A heat pump at 1.0 kW showed 1 W. Thanks to luebbe.
+- 🐛 **A sensor shown in mW or mWh no longer reads as MW or MWh** (#1584). SEM read it a billion times too high.
 
 # [2.4.0] — 31.12.2026
 

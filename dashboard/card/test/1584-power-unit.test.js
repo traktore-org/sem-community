@@ -16,7 +16,10 @@ import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { S, text, mount } from './card-harness.js';
-import { POWER_TO_W, powerW, unitOf } from '../src/util/units.js';
+import { EXACT_ENERGY, EXACT_POWER, POWER_TO_W, energyFactor, powerW, unitOf } from '../src/util/units.js';
+import { toKwh, priceFactor } from '../src/util/ha-energy.js';
+import { peakLimitText } from '../src/util/peak-slot.js';
+import { semDiscoverPVStrings } from '../src/base/sem-shared.js';
 import { sourceCheckRows } from '../src/util/source-check.js';
 import { batteryUnits } from '../src/util/battery-questions.js';
 
@@ -182,6 +185,45 @@ test('the card table is the backend table (coordinator/units.py _POWER_TO_W)', (
     for (const m of body[1].matchAll(/"([^"]*)":\s*([\d_.]+)/g)) table[m[1]] = Number(m[2].replace(/_/g, ''));
     assert.ok(Object.keys(table).length >= 10, JSON.stringify(table));
     assert.deepEqual({ ...POWER_TO_W }, table);
+    // the case-exact units (milli beside mega) are the backend's too
+    const exact = py.match(/_EXACT_UNITS = \{([\s\S]*?)\n\}/);
+    assert.ok(exact, 'found _EXACT_UNITS');
+    const pick = (kind) => Object.fromEntries([...exact[1].matchAll(new RegExp(`"${kind}": \\{([^}]*)\\}`, 'g'))]
+        .flatMap((m) => [...m[1].matchAll(/"([^"]+)":\s*([\d_.e-]+)/g)].map((x) => [x[1], Number(x[2].replace(/_/g, ''))])));
+    assert.deepEqual({ ...EXACT_POWER }, pick('power'));
+    assert.deepEqual({ ...EXACT_ENERGY }, pick('energy'));
+});
+
+test('milli is not mega: 5000 mW is 5 W; a hand-written "mw" stays mega', () => {
+    const P = (state, unit) => powerW(S(state, { unit_of_measurement: unit }));
+    assert.equal(P('5000', 'mW'), 5);
+    assert.equal(P('5000', ' mW '), 5);
+    assert.equal(P('1.5', 'MW'), 1.5e6);
+    assert.equal(P('1.5', 'mw'), 1.5e6);
+    assert.ok(Math.abs(P('3412.14', 'BTU/h') - 1000) < 0.01, 'a heat pump shown in BTU/h');
+    assert.equal(P('0.000001', 'TW'), 1e6);
+    // the flow picture with a load shown in mW: 5 W, not 5 GW at the top
+    const el = diagram(loads('5000', 'mW'));
+    assert.deepEqual(el._collectDevices().map((d) => [d.id, d.power]), [['pumpe', 12], ['waermepumpe', 5], ['waschmaschine', 0]]);
+});
+
+test('every Home Assistant energy unit reads at its ratio on the cards', () => {
+    // HA's EnergyConverter (homeassistant/util/unit_conversion.py), kWh per unit
+    const HA = {
+        J: 1 / 3.6e6, kJ: 1 / 3600, MJ: 1 / 3.6, GJ: 1000 / 3.6,
+        mWh: 1e-6, Wh: 1e-3, kWh: 1, MWh: 1e3, GWh: 1e6, TWh: 1e9,
+        cal: 4.184 / 3.6e6, kcal: 4.184 / 3600, Mcal: 4.184 / 3.6, Gcal: 4184 / 3.6,
+        thm: 1.054804e8 / 3.6e6,
+    };
+    for (const [unit, f] of Object.entries(HA)) {
+        assert.ok(Math.abs(energyFactor(unit) / f - 1) < 1e-12, `${unit}: ${energyFactor(unit)} vs ${f}`);
+        assert.ok(Math.abs(toKwh('7', unit) / (7 * f) - 1) < 1e-12, unit);
+    }
+    assert.equal(toKwh('7', ''), 7, 'no unit: kWh');
+    assert.equal(toKwh('7', 'mwh'), 7000, 'a hand-written "mwh" stays mega');
+    assert.equal(priceFactor('EUR/MWh'), 0.001);
+    assert.equal(priceFactor('EUR/kWh'), 1);
+    assert.equal(priceFactor('EUR/constructor'), 1);
 });
 
 test('the other card readers use the same rule: setup check and battery rows', () => {
@@ -200,6 +242,62 @@ test('the other card readers use the same rule: setup check and battery rows', (
     assert.equal(units[0].powerW, 2500);
 });
 
+// ── siblings: SEM's own sensors shown in another unit ──
+
+test('Now tab: the peak and its limit read in kW by their unit, as the devices tab reads them', () => {
+    // A user who shows the 15-minute peak in W saw "4200.0 kW of 5.0 kW", 84000 %.
+    const states = {
+        'sensor.sem_grid_power': S(-300, { unit_of_measurement: 'W' }),
+        'sensor.sem_consecutive_peak_15min': S(4200, { unit_of_measurement: 'W' }),
+        'sensor.sem_target_peak_limit': S('5.0', { unit_of_measurement: 'kW' }),
+    };
+    const now = mount('sem-next-now-card', states);
+    const T = { next_of_limit: '{kw} of {limit}', next_pct_margin: '{pct} % · {kw} kW left', next_why_peak: 'peak {kw} kW of {limit} kW' };
+    const t0 = now._t.bind(now);
+    now._t = (k) => T[k] || t0(k);
+    const sig = words(text(now._signals()));
+    assert.match(sig, /4\.2 of 5\.0 kW/, sig);
+    assert.match(sig, /84 % · 0\.8 kW left/, sig);
+    assert.doesNotMatch(sig, /4200|84000/, sig);
+    const why = words(text(now._why()));
+    assert.match(why, /peak 4\.2 kW of 5\.0 kW/, why);
+    const dev = mount('sem-next-devices-card', states);
+    assert.equal(now._powerKw('sensor.sem_consecutive_peak_15min') * 1000, dev._kwSensorW('sensor.sem_consecutive_peak_15min'));
+    assert.equal(now._powerKw('sensor.sem_target_peak_limit'), 5);
+    assert.equal(peakLimitText(S(8500, { unit_of_measurement: 'W' }), 'Uncapped'), '8.5 kW');
+    assert.equal(peakLimitText(S('8.5', {}), 'Uncapped'), '8.5 kW', 'no unit: the sensor\'s own kW');
+});
+
+test('Devices tab: the spare-sun tile reads a surplus sensor shown in kW as watts', () => {
+    const states = {
+        'sensor.sem_surplus_total_w': S('1.2', { unit_of_measurement: 'kW' }),
+        'sensor.sem_surplus_allocated_w': S('0', { unit_of_measurement: 'kW' }),
+        'sensor.sem_surplus_unallocated_w': S('1.2', { unit_of_measurement: 'kW' }),
+        'sensor.sem_home_consumption_power': S(800, { unit_of_measurement: 'W' }),
+    };
+    const dev = mount('sem-next-devices-card', states);
+    const out = words(text(dev._surplus([])));
+    assert.match(out, /1\.2/, out);
+    assert.doesNotMatch(out, /0\.0 kW/, out);
+});
+
+test('System tab: the grid row reads a grid sensor shown in kW as watts', () => {
+    const sys = mount('sem-next-system-card', { 'sensor.sem_grid_power': S('-0.278', { unit_of_measurement: 'kW' }) });
+    const { value } = sys._freshLine({ key: 'next_src_grid', entity: 'sensor.sem_grid_power', state: 'ok', age: 5 });
+    assert.match(value, /278/, value);
+});
+
+test('PV strings: the power in W and the day in kWh, each by its unit', () => {
+    const hass = { states: {
+        'sensor.sem_pv_string_pv1_power': S('1.25', { unit_of_measurement: 'kW' }),
+        'sensor.sem_pv_string_pv1_daily_energy': S('3400', { unit_of_measurement: 'Wh' }),
+        'sensor.sem_pv_string_pv2_power': S(800, { unit_of_measurement: 'W' }),
+        'sensor.sem_pv_string_pv2_daily_energy': S('2.1', { unit_of_measurement: 'kWh' }),
+    } };
+    const strings = semDiscoverPVStrings(hass, 'sensor.sem_');
+    assert.deepEqual(strings.map((x) => [x.slot, x.watts, x.energyKwh]), [['pv1', 1250, 3.4], ['pv2', 800, 2.1]]);
+});
+
 // ── guard: one rule, no copies ──
 
 function jsFiles(dir) {
@@ -212,8 +310,8 @@ function jsFiles(dir) {
     return out;
 }
 
-// A power unit literal next to an equality: `=== 'kw'`, `'W' ===`, `== "mw"`.
-const UNIT_COMPARE = /[=!]==?\s*(['"])[kmg]?w\1|(['"])[kmg]?w\2\s*[=!]==?/i;
+// A power unit literal next to an equality or a case: `=== 'kw'`, `'W' ===`, `== "mw"`, `case 'kw':`.
+const UNIT_COMPARE = /[=!]==?\s*(['"])[kmgt]?w\1|(['"])[kmgt]?w\2\s*[=!]==?|\bcase\s+(['"])[kmgt]?w\3\s*:/i;
 
 function unitCompares() {
     const hits = [];
@@ -233,7 +331,7 @@ test('no card compares a power unit outside util/units.js', () => {
 });
 
 test('the unit lint sees a copy (vacuity twin)', () => {
-    for (const bad of ["return unit === 'kw' ? v * 1000 : v;", "x = (u || '').toLowerCase() == \"kW\";", "if ('W' !== unit) {}", "u === 'mw'"]) {
+    for (const bad of ["return unit === 'kw' ? v * 1000 : v;", "x = (u || '').toLowerCase() == \"kW\";", "if ('W' !== unit) {}", "u === 'mw'", "case 'kw': return v * 1000;"]) {
         assert.ok(UNIT_COMPARE.test(bad), bad);
     }
     for (const fine of ["unit: 'kW'", "+ ' kW'", "t === 'kwh'", "type === 'wallbox'"]) {
