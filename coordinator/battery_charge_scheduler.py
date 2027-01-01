@@ -987,6 +987,83 @@ class BatteryChargeScheduler:
         """(#1575) The window a charge planned at ``now`` belongs to."""
         return self._day_window_start(now) if day else self._window_start(now)
 
+    def _period_key(self, now: datetime) -> datetime:
+        """(#1575 r2) The window in force at ``now``: the night's while it
+        runs, else the day's that follows it."""
+        night = self._in_planning_window(now)
+        return self._job_key(now, not night)
+
+    def night_state(self, now: Optional[datetime] = None) -> dict[str, Any]:
+        """(#1575 r2, class 222) What the plan of the window in force stands
+        on, for the store: the level the night is counted from, the charge
+        job, and the verdict in force now.
+
+        All three lived in memory only. After a restart mid-night the next
+        plan took the level the first charge had reached as the night's
+        start and counted the whole need again (77 % → 99 % after a charge
+        that had stopped at its target), and the plan's stash, written only
+        when the plan is stamped, brought back a verdict whose charge had
+        ended, which opened it again under Min deficit (93 % → 100 %)."""
+        if now is None:
+            now = dt_util.now()
+        return {
+            "key": self._period_key(now).isoformat(),
+            "anchor_soc": self._window_anchor_soc,
+            "anchor_at": (self._window_anchor_at.isoformat()
+                          if self._window_anchor_at is not None else None),
+            "job_window": (self._job_window.isoformat()
+                           if self._job_window is not None else None),
+            "job_day": bool(self._job_day),
+            "job_target": float(self._job_target or 0.0),
+            "verdict": serialize_battery_verdict(self._decision),
+        }
+
+    def restore_night_state(self, payload: Any,
+                            now: Optional[datetime] = None) -> bool:
+        """(#1575 r2, class 222) Put back what ``night_state`` saved, at
+        boot, after the plan's stash. Only a state saved in the window in
+        force counts: one from another window says nothing of this one, and
+        the stash's verdict stands as before. A state that counts is the
+        truth for this window: its anchor, its job (open or not) and its
+        verdict replace what the stash brought back. Anything malformed
+        restores nothing (the #563 rule). True when it was applied."""
+        if not isinstance(payload, dict):
+            return False
+        if now is None:
+            now = dt_util.now()
+        key = _local_time_or_none(payload.get("key"))
+        if key is None or key != self._period_key(now):
+            return False
+        night = self._window_start(now)
+        anchor_at = _local_time_or_none(payload.get("anchor_at"))
+        anchor_soc = _level_or_none(payload.get("anchor_soc"))
+        if anchor_at == night and anchor_soc is not None:
+            self._window_anchor_soc = anchor_soc
+            self._window_anchor_at = night
+        else:
+            self._window_anchor_soc = None
+            self._window_anchor_at = None
+        day = payload.get("job_day") is True
+        job = _local_time_or_none(payload.get("job_window"))
+        target = _level_or_none(payload.get("job_target"))
+        if (job is not None and job == self._job_key(now, day)
+                and target is not None and target > 0):
+            self._job_window = self._job_key(now, day)
+            self._job_day = day
+            self._job_target = target
+        else:
+            self._job_window = None
+            self._job_day = False
+            self._job_target = 0.0
+        self._job_done_reads = 0
+        verdict = _verdict_from_payload(payload.get("verdict"))
+        self._decision = verdict if verdict is not None else SchedulerDecision(
+            state=SchedulerState.IDLE,
+            # CAUSE: the state saved in this window holds no SCHEDULED
+            # verdict — that is all this states.
+            reason="restored: no grid charge stood before the restart")
+        return True
+
     def _open_job(self, key: datetime, day: bool, target_soc: float) -> None:
         """(#1575) A SCHEDULED verdict: the window's charge is open, to the
         target the latest plan gives it."""
@@ -1377,16 +1454,34 @@ def _price_or_none(value: float | None) -> Optional[float]:
     return value if math.isfinite(value) else None
 
 
-def restore_battery_verdict(scheduler: Any, payload: Any) -> None:
-    """Re-seat a persisted SCHEDULED verdict on the scheduler at boot.
+def _local_time_or_none(value: Any) -> Optional[datetime]:
+    """(#1575 r2) A saved ISO time as an aware local time, else None."""
+    if not isinstance(value, str) or not value:
+        return None
+    try:
+        at = datetime.fromisoformat(value)
+    except ValueError:
+        return None
+    if at.tzinfo is None:
+        return None
+    return dt_util.as_local(at)
 
-    Per-entry repair (the #563 rule): junk restores to nothing rather
-    than raising — the next evaluation window re-derives the WHAT.
-    """
+
+def _level_or_none(value: Any) -> Optional[float]:
+    """(#1575 r2) A saved battery level (0-100 %), else None."""
+    level = _price_or_none(value)
+    if level is None or not 0.0 <= level <= 100.0:
+        return None
+    return level
+
+
+def _verdict_from_payload(payload: Any) -> Optional[SchedulerDecision]:
+    """A SCHEDULED verdict from its saved shape (``serialize_battery_verdict``),
+    else None. Per-entry repair (the #563 rule): junk is None, never raises."""
     if not isinstance(payload, dict):
-        return
+        return None
     if payload.get("state") != "scheduled":
-        return
+        return None
     try:
         evaluated_at = (
             datetime.fromisoformat(str(payload["evaluated_at"]))
@@ -1395,7 +1490,7 @@ def restore_battery_verdict(scheduler: Any, payload: Any) -> None:
         day_deadline = (
             datetime.fromisoformat(str(payload["day_deadline"]))
             if payload.get("day_deadline") else None)
-        scheduler._decision = SchedulerDecision(
+        return SchedulerDecision(
             state=SchedulerState.SCHEDULED,
             target_soc=float(payload.get("target_soc", 0.0) or 0.0),
             deficit_kwh=float(payload.get("deficit_kwh", 0.0) or 0.0),
@@ -1409,7 +1504,25 @@ def restore_battery_verdict(scheduler: Any, payload: Any) -> None:
             evaluated_at=evaluated_at,
         )
     except (TypeError, ValueError):
+        return None
+
+
+def restore_battery_verdict(scheduler: Any, payload: Any) -> None:
+    """Re-seat a persisted SCHEDULED verdict on the scheduler at boot.
+
+    Per-entry repair (the #563 rule): junk restores to nothing rather
+    than raising — the next evaluation window re-derives the WHAT.
+    (#1575 r2) The stash is written only when the plan is stamped, so its
+    verdict can be older than the one in force at the restart; the
+    scheduler's own saved state (``restore_night_state``, applied next)
+    replaces it when it was saved in this window.
+    """
+    verdict = _verdict_from_payload(payload)
+    if verdict is None:
         return
+    scheduler._decision = verdict
+    evaluated_at = verdict.evaluated_at
+    day_deadline = verdict.day_deadline
     # (#1575) The charge it was for is still open: after a restart it goes
     # on to its target, as before, and is not stopped under Min deficit.
     # The key in local time: a saved offset from before a clock change

@@ -2755,6 +2755,62 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
         except Exception:  # noqa: BLE001 — a bad stash is a re-plan, not a crash
             _LOGGER.debug("energy plan restore skipped", exc_info=True)
 
+    def _restore_scheduler_night(self, state: Any) -> None:
+        """(#1575 r2, class 222) Put back the battery plan's night at boot:
+        the level the night is counted from, the charge job and the verdict
+        in force, as saved in this window (``BatteryChargeScheduler.
+        restore_night_state``). Without it a restart mid-night took the
+        level the first charge had reached as the night's start, counted
+        the whole need again, and the stash's older verdict opened a charge
+        that had ended. Runs after ``_restore_energy_plan``."""
+        from .battery_charge_scheduler import BatteryChargeScheduler as _BCS
+        scheduler = getattr(self, "_battery_charge_scheduler", None)
+        if not isinstance(scheduler, _BCS):
+            return
+        try:
+            now = dt_util.now()
+            if scheduler.restore_night_state(state, now):
+                _LOGGER.info(
+                    "Battery scheduler: restored tonight's plan state "
+                    "(counted from %s %%, charge %s) (#1575)",
+                    scheduler._window_anchor_soc,
+                    "open" if scheduler._job_window is not None else "none")
+            self._scheduler_night_saved = scheduler.night_state(now)
+        except Exception:  # noqa: BLE001 — a bad record plans afresh, never a crash
+            _LOGGER.debug("battery scheduler state restore skipped",
+                          exc_info=True)
+
+    def _persist_scheduler_night(self) -> None:
+        """(#1575 r2, class 222) Keep the battery plan's night in the store
+        whenever it changes (``BatteryChargeScheduler.night_state``). The
+        cycle's own write takes it within five minutes; a new anchor, a job
+        opened or ended, or another verdict is written at once, so even an
+        unclean restart right after finds it."""
+        from .battery_charge_scheduler import BatteryChargeScheduler as _BCS
+        scheduler = getattr(self, "_battery_charge_scheduler", None)
+        storage = getattr(self, "_storage", None)
+        if not isinstance(scheduler, _BCS) or storage is None:
+            return
+        try:
+            state = scheduler.night_state(dt_util.now())
+        except Exception:  # noqa: BLE001 — nothing to save this cycle
+            return
+        last = vars(self).get("_scheduler_night_saved")
+        if state == last:
+            return
+        self._scheduler_night_saved = state
+        try:
+            storage.set_battery_scheduler_state(state)
+        except Exception:  # noqa: BLE001 — saved with the next change
+            return
+        if _scheduler_night_facts(state) == _scheduler_night_facts(last):
+            return
+        hass = getattr(self, "hass", None)
+        try:
+            hass.async_create_task(storage.async_save_energy_now())  # type: ignore[union-attr]  # a None raises and is caught below
+        except Exception:  # noqa: BLE001 — saved with the cycle's write
+            pass
+
     def _restore_ev_wpa(self, state: dict[str, float]) -> None:
         """(#638 night 2) Seed the measured-W/A EMA from storage at boot.
 
@@ -5561,6 +5617,10 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
             self._schedule_wpa_replay()
             self._restore_energy_plan(
                 self._storage.get_energy_plan_state())
+            # (#1575 r2) after the stash: the scheduler's own saved state
+            # of this window replaces the stash's older verdict
+            self._restore_scheduler_night(
+                self._storage.get_battery_scheduler_state())
             # (#1085 Part B) a one-off override must still hold after a
             # reboot — nobody re-sets "don't charge tonight" at 2am.
             from . import plan_override as _po
@@ -16231,6 +16291,20 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
                 _LOGGER.debug("Could not get load management data: %s", e)
 
         return lm_data
+
+
+def _scheduler_night_facts(state: Any) -> Any:
+    """(#1575 r2) The parts of the battery plan's saved night a restart must
+    find at once: the window, the anchor, the job, and the verdict's kind
+    and target (its evaluation time moves every re-plan, and rides the
+    cycle's five-minute write)."""
+    if not isinstance(state, dict):
+        return None
+    verdict = state.get("verdict")
+    target = verdict.get("target_soc") if isinstance(verdict, dict) else None
+    return (state.get("key"), state.get("anchor_soc"), state.get("anchor_at"),
+            state.get("job_window"), state.get("job_day"),
+            state.get("job_target"), verdict is not None, target)
 
 
 def _keeps_full_by_charge(coord: Any, adapter: BatteryControlAdapter, cfg: Mapping[str, Any]) -> bool:
