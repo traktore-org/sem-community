@@ -359,7 +359,7 @@ The total from "the decision changes" to "the write leaves", at a 10 s cycle. `t
 
 | Case | Sun modes | Other modes | A relay adds |
 |---|---|---|---|
-| Start | 60 s, at the minimum current; 80 s after two or more idle cycles (20 s median + 60 s, see below) | at once | not before 300 s after SEM opened it (overlaps, not added) |
+| Start | 60 s, at the minimum current; after idle cycles the median comes first: 70 s after two, 80 s after three or more (see below) | at once | not before 300 s after SEM opened it (overlaps, not added) |
 | Stop | 230 s for a passing cloud (20 s median + 180 s + 30 s); 100 s with the sun gone (20 s + 50 s + 30 s) | 30 s | not before 120 s after SEM closed it (overlaps) |
 | Stop, a demand (`DISABLE`, a safety stop) | at once | at once | nothing |
 | Step up | first 2 A after 20 s, then 2 A every 30 s | at once | nothing |
@@ -378,7 +378,7 @@ Two phase switches are at least 120 s apart, automatic ones 1800 s, after 300 s 
 - It ends at once on Off, a skip, another mode or target, full power, a reached target, no car, or a battery that feeds the car. A peak limit, the phase guard and a yield act as always.
 - A saved session without the wait's fields (an older SEM) is not held.
 
-**A start after idle cycles (#1596).** After two or more idle cycles the median still reads "idle" for two cycles. In those cycles the filter hands on a wait, not the returning charge decision. Then the 60 s start delay runs and the car starts at the minimum current. Until 2.4.1 the decision went through as it came: a start at once, at the decided current. The timing test names it.
+**A start after idle cycles (#1596).** After idle cycles the median still reads "idle": for one cycle after two idle cycles, for two cycles after three or more. In those cycles the filter hands on a wait, not the returning charge decision. Then the 60 s start delay runs and the car starts at the minimum current. Before #1596 the decision went through as it came: a start at once, at the decided current. A car that already draws is not started: its charge decision passes as before, so a charge that returns before the stop is written (the fourth idle cycle) keeps the car running. The timing test names both.
 
 ### Why a command changed: one record (#1530)
 

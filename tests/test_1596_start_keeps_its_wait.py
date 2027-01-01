@@ -8,6 +8,9 @@ once, with no start delay.
 
 Every test here looks at EACH cycle's answer, not at the last one of a
 run: the two early cycles are where the charge slipped through.
+
+A car that already draws is not started. Its charge decision passes as
+before: a wait there would be a stop and a start a minute later.
 """
 import pytest
 
@@ -131,6 +134,20 @@ class TestAWaitingCarStartsByTheRules:
             assert o.intent is ChargerIntent.IDLE
             assert o.reason.startswith("stability:"), o.reason
 
+    @pytest.mark.parametrize("idle_cycles,wait_s", [
+        (0, 60), (1, 60), (2, 70), (3, 80), (5, 80), (8, 80)])
+    def test_the_wait_is_the_smoothing_plus_the_start_delay(self, idle_cycles, wait_s):
+        st, ad = ChargeStability(), _Adapter()
+        t0 = _waiting_car(st, ad, cycles=idle_cycles)
+        outs, prev = [], None
+        for i in range(14):
+            prev = _step(st, ad, _offer(10), t0 + i * _STEP_S,
+                         power_w=_car(prev))
+            outs.append(prev)
+        first = next(i for i, o in enumerate(outs) if o.intent in _CHARGE)
+        assert first * _STEP_S == wait_s
+        assert outs[first].commanded_amps == 6
+
     def test_one_offer_alone_never_reaches_the_charger(self):
         """A single good reading between idle ones: the smoothing drops it."""
         st, ad = ChargeStability(), _Adapter()
@@ -166,21 +183,29 @@ class TestAfterAStop:
                 return t
         raise AssertionError(f"the filter never stopped: {out.reason}")
 
-    @pytest.mark.parametrize("still_drawing", [True, False])
     @pytest.mark.parametrize("stop_with", [_idle, _paused])
-    def test_an_offer_soon_after_the_stop_waits(self, stop_with, still_drawing):
-        """Two more idle cycles, then an offer. A car that still draws (the
-        box has not opened yet) leaves by the stop's own exit, a car that
-        stopped by the exit of a draw SEM did not start."""
+    def test_an_offer_soon_after_the_stop_waits(self, stop_with):
+        """The car is off. Two more idle cycles, then an offer."""
         st, ad = ChargeStability(), _Adapter()
         t = self._stopped_session(st, ad, stop_with)
-        power_w = _MIN_W if still_drawing else 0.0
         for _ in range(2):
-            _step(st, ad, stop_with(), t, power_w=power_w)
+            _step(st, ad, stop_with(), t)
             t += _STEP_S
-        out = _step(st, ad, _offer(10), t, power_w=power_w)
+        out = _step(st, ad, _offer(10), t)
         assert out.intent is ChargerIntent.IDLE, out.reason
         assert out.reason_code == RC.CHARGER_WAIT_STEADY
+
+    @pytest.mark.parametrize("stop_with", [_idle, _paused])
+    def test_a_car_that_still_draws_after_the_stop_is_not_started(self, stop_with):
+        """The box has not opened yet: the car runs. The offer passes as it
+        came, as before, and the stop never has to leave."""
+        st, ad = ChargeStability(), _Adapter()
+        t = self._stopped_session(st, ad, stop_with)
+        for _ in range(2):
+            _step(st, ad, stop_with(), t, power_w=_MIN_W)
+            t += _STEP_S
+        d = _offer(10)
+        assert _step(st, ad, d, t, power_w=_MIN_W) is d
 
     @pytest.mark.parametrize("mode", ["solar_only", "always_max"])
     def test_after_a_peak_pause_the_restart_waits_in_every_cycle(self, mode):
@@ -210,41 +235,76 @@ class TestAfterAStop:
 
 @pytest.mark.unit
 class TestADrawSemDidNotStart:
-    def test_an_offer_does_not_take_over_the_draw_at_once(self):
-        """The car draws by itself while SEM said idle. A first offer is
-        still no start: SEM keeps saying idle until the offer is steady."""
+    def _self_started(self):
+        """The car draws by itself while SEM says idle."""
         st, ad = ChargeStability(), _Adapter(ChargerIntent.DISABLE, follow=False)
         for i in range(6):
             _step(st, ad, _idle(bridgeable=False), i * _STEP_S, power_w=_MIN_W)
-        out = _step(st, ad, _offer(10), 60.0, power_w=_MIN_W)
+        return st, ad
+
+    def test_an_offer_takes_the_running_car_over_as_before(self):
+        """Not a start: the car runs. A wait here would open the box and
+        close it again a minute later."""
+        st, ad = self._self_started()
+        d = _offer(10)
+        assert _step(st, ad, d, 60.0, power_w=_MIN_W) is d
+
+    def test_the_same_offer_to_a_car_that_does_not_draw_waits(self):
+        st, ad = self._self_started()
+        out = _step(st, ad, _offer(10), 60.0, power_w=0.0)
         assert out.intent is ChargerIntent.IDLE, out.reason
         assert out.reason_code == RC.CHARGER_WAIT_STEADY
 
-    def test_a_steady_offer_still_takes_the_running_car_over(self):
-        st, ad = ChargeStability(), _Adapter(ChargerIntent.DISABLE, follow=False)
-        for i in range(6):
-            _step(st, ad, _idle(bridgeable=False), i * _STEP_S, power_w=_MIN_W)
+    def test_a_steady_offer_makes_the_session_sems(self):
+        st, ad = self._self_started()
         outs = [_step(st, ad, _offer(10), 60.0 + i * _STEP_S, power_w=_MIN_W)
                 for i in range(3)]
-        assert [o.intent for o in outs[:2]] == [ChargerIntent.IDLE] * 2
-        assert outs[2].intent is ChargerIntent.CHARGE_AT_AMPS, outs[2].reason
+        assert all(o.intent is ChargerIntent.CHARGE_AT_AMPS for o in outs)
+        # SEM's session now: a dip is held, not stopped in one cycle.
+        dip = [_step(st, ad, _idle(), 90.0 + i * _STEP_S, power_w=_MIN_W)
+               for i in range(3)]
+        assert dip[-1].intent is ChargerIntent.CHARGE_AT_AMPS
+        assert "holding" in dip[-1].reason, dip[-1].reason
 
 
 @pytest.mark.unit
 class TestASessionTheFilterStartedAndLost:
-    def test_a_charge_below_the_minimum_is_not_handed_on(self):
-        """The third exit: the filter started a session, the car is not
-        drawing and the adapter holds no charge command. A charge decision
-        the smoothing does not want is a wait there too."""
+    """The third exit: the filter started a session, the car is not
+    drawing and the adapter holds no charge command."""
+
+    def _lost(self):
         st, ad = ChargeStability(), _Adapter(follow=False)
         start = st.filter(_offer(8), _view(), ad, enable_delay_s=0,
                           disable_delay_s=_DISABLE_S, now_ts=0.0)
         assert start.intent is ChargerIntent.CHARGE_AT_AMPS
-        # The charger's minimum is now 10 A; the offer stays at 8 A.
-        out = st.filter(_offer(8), _view(min_a=10), ad, enable_delay_s=0,
-                        disable_delay_s=_DISABLE_S, now_ts=10.0)
+        return st, ad
+
+    def _after(self, st, ad, decision, power_w=0.0):
+        # The charger's minimum is now 10 A; the offers were 8 A.
+        return st.filter(decision, _view(min_a=10, power_w=power_w), ad,
+                         enable_delay_s=0, disable_delay_s=_DISABLE_S,
+                         now_ts=10.0)
+
+    def test_a_charge_the_smoothing_does_not_want_is_a_wait(self):
+        st, ad = self._lost()
+        out = self._after(st, ad, _offer(8))
         assert out.intent is ChargerIntent.IDLE, out.reason
         assert out.reason_code == RC.CHARGER_WAIT_STEADY
+        assert out.commanded_amps == 0
+
+    def test_an_idle_decision_leaves_as_the_same_object(self):
+        st, ad = self._lost()
+        d = _idle()
+        assert self._after(st, ad, d) is d
+
+    def test_the_session_is_over_either_way(self):
+        """The exit still ends the session: the next idle is not held."""
+        st, ad = self._lost()
+        self._after(st, ad, _offer(8))
+        d = _idle()
+        out = st.filter(d, _view(min_a=10), ad, enable_delay_s=0,
+                        disable_delay_s=_DISABLE_S, now_ts=20.0)
+        assert out is d
 
 
 @pytest.mark.unit

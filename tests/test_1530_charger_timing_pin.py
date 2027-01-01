@@ -233,6 +233,29 @@ class TestStart:
         await c.run(_charge(10), 200)
         assert c.since(t1)[0] == (80, "6 A")
 
+    async def test_a_charge_back_before_the_stop_leaves_keeps_the_car(self, monkeypatch):
+        """(#1596) A passing cloud's stop leaves after 230 s, on the fourth
+        idle cycle. A charge decision that returns before that keeps the
+        car: a car that draws is not started, so nothing waits."""
+        for idle_s in (210, 220, 230):
+            c = await _charging(monkeypatch)
+            t0 = c.t
+            await c.run(_idle(), idle_s)
+            await c.run(_charge(10), 120)
+            assert "stop" not in [w for _, w in c.since(t0)], idle_s
+            assert c.relay and c.power_w > 500
+
+    async def test_a_charge_back_after_the_stop_left_waits_the_delay(self, monkeypatch):
+        """(#1596) One cycle later the stop is on the wire and the car is
+        off. The returning charge is then a start: 80 s, the minimum."""
+        c = await _charging(monkeypatch)
+        t0 = c.t
+        await c.run(_idle(), 240)
+        assert _first(c.since(t0), "stop") == 230
+        t1 = c.t
+        await c.run(_charge(10), 200)
+        assert c.since(t1)[0] == (80, "6 A")
+
 
 # ── 2. stop ──────────────────────────────────────────────────────────
 

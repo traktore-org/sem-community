@@ -632,12 +632,8 @@ class TestDurableStop:
         st.filter(_idle_structural(), drawing, adapter, enable_delay_s=0,
                   disable_delay_s=300, deep_deficit_grace_s=45, now_ts=46.0)
         good = _view(power_w=4500.0, solar_w=9000.0)
-        # (#1596) one offer after idle cycles is not steady yet: a wait.
         d = st.filter(_charge(amps=10), good, adapter, enable_delay_s=0,
                       disable_delay_s=300, deep_deficit_grace_s=45, now_ts=60.0)
-        assert d.intent is ChargerIntent.IDLE
-        d = st.filter(_charge(amps=10), good, adapter, enable_delay_s=0,
-                      disable_delay_s=300, deep_deficit_grace_s=45, now_ts=70.0)
         assert d.intent is ChargerIntent.CHARGE_AT_AMPS
 
 
