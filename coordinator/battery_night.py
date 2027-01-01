@@ -40,10 +40,12 @@ values out. No clock, no I/O, no Home Assistant.
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, replace
 from datetime import date
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Sequence, Tuple
 
+from .charge_end import charge_end_level
 from .measured_capacity import MIN_SAMPLES, capacity_progress
 
 # A sampling hole longer than this is a gap: nothing is integrated
@@ -54,6 +56,48 @@ MAX_SAMPLE_GAP_S = 300.0
 # plateaus that sit at 99.x for hours while the pack is, for every
 # practical purpose, full and clipping.
 FULL_SOC = 99.0
+
+
+def full_soc_of(end_soc: Any) -> float:
+    """(#1600) The level at which one pack counts as full.
+
+    ``end_soc`` is the pack's own end-of-charge level (the entity the user
+    picked, #1166), or ``None``. A pack its inverter stops at 80 % never
+    reached 99 %, so a day that filled it still ended "the promised refill
+    never came". With a level: as far under it as ``FULL_SOC`` sits under
+    100 %, and never above ``FULL_SOC``. Without one, or with a reading that
+    is no level (``charge_end_level``): ``FULL_SOC``, as before."""
+    end = charge_end_level(end_soc)
+    if end is None:
+        return FULL_SOC
+    return min(FULL_SOC, end - (100.0 - FULL_SOC))
+
+
+def fleet_full_soc(packs: Sequence[Tuple[Any, float]]) -> float:
+    """(#1600) The total level at which every pack is full.
+
+    ``packs`` holds ``(end_soc, size_kwh)`` for each battery whose level the
+    total counts. Each pack's full level (``full_soc_of``) counts by its
+    size, as the total level does (#1373); one size unknown, and it is the
+    plain average, as there. No pack: ``FULL_SOC``."""
+    fulls = [full_soc_of(end) for end, _size in packs]
+    if not fulls:
+        return FULL_SOC
+    sizes = [_size_of(size) for _end, size in packs]
+    if len(fulls) > 1 and all(c > 0 for c in sizes):
+        return sum(f * c for f, c in zip(fulls, sizes, strict=True)) / sum(sizes)
+    return sum(fulls) / len(fulls)
+
+
+def _size_of(size: Any) -> float:
+    """A pack size as a number; anything else is unknown (0.0)."""
+    if isinstance(size, bool):
+        return 0.0
+    try:
+        kwh = float(size)
+    except (TypeError, ValueError):
+        return 0.0
+    return kwh if math.isfinite(kwh) else 0.0
 
 # Export above this counts as clipping while the pack is full — below it
 # is metering noise around zero.
@@ -139,6 +183,11 @@ class BatteryNightTracker:
         # #778 envelope is built from.
         self.capacity_kwh = (None if capacity_kwh is None
                              else float(capacity_kwh))
+        #: (#1600) The total level at which the packs count as full: each
+        #: pack's own end of charge when the user picked it, else
+        #: ``FULL_SOC``. Asked when used, like the size: the coordinator
+        #: sets it before each tick (``fleet_full_soc``).
+        self.full_soc = FULL_SOC
         self._sealed: List[Dict[str, Any]] = []
         #: (#1540) nights past ``max_nights`` that measured the battery's size
         self._capacity_nights: List[Dict[str, Any]] = []
@@ -230,7 +279,7 @@ class BatteryNightTracker:
         cap, soc = self.capacity_kwh, self._soc_morning
         if refill_sun_kwh is None or cap is None or cap <= 0 or soc is None:
             return None
-        room = cap * max(0.0, FULL_SOC - float(soc)) / 100.0
+        room = cap * max(0.0, self.full_soc - float(soc)) / 100.0
         return float(refill_sun_kwh) >= room
 
     def tick(self, now: float, in_night: bool, s: Sample) -> None:
@@ -314,7 +363,8 @@ class BatteryNightTracker:
             return
         if dt > 0:
             self._day_home_j += s.home_w * dt
-        if s.soc_available and s.soc is not None and s.soc >= FULL_SOC:
+        # (#1600) full at the packs' own level, not always 99 %
+        if s.soc_available and s.soc is not None and s.soc >= self.full_soc:
             if self._refill_full_at is None:
                 self._refill_full_at = now
             if dt > 0 and s.export_w > CLIP_EXPORT_W:

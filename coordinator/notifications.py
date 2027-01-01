@@ -848,9 +848,14 @@ class NotificationManager:
                     hottest = (lane, phase, current)
         return hottest
 
-    async def notify_battery_full(self, soc: float) -> None:
-        """Send notification when battery reaches 100%."""
-        if soc < 95:
+    async def notify_battery_full(self, soc: float,
+                                  full_soc: float = 99.5) -> None:
+        """Send notification when battery reaches full.
+
+        (#1600) ``full_soc`` is where the packs count as full: 99.5 %, or
+        the packs' own end-of-charge level when the user picked it. The
+        notice re-arms 4.5 points under it (95 % for 99.5 %, as before)."""
+        if soc < full_soc - 4.5:
             self._notified_flags.discard("battery_full")
             return
         if not self.config.get("enable_mobile_notifications", False):
