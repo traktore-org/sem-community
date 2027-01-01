@@ -66,17 +66,21 @@ CLIP_EXPORT_W = 50.0
 #: ``decide_battery.MANUAL_CHARGE_STALL_W``).
 FULL_IDLE_W = 100.0
 
+#: (#1578) How long the battery size's count waits for the level sensor to
+#: catch up with the power sensor, either way: the gap limit above.
+MOVING_GRACE_S = MAX_SAMPLE_GAP_S
+
 #: (#1600) …for this long, as the stall waits (``MANUAL_CHARGE_STALL_S``):
 #: the grid meter and the battery sensor update at different speeds, so one
 #: sample of "idle while power goes out" is no proof.
 FULL_DWELL_S = 15 * 60.0
 
 
-def _finite_or_zero(value: Any) -> float:
-    """A stored number, or 0.0 when the store holds none (or no number)."""
+def _finite_or_none(value: Any) -> Optional[float]:
+    """A stored number, or None when the store holds none (or no number)."""
     if isinstance(value, bool) or not isinstance(value, (int, float)):
-        return 0.0
-    return float(value) if math.isfinite(value) else 0.0
+        return None
+    return float(value) if math.isfinite(value) else None
 
 
 def full_soc_of(end_soc: Any) -> float:
@@ -302,6 +306,15 @@ class BatteryNightTracker:
         self._moving_out_j = 0.0
         self._moving_in_j = 0.0
         self._last_soc: Optional[float] = None
+        #: when the pack last moved, and the level fall seen at rest since
+        #: (time, points) within ``MOVING_GRACE_S``: the two sensors may lag
+        self._moving_at: Optional[float] = None
+        self._rest_fall: List[Tuple[float, float]] = []
+        #: since the last level reading: moving / rest / mixed, and the
+        #: energy out and in of its moving cycles (a restart starts anew)
+        self._span_kind: Optional[str] = None
+        self._span_out_j = 0.0
+        self._span_in_j = 0.0
         # False for a night restored from a store written before this
         self._moving_known = True
         self._gap_s = 0.0
@@ -460,7 +473,7 @@ class BatteryNightTracker:
                 self._export_j += s.battery_to_grid_w * dt
                 self._charge_j += s.battery_charge_w * dt
                 self._night_grid_j += s.grid_to_home_w * dt
-            self._moving_step(dt, s)
+            self._moving_step(now, dt, s, flows)
             if s.soc_available and s.soc is not None:
                 if self._soc_start is None:
                     self._soc_start = float(s.soc)
@@ -493,29 +506,69 @@ class BatteryNightTracker:
                 if by_own:
                     self._own_clipped_s += dt
 
-    def _moving_step(self, dt: float, s: "Sample") -> None:
+    def _moving_step(self, now: float, dt: float, s: "Sample",
+                     flows: str) -> None:
         """(#1578) One night cycle of the battery size's own count.
 
-        A cycle counts when the pack moves more than ``FULL_IDLE_W`` either
-        way: its energy out and in, and the level change seen in it. A cycle
-        at rest, dark or across a hole counts neither, so the level fall and
-        the energy always cover the same cycles. A level change is seen at the
-        cycle that reads it; a level that was dark is not compared across.
+        The level changes between two readings of it, so the count goes by
+        those stretches. A stretch in which every cycle had measured watts
+        and the pack moved more than ``FULL_IDLE_W`` either way counts its
+        level fall and its energy out and in, together. A stretch in which
+        it rested counts neither. A stretch with held or dark watts, a hole,
+        or both moving and rest counts neither either, so the fall and the
+        energy always cover the same cycles. A level that drops out inside
+        a run is compared across, so a dropout never takes a step alone.
+
+        The level sensor and the power sensor may not update together. So
+        the level keeps counting for ``MOVING_GRACE_S`` after the pack stops,
+        and a fall seen in the ``MOVING_GRACE_S`` at rest before it moves
+        joins it. Both add a little rest, which reads the pack small, never
+        big.
         """
-        out_w = s.battery_to_home_w + s.battery_to_ev_w + s.battery_to_grid_w
-        discharge_w = (out_w if s.battery_discharge_w is None
-                       else s.battery_discharge_w)
-        moving = dt > 0 and max(discharge_w, s.battery_charge_w) > FULL_IDLE_W
-        if moving:
-            self._moving_out_j += out_w * dt
-            self._moving_in_j += s.battery_charge_w * dt
+        if dt <= 0 or flows != "measured":
+            kind = "mixed"
+            if dt <= 0:
+                self._moving_at = None
+        else:
+            out_w = (s.battery_to_home_w + s.battery_to_ev_w
+                     + s.battery_to_grid_w)
+            discharge_w = (out_w if s.battery_discharge_w is None
+                           else s.battery_discharge_w)
+            if max(discharge_w, s.battery_charge_w) > FULL_IDLE_W:
+                kind = "moving"
+                self._span_out_j += out_w * dt
+                self._span_in_j += s.battery_charge_w * dt
+            else:
+                kind = "rest"
+        was = self._span_kind
+        self._span_kind = kind if was in (None, kind) else "mixed"
         if not s.soc_available or s.soc is None:
-            self._last_soc = None
             return
         soc = float(s.soc)
-        if moving and self._last_soc is not None:
-            self._moving_soc += self._last_soc - soc
-        self._last_soc = soc
+        last, self._last_soc = self._last_soc, soc
+        kind, out_j, in_j = self._span_kind, self._span_out_j, self._span_in_j
+        self._span_kind, self._span_out_j, self._span_in_j = None, 0.0, 0.0
+        if last is None:
+            return
+        fall = last - soc
+        if kind == "moving":
+            self._moving_soc += fall + sum(
+                f for t, f in self._rest_fall if now - t <= MOVING_GRACE_S)
+            self._rest_fall = []
+            self._moving_out_j += out_j
+            self._moving_in_j += in_j
+            self._moving_at = now
+        elif kind == "rest" and (self._moving_at is not None
+                                 and now - self._moving_at <= MOVING_GRACE_S):
+            self._moving_soc += fall
+        elif kind == "rest":
+            self._moving_at = None
+            if fall:
+                self._rest_fall = [(t, f) for t, f in self._rest_fall
+                                   if now - t <= MOVING_GRACE_S]
+                self._rest_fall.append((now, fall))
+        else:
+            self._rest_fall = []
 
     def _own_full_off(self) -> None:
         """(#1600) The packs are not (or no longer) full at their level."""
@@ -831,6 +884,7 @@ class BatteryNightTracker:
             "moving_out_j": self._moving_out_j,
             "moving_in_j": self._moving_in_j,
             "last_soc": self._last_soc,
+            "moving_at": self._moving_at,
             "moving_known": self._moving_known,
             "gap_s": self._gap_s,
             "reserve_hit": self._reserve_hit,
@@ -894,15 +948,16 @@ class BatteryNightTracker:
         self._charge_known = bool(d.get("charge_known", "charge_j" in d))
         # (#1578) A store from before counted no cycles apart: that night's
         # size is not known.
-        self._moving_known = ("moving_out_j" in d
+        # A damaged count is not known either: one bad part beside good ones
+        # would read the night big or small.
+        counts = [_finite_or_none(d.get(k))
+                  for k in ("moving_soc", "moving_out_j", "moving_in_j")]
+        self._moving_known = (all(c is not None for c in counts)
                               and d.get("moving_known") is not False)
-        self._moving_soc = _finite_or_zero(d.get("moving_soc"))
-        self._moving_out_j = _finite_or_zero(d.get("moving_out_j"))
-        self._moving_in_j = _finite_or_zero(d.get("moving_in_j"))
-        last_soc = d.get("last_soc")
-        self._last_soc = (float(last_soc) if isinstance(last_soc, (int, float))
-                          and not isinstance(last_soc, bool)
-                          and math.isfinite(last_soc) else None)
+        self._moving_soc, self._moving_out_j, self._moving_in_j = (
+            c or 0.0 for c in counts)
+        self._last_soc = _finite_or_none(d.get("last_soc"))
+        self._moving_at = _finite_or_none(d.get("moving_at"))
         self._gap_s = float(d.get("gap_s", 0.0) or 0.0)
         self._reserve_hit = bool(d.get("reserve_hit", False))
         self._soc_start = d.get("soc_start")

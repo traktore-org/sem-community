@@ -66,7 +66,7 @@ class Pack:
 
 
 def _night(tr, day, *, active_h, rest_h, delivered_w=700.0, soc=90.0,
-           hole_at_h=None, dark_soc_h=None):
+           hole_at_h=None, dark_soc_h=None, dark_soc_many=()):
     """One night: ``active_h`` hours delivering, then ``rest_h`` at rest."""
     pack = Pack(soc)
     t = 1_000_000.0 * day
@@ -82,7 +82,8 @@ def _night(tr, day, *, active_h, rest_h, delivered_w=700.0, soc=90.0,
                 pack.sample(delivered_w if h < active_h else 0.0, STEP_S)
             t += 1200.0
         s = pack.sample(delivered_w if h < active_h else 0.0, STEP_S)
-        if dark_soc_h is not None and dark_soc_h[0] <= h < dark_soc_h[1]:
+        dark = list(dark_soc_many) + ([dark_soc_h] if dark_soc_h else [])
+        if any(a <= h < b for a, b in dark):
             s = Sample(**{**s.__dict__, "soc": None, "soc_available": False})
         tr.tick(t, True, s)
     t += STEP_S
@@ -189,12 +190,123 @@ class TestCyclesLeftOut:
         assert holed["moving_out_kwh"] < plain["moving_out_kwh"]
         assert holed_ratio == pytest.approx(plain_ratio, rel=0.08)
 
-    def test_a_dark_level_is_not_compared_across(self):
-        """The level was dark while the pack worked: that fall is not seen."""
+    def test_a_dark_level_inside_a_run_is_compared_across(self):
+        """The level was dark for an hour while the pack worked: fall and
+        energy both count when it returns (review: energy alone read the
+        pack 1.5 times its size)."""
         rec = _nights(6.0, n=1, active_h=2.5, dark_soc_h=(0.5, 1.5))[0]
         plain = _nights(6.0, n=1, active_h=2.5)[0]
-        assert rec["moving_soc_pct"] < plain["moving_soc_pct"] - 5.0
-        assert rec["moving_out_kwh"] == pytest.approx(plain["moving_out_kwh"])
+        assert rec["moving_soc_pct"] == pytest.approx(
+            plain["moving_soc_pct"], abs=1.0)
+        assert rec["moving_out_kwh"] == pytest.approx(
+            plain["moving_out_kwh"], rel=0.01)
+
+    def test_a_dark_level_across_the_stop_counts_neither(self):
+        """Dark from half an hour before the stop to half an hour after:
+        which part fell while moving is not known, so none of it counts."""
+        rec = _nights(6.0, n=1, active_h=2.5, dark_soc_h=(2.0, 3.0))[0]
+        plain = _nights(6.0, n=1, active_h=2.5)[0]
+        assert rec["moving_soc_pct"] < plain["moving_soc_pct"] - 2.0
+        assert rec["moving_out_kwh"] < plain["moving_out_kwh"] - 0.3
+        ratio = rec["moving_out_kwh"] / rec["moving_soc_pct"]
+        assert ratio == pytest.approx(
+            plain["moving_out_kwh"] / plain["moving_soc_pct"], rel=0.1)
+
+    def test_short_level_blips_read_no_bigger(self):
+        """A modbus level that drops out 60 s every 5 minutes."""
+        blips = [(k / 12.0, k / 12.0 + 1 / 60.0) for k in range(42)]
+        tr = BatteryNightTracker(reserve_soc=10.0, capacity_kwh=PACK_KWH)
+        recs = [_night(tr, d, active_h=3.5, rest_h=6.0, dark_soc_many=blips)
+                for d in range(1, MIN_SAMPLES + 1)]
+        m = measured_capacity(recs)
+        assert m is not None
+        assert m.usable_kwh <= DELIVERED_PER_100 * 1.05, m
+
+    def test_watts_held_through_a_blip_do_not_count(self):
+        """The power drops out as the pack stops; the last watts are held
+        for the night's drain, but the size counts none of them."""
+        tr = BatteryNightTracker(reserve_soc=10.0, capacity_kwh=PACK_KWH)
+        pack = Pack(90.0)
+        tr.start("2026-12-01", outdoor_temp_c=5.0)
+        t = 0.0
+        for _ in range(int(3600 / STEP_S)):
+            t += STEP_S
+            tr.tick(t, True, pack.sample(700.0, STEP_S))
+        moved = tr.to_dict()["moving_out_j"]
+        for _ in range(int(240 / STEP_S)):              # stopped, watts dark
+            t += STEP_S
+            s = pack.sample(0.0, STEP_S)
+            tr.tick(t, True, Sample(**{**s.__dict__, "measured": False}))
+        assert tr.to_dict()["moving_out_j"] == moved
+        assert tr.to_dict()["drain_j"] > moved             # the drain held them
+
+
+def _profile_night(tr, day, watts, hours, *, soc_lag_s=0.0, power_lag_s=0.0,
+                   soc=90.0):
+    """A night from ``watts(h)`` (W to the house, < 0 = charge). The level
+    and the power may each reach SEM late, by their own lag."""
+    pack = Pack(soc)
+    t = 1_000_000.0 * day
+    tr.start(f"2026-12-{day:02d}", outdoor_temp_c=5.0)
+    socs, pw = [], []
+    for i in range(int(hours * 3600 / STEP_S)):
+        h = i * STEP_S / 3600.0
+        t += STEP_S
+        w = watts(h)
+        if w >= 0:
+            pack.sample(w, STEP_S)
+        else:
+            pack.kwh += -w * DELIVERED_SHARE * STEP_S / 3.6e6
+        socs.append(pack.soc)
+        pw.append(w)
+        level = socs[max(0, len(socs) - 1 - int(soc_lag_s / STEP_S))]
+        seen = pw[max(0, len(pw) - 1 - int(power_lag_s / STEP_S))]
+        tr.tick(t, True, Sample(
+            battery_to_home_w=max(seen, 0.0),
+            battery_discharge_w=max(seen, 0.0),
+            battery_charge_w=-seen if seen < 0 else (
+                0.0 if seen > 0 else REST_READ_W),
+            soc=level))
+    tr.tick(t + STEP_S, False, Sample(soc=pack.soc))
+    tr.tick(t + 3600.0, True, Sample(soc=pack.soc))
+    return tr.sealed()[-1]
+
+
+def _bursts(on_min, off_min, w=1000.0):
+    period = (on_min + off_min) / 60.0
+    return lambda h: w if (h % period) < on_min / 60.0 else 0.0
+
+
+class TestSensorsThatLag:
+    """Review: a level that reaches SEM late (or watts that do) must not
+    read the pack big — every burst would lose a bit of its fall."""
+
+    @pytest.mark.parametrize("on_min,off_min", [(30, 30), (10, 20), (4, 16)])
+    @pytest.mark.parametrize("lag", [("soc", 60.0), ("soc", 120.0),
+                                     ("soc", 240.0), ("power", 60.0),
+                                     ("power", 240.0)])
+    def test_bursts_read_no_bigger(self, on_min, off_min, lag):
+        kind, lag_s = lag
+        tr = BatteryNightTracker(reserve_soc=10.0, capacity_kwh=PACK_KWH)
+        recs = [_profile_night(tr, d, _bursts(on_min, off_min), 10.0,
+                               soc_lag_s=lag_s if kind == "soc" else 0.0,
+                               power_lag_s=lag_s if kind == "power" else 0.0)
+                for d in range(1, MIN_SAMPLES + 1)]
+        m = measured_capacity(recs)
+        assert m is not None
+        assert m.usable_kwh <= DELIVERED_PER_100 * 1.04, m
+        assert m.usable_kwh >= DELIVERED_PER_100 * 0.85, m
+
+
+class TestChargeAtNight:
+    def test_a_grid_charge_is_counted_in_and_the_night_refused(self):
+        """An hour of 1.5 kW in at midnight: the size sees it go in."""
+        def watts(h):
+            return 700.0 if h < 3.0 else (-1500.0 if 5.0 <= h < 6.0 else 0.0)
+        tr = BatteryNightTracker(reserve_soc=10.0, capacity_kwh=PACK_KWH)
+        rec = _profile_night(tr, 1, watts, 10.0)
+        assert rec["moving_in_kwh"] == pytest.approx(1.5, rel=0.01)
+        assert capacity_progress([rec]) == 0
 
 
 class TestRestart:
@@ -235,6 +347,17 @@ class TestRestart:
         again.tick(t + 3600.0, True, pack.sample(0.0, STEP_S))
         rec = again.sealed()[-1]
         assert all(rec[k] is None for k in OLD_FIELDS)
+
+    @pytest.mark.parametrize("field", ["moving_soc", "moving_out_j",
+                                       "moving_in_j"])
+    def test_one_damaged_count_makes_the_night_unknown(self, field):
+        """Review: a bad level count beside a good energy read big."""
+        state = {"phase": "night", "date": "2026-12-01", "moving_soc": 20.0,
+                 "moving_out_j": 7.2e6, "moving_in_j": 0.0, field: "x"}
+        tr = BatteryNightTracker(reserve_soc=10.0, capacity_kwh=PACK_KWH)
+        tr.from_dict(state)
+        assert tr.to_dict()["moving_known"] is False
+        assert all(tr._record()[k] is None for k in OLD_FIELDS)
 
     @pytest.mark.parametrize("junk", [None, "x", float("nan"), True])
     def test_a_damaged_store_counts_zero(self, junk):
