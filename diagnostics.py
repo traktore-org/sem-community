@@ -427,6 +427,42 @@ def _ledger_view(coordinator: Any) -> dict[str, Any]:
     }
 
 
+#: (#1578) What a night record says about the battery's size
+_SIZE_NIGHT_KEYS = (
+    "date", "trainable", "soc_start", "soc_morning", "drain_kwh",
+    "assist_kwh", "export_kwh", "charge_kwh", "moving_soc_pct",
+    "moving_out_kwh", "moving_in_kwh", "gap_s", "bridged_kwh", "source",
+)
+
+
+def _battery_size_view(coordinator: Any) -> dict[str, Any]:
+    """(#1578) Why the battery's measured size is what it is.
+
+    The nights it is read from (the last 14, numbers and dates only) and
+    how many of them count. Without them a size that read half took seven
+    rounds of screenshots. Never raises: the download is the debugging tool.
+    """
+    try:
+        from .coordinator.measured_capacity import (
+            capacity_progress,
+            measured_capacity,
+        )
+
+        tracker = getattr(coordinator, "_battery_night", None)
+        if tracker is None:
+            return {"nights": []}
+        records = tracker.capacity_records()
+        cap = measured_capacity(records)
+        return {
+            "measured_kwh": None if cap is None else cap.usable_kwh,
+            "nights_counted": capacity_progress(records),
+            "nights": [{k: r.get(k) for k in _SIZE_NIGHT_KEYS}
+                       for r in records[-14:] if isinstance(r, dict)],
+        }
+    except Exception as e:  # noqa: BLE001
+        return {"error": f"unavailable ({e})"}
+
+
 async def async_get_config_entry_diagnostics(
     hass: HomeAssistant, entry: SEMConfigEntry
 ) -> dict[str, Any]:
@@ -986,6 +1022,7 @@ async def async_get_config_entry_diagnostics(
         "grid_sign": async_redact_data(grid_sign_info, REDACT_GRID_SIGN_KEYS),
         "battery_sign": async_redact_data(
             battery_sign_info, REDACT_BATTERY_SIGN_KEYS),
+        "battery_size": _battery_size_view(coordinator),   # (#1578)
         "split_grid_discovery": split_grid_info,
         "pv_strings_discovery": pv_strings_info,
         "charger_adapters": charger_adapter_info,
