@@ -222,6 +222,14 @@ def test_both_layouts_in_one_answer_read_by_the_old_keys():
     {"sources": {}, "devices": []},
     {"sources": [], "devices": {}},
     {"sources": None},
+    # a damaged battery is "could not read", never "no battery" (#923)
+    {"sources": [{"type": "storage", "stat_energy_from": "sensor.out",
+                  "stat_energy_to": "sensor.in"}], "devices": []},
+    {"sources": [{"resource": "electricity", "stat_energy_from": "sensor.out"}],
+     "devices": []},
+    {"sources": ["sensor.pv"], "devices": []},
+    {"sources": [], "devices": [{"stat_consumption": "sensor.box"}]},
+    {"sources": [], "devices": ["sensor.box"]},
 ])
 def test_new_layout_without_lists_is_unrecognised(broken):
     with pytest.raises(ValueError, match="unrecognised Energy Dashboard layout"):
@@ -393,8 +401,11 @@ async def energy_2027(recorder_mock, hass, monkeypatch):
             sources=[_issues(f"source-{i}") for i in range(len(data.get("sources", [])))],
             devices=[_issues(f"device-{i}") for i in range(len(data.get("devices", [])))])
 
+    from homeassistant.components.energy import data as energy_data
+
     monkeypatch.setattr(es, "_async_manager", _manager)
     monkeypatch.setattr(validate, "async_validate", _validate)
+    monkeypatch.setattr(energy_data, "STORAGE_VERSION", 2)   # 2027.1's
     monkeypatch.setitem(sys.modules, "homeassistant.components.energy.resources",
                         _resources_2027())
     return manager
@@ -592,6 +603,28 @@ async def test_apply_on_empty_new_settings_adds_new_layout_sources(energy_2027, 
     assert await es.async_energy_setup_gaps(hass, entry) == []
 
 
+async def test_no_settings_yet_on_2027_are_written_in_its_layout(energy_2027, hass):
+    """A new Home Assistant 2027.1 has no Energy settings: its manager holds
+    None and starts from empty new lists. SEM writes those lists too."""
+    entry = _entry(_whole_home(hass))
+    assert energy_2027.data is None
+
+    gaps = await es.async_energy_setup_gaps(hass, entry)
+    assert [g.kind for g in gaps] == ["solar", "grid", "battery", "device"]
+    assert energy_2027.data is None, "a check wrote the Energy settings"
+    result = await es.async_apply_energy_setup(hass, entry, [g.id for g in gaps])
+
+    [update] = energy_2027.updates
+    assert set(update) == {"sources", "devices"}
+    assert [(s["resource"], s["type"]) for s in energy_2027.data["sources"]] == [
+        ("electricity", "production"), ("electricity", "meter"),
+        ("electricity", "storage")]
+    assert [d["stat_consumption"] for d in energy_2027.data["devices"]] == [BOX_KWH]
+    assert [row["type"] for gid, row in result["written"].items()
+            if "type" in row] == ["solar", "grid", "battery"]
+    assert await es.async_energy_setup_gaps(hass, entry) == []
+
+
 async def test_a_grid_power_pair_is_written_as_rate_config(energy_2027, hass):
     data = _whole_home(hass)
     _power(hass, "sensor.meter_import_w")
@@ -667,9 +700,17 @@ def test_every_module_that_reads_the_energy_manager_knows_both_layouts():
             isinstance(n, ast.Call) and getattr(n.func, "id", getattr(n.func, "attr", None))
             in ("async_get_manager", "_async_manager", "_loaded_energy_manager")
             for n in ast.walk(tree))
+        def _manager_value(node):
+            if isinstance(node, ast.Await):
+                node = node.value
+            return (isinstance(node, ast.Name) and node.id == "manager") or (
+                isinstance(node, ast.Call)
+                and getattr(node.func, "id", getattr(node.func, "attr", None))
+                in ("async_get_manager", "_async_manager", "_loaded_energy_manager"))
+
         reads_data = any(
             isinstance(n, ast.Attribute) and n.attr == "data"
-            and isinstance(n.value, ast.Name) and n.value.id == "manager"
+            and _manager_value(n.value)
             for n in ast.walk(tree))
         if calls_manager and reads_data:
             readers.append(path.name)

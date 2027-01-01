@@ -90,10 +90,22 @@ def source_from_legacy(source: Mapping[str, Any]) -> Dict[str, Any]:
 
 
 def _v2_lists(prefs: Mapping[str, Any]) -> Tuple[List[Any], List[Any]]:
+    """The two lists. An entry without its resource (or a source without its
+    type) is damage, not a source SEM may leave out: it raises, so a damaged
+    battery reads as "could not read", never as "no battery" (#923)."""
     sources = prefs.get(SOURCES)
     devices = prefs.get(DEVICES, [])
     if not isinstance(sources, list) or not isinstance(devices, list):
         raise LayoutError()
+    for source in sources:
+        if not (isinstance(source, Mapping)
+                and isinstance(source.get("resource"), str)
+                and isinstance(source.get("type"), str)):
+            raise LayoutError()
+    for device in devices:
+        if not (isinstance(device, Mapping)
+                and isinstance(device.get("resource"), str)):
+            raise LayoutError()
     return sources, devices
 
 

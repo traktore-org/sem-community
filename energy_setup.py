@@ -833,11 +833,26 @@ async def _async_manager(hass: HomeAssistant) -> EnergyManager:
     return await async_get_manager(hass)
 
 
-def _view(data: Any) -> Tuple[Any, bool]:
-    """(#1602) The stored Energy settings in the layout SEM reads, and
-    whether they are stored in Home Assistant 2027.1's layout."""
+def _empty_settings() -> Optional[Dict[str, Any]]:
+    """(#1602) What Home Assistant's manager starts from when there are no
+    Energy settings yet: 2027.1's empty lists, or None before it. The
+    layout of no settings is the layout of the Home Assistant that runs."""
+    from homeassistant.components.energy import data as energy_data
+    if getattr(energy_data, "STORAGE_VERSION", 1) >= 2:
+        return {energy_layout.SOURCES: [], energy_layout.DEVICES: [],
+                "fixed_costs": []}
+    return None
+
+
+def _view(data: Any) -> Tuple[Any, bool, Any]:
+    """(#1602) The stored Energy settings in the layout SEM reads, whether
+    they are stored in Home Assistant 2027.1's layout, and the stored
+    settings (the manager's empty start when there are none yet)."""
+    if data is None:
+        data = _empty_settings()
     try:
-        return energy_layout.legacy_prefs(data), energy_layout.is_v2(data)
+        return (energy_layout.legacy_prefs(data), energy_layout.is_v2(data),
+                data)
     except energy_layout.LayoutError as err:
         raise HomeAssistantError(
             translation_domain=DOMAIN,
@@ -1092,7 +1107,7 @@ async def async_apply_energy_setup(
     lock = hass.data.setdefault(_LOCK_KEY, asyncio.Lock())
     async with lock:
         manager = await _async_manager(hass)
-        prefs, v2 = _view(manager.data)
+        prefs, v2, stored = _view(manager.data)
         open_gaps = {g.id: g for g in compute_gaps(
             hass, prefs, collect_known(entry))}
         unknown = [i for i in wanted if i not in open_gaps]
@@ -1110,10 +1125,8 @@ async def async_apply_energy_setup(
                 translation_placeholders={"ids": ", ".join(blocked)})
 
         # Everything that needs no counter is checked before one is made.
-        stored: Any
-        stored = manager.data or {}
         try:
-            _schema_output({name: stored.get(name) or []
+            _schema_output({name: (stored or {}).get(name) or []
                             for name in _stored_lists(v2)}, v2)
         except Exception as err:  # noqa: BLE001 — Home Assistant's own no
             raise HomeAssistantError(
@@ -1124,7 +1137,7 @@ async def async_apply_energy_setup(
                    for n, (g, c) in enumerate(
                        (g, c) for g in gaps for c in g.counters)}
         try:
-            _to_store(*build_update(prefs, gaps, pending), manager.data, v2)
+            _to_store(*build_update(prefs, gaps, pending), stored, v2)
         except _Stale as err:
             raise HomeAssistantError(
                 translation_domain=DOMAIN,
@@ -1161,9 +1174,9 @@ async def async_apply_energy_setup(
         # From here to the update nothing waits: the settings read here are
         # the settings written to.
         try:
-            prefs, v2 = _view(manager.data)
+            prefs, v2, stored = _view(manager.data)
             update, where = build_update(prefs, gaps, made)
-            update, stored_where = _to_store(update, where, manager.data, v2)
+            update, stored_where = _to_store(update, where, stored, v2)
         except _Stale as err:
             raise HomeAssistantError(
                 translation_domain=DOMAIN,
