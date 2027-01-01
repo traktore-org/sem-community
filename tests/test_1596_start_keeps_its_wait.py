@@ -324,6 +324,17 @@ class TestADrawSemDidNotStart:
         assert "wb" not in st._sem_session
         assert "wb" not in st._last_amps and "wb" not in st._kept
 
+    def test_a_keep_at_dusk_is_no_ramp_for_the_nights_plan(self):
+        """By night the plan's current goes out as decided. A keep from the
+        day's last minutes must not make it a ramp from 6 A."""
+        st, ad = self._self_started()
+        _step(st, ad, _offer(10), 60.0, power_w=_MIN_W)
+        out = _step(st, ad, _offer(16, "min_plus_solar"), 70.0,
+                    power_w=_MIN_W, mode="min_plus_solar", night=True)
+        assert out.intent is ChargerIntent.CHARGE_AT_AMPS
+        assert out.commanded_amps == 16, out.reason
+        assert "wb" not in st._kept
+
     def test_a_kept_car_is_not_held_through_a_blind_cycle(self):
         """The blind-cycle hold keeps a command SEM committed. A car kept
         for one cycle has none."""

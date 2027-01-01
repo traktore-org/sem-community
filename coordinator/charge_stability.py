@@ -649,6 +649,9 @@ class ChargeStability:
             self._peak_wait.discard(cid)     # the mode's own idle, not ours
         peak = cid in self._peak_wait
         night = bool(view.fleet.is_night) and not peak
+        if night:
+            # (#1596) a day's keep is no ramp start for the night's plan
+            self._forget_keep(cid)
 
         # (#975) This session's interruption budget widens the anti-flap
         # delays — the start delay and the TRANSIENT bridge only. The
@@ -1252,6 +1255,13 @@ class ChargeStability:
             reason_code=RC.CHARGER_DIP_HOLD, reason_params={},
         ))
 
+    def _forget_keep(self, cid: str) -> None:
+        """(#1596) The keep was one cycle's word; nothing of it stays."""
+        if cid in self._kept:
+            self._kept.discard(cid)
+            self._last_amps.pop(cid, None)
+            self._last_change_ts.pop(cid, None)
+
     def _not_steady(
         self,
         decision: ChargerDecision,
@@ -1288,11 +1298,7 @@ class ChargeStability:
         session, and it ramps from the kept current (``_kept``).
         """
         if decision.intent not in _CHARGE_INTENTS:
-            if cid in self._kept:
-                # the keep was one cycle's word; nothing of it stays
-                self._kept.discard(cid)
-                self._last_amps.pop(cid, None)
-                self._last_change_ts.pop(cid, None)
+            self._forget_keep(cid)
             return decision
         if not drawing:
             return _wait_until_steady(decision)
