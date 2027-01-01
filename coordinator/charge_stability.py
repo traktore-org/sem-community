@@ -863,19 +863,7 @@ class ChargeStability:
         if charge_wanted:
             self._deficit_since.pop(cid, None)
             self._deep_deficit_since.pop(cid, None)
-            # a real charge ends the stop-settle
-            if (self._stopped_at.pop(cid, None) is not None and drawing
-                    and cid not in self._last_amps):
-                # (#1596) This filter's own stop has not reached the box: the
-                # car still draws. The stop cleared the smoothed stream, so
-                # this first charge decision reads as steady at once, and
-                # ``_adjust`` would adopt its current in one step. The car is
-                # taken back at the current a start would give; the way up
-                # is the ramp.
-                self._last_amps[cid] = max(
-                    min_amps,
-                    min(max_amps, int(self._car_floor_a.get(cid, min_amps))))
-                self._last_change_ts[cid] = now
+            self._stopped_at.pop(cid, None)  # a real charge ends the stop-settle
             target = max(min_amps, min(max_amps, med_amps))
             if drawing:
                 self._latched[cid] = now
