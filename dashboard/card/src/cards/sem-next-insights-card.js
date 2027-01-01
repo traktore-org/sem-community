@@ -728,7 +728,10 @@ class SEMNextInsightsCard extends SEMNextBase {
             const id = `${S}forecast_trust_d${n}`;
             if (!this._has(id)) continue;
             const trust = this._num(id);
-            const effect = trustConsequence({ available: spend[`forecast_d${n}_available`], trust, days: spend[`forecast_days_d${n}`], minDays: spend.forecast_days_required, t: (k) => this._t(k) });
+            // (#1569) the horizon's own sensor first: a home without a battery has no budget sensor
+            const ta = this._attrs(id);
+            const effect = trustConsequence({ available: ta.horizon_available ?? spend[`forecast_d${n}_available`], trust,
+                days: ta.days ?? spend[`forecast_days_d${n}`], minDays: ta.days_required ?? spend.forecast_days_required, t: (k) => this._t(k) });
             rows.push(this._row('mdi:weather-partly-cloudy', `${this._t(n === 1 ? 'next_tomorrow' : 'next_two_days')}${src ? ` · ${providerName(src) || src}` : ''}`,
                 trust === null ? this._t('next_learning') : this._tf('next_trusted', { pct: Math.round(trust * 100) }), effect, { onClick: () => this._moreInfo(id) }));
         }

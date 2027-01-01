@@ -84,5 +84,8 @@ test('(#1569) the insights card reads the required days by the name SEM publishe
         const name = m[1].replace('${n}', '1');
         assert.ok(sensor.includes(`"${name}"`), `sensor.py publishes no ${name}`);
     }
+    for (const m of card.matchAll(/\bta\.([a-z_]+)/g))
+        assert.ok(sensor.includes(`"${m[1]}"`), `sensor.py publishes no ${m[1]} on the trust sensor`);
     assert.ok(card.includes('spend.forecast_days_required'));
+    assert.ok(card.includes('ta.days ??'), 'the horizon sensor first (a home without a battery)');
 });

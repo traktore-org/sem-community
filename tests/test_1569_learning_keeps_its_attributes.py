@@ -32,7 +32,7 @@ from custom_components.solar_energy_management.consts.core import (
 )
 from custom_components.solar_energy_management.sensor import (
     _HELD_TEXT_KEY,
-    _NOT_YET_KEYS,
+    _NONE_IS_UNKNOWN,
     SENSOR_TYPES,
     SEMSolarSensor,
 )
@@ -139,6 +139,30 @@ async def test_the_floor_beside_it_is_unknown_too(hass):
     assert st.state == "unknown"
 
 
+@needs_ha
+async def test_a_home_without_a_battery_gets_the_count_on_the_trust_sensor(hass):
+    """No battery, no budget sensor: the horizon's own sensor carries it."""
+    data = dict(LEARNING, forecast_trust_d1=None, forecast_trust_d2=None,
+                forecast_d1_state="present")
+    st = await _written(hass, _sensor("forecast_trust_d1", data))
+    assert st.state == "unknown"
+    assert st.attributes.get("days") == 3
+    assert st.attributes.get("days_required") == 7
+    assert st.attributes.get("horizon_available") is True
+    st2 = await _written(hass, _sensor("forecast_trust_d2", data))
+    assert st2.attributes.get("days") == 2
+
+
+@needs_ha
+async def test_the_cost_of_heat_keeps_its_cop_while_the_price_is_unread(hass):
+    data = {"heat_pump_cost_of_heat": None, "heat_pump_cop": 3.4,
+            "heat_pump_cop_source": "curve", "heat_pump_cop_outdoor_c": 6.0}
+    st = await _written(hass, _sensor("heat_pump_cost_of_heat", data))
+    assert st.state == "unknown"
+    assert st.attributes.get("cop_used") == 3.4
+    assert st.attributes.get("outdoor_c") == 6.0
+
+
 def test_a_budget_that_goes_back_to_learning_is_unknown_after_the_grace():
     data = dict(LEARNING, battery_spendable_kwh=4.2, planning_phase="spending")
     s = _sensor("battery_spendable_kwh", data)
@@ -162,7 +186,7 @@ def test_every_key_published_none_while_learning_is_a_not_yet_key():
         r'result\["([a-z0-9_]+)"\]\s*=\s*\(\s*None if _pe\.get\("planning_phase"\)'
         r'\s*==\s*"learning"', src))
     assert "battery_spendable_kwh" in gated, "the scan found no gate"
-    assert gated <= set(_NOT_YET_KEYS), sorted(gated - set(_NOT_YET_KEYS))
+    assert gated <= set(_NONE_IS_UNKNOWN), sorted(gated - set(_NONE_IS_UNKNOWN))
 
 
 # ── every entity a card reads attributes from keeps them ───────────────────
@@ -171,10 +195,13 @@ def test_every_key_published_none_while_learning_is_a_not_yet_key():
 #: source on purpose. Each with its reason. A new one fails until decided.
 _DECIDED = {
     "battery_measured_capacity_kwh": "read by its state only (battery-size.js)",
+    "battery_power": "a power: out when its source is dark (#818)",
+    "battery_soc": "a level: out when its source is dark (#818)",
     "battery_status": "held text: stays, then unknown (#1197)",
     "charging_state": "always a word",
     "charging_strategy": "always a word",
     "controllable_devices_count": "always a count",
+    "daily_co2_avoided": "a float, 0.0 by default (types.py)",
     "diag_charger_control": "always a word",
     "diag_ed_config": "always a word",
     "diag_version": "always the version",
@@ -182,6 +209,7 @@ _DECIDED = {
     "load_management_status": "always a word",
     "night_start_time": "read by its state only",
     "pv_health": "enum: unknown, not unavailable (#1022)",
+    "solar_power": "a power: out when its source is dark (#818)",
     "target_peak_limit": "keeps the saved number while uncapped (#1055)",
     "tariff_current_import_rate": "a price SEM cannot read is out (#1487)",
     "tariff_price_level": "read by its state only",
@@ -196,11 +224,16 @@ def _card_attribute_reads():
     for p in sorted((ROOT / "dashboard" / "card" / "src").rglob("*.js")):
         src = p.read_text(encoding="utf-8")
         consts = dict(re.findall(
-            r"const\s+([A-Z_]+)\s*=\s*'sensor\.sem_([a-z0-9_]+)'", src))
+            r"const\s+([A-Z][A-Z0-9_]*)\s*=\s*'sensor\.sem_([a-z0-9_]+)'", src))
         holders = dict(re.findall(
             r"(?:const|let)\s+([A-Za-z_]\w*)\s*=\s*[\w.?]*states\??\.?"
             r"\[\s*'sensor\.sem_([a-z0-9_]+)'\s*\]", src))
         has_s = re.search(r"const S\s*=\s*'sensor\.sem_'", src) is not None
+        # a whole state object, fetched to hand to a helper that may read
+        # its attributes (heat-pump-cost.js ``heatCostNow``)
+        for key in re.findall(
+                r"states\??\.?\[\s*'sensor\.sem_([a-z0-9_]+)'\s*\]", src):
+            found.setdefault(key, set()).add(p.name)
         for line in src.splitlines():
             if "attributes" not in line and "_attrs(" not in line:
                 continue
@@ -219,7 +252,7 @@ def _keeps_attributes(key):
     desc = next((d for d in SENSOR_TYPES if d.key == key), None)
     if desc is None:
         return False
-    return (key in _NOT_YET_KEYS
+    return (key in _NONE_IS_UNKNOWN
             or desc.device_class in (SensorDeviceClass.TIMESTAMP,
                                      SensorDeviceClass.ENUM)
             or _HELD_TEXT_KEY.fullmatch(key) is not None)
@@ -229,6 +262,7 @@ def test_the_scan_sees_the_reported_reader():
     found = _card_attribute_reads()
     assert "sem-next-insights-card.js" in found["battery_spendable_kwh"]
     assert "target_peak_limit" in found, "a states[...] holder is seen"
+    assert "heat_pump_cost_of_heat" in found, "a state object handed on is seen"
 
 
 def test_every_card_read_entity_keeps_its_attributes_or_is_decided():
@@ -237,6 +271,6 @@ def test_every_card_read_entity_keeps_its_attributes_or_is_decided():
     assert not bad, (
         "a card reads these entities' attributes, and a None value makes "
         "the entity unavailable, which drops them (#1569). Add the key to "
-        f"sensor._NOT_YET_KEYS or decide it in _DECIDED: {bad}")
+        f"sensor._NONE_IS_UNKNOWN or decide it in _DECIDED: {bad}")
     stale = sorted(k for k in _DECIDED if k not in _card_attribute_reads())
     assert not stale, f"no card reads these any more: {stale}"
