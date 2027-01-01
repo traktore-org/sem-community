@@ -233,6 +233,31 @@ class TestAfterAStop:
         assert out.intent is ChargerIntent.IDLE, out.reason
         assert out.reason_code == RC.CHARGER_WAIT_STEADY
 
+    @pytest.mark.parametrize("idle_cycles", [0, 1])
+    @pytest.mark.parametrize("stop_with", [_idle, _paused])
+    def test_a_charge_right_after_the_stop_takes_the_car_back_at_the_minimum(
+            self, stop_with, idle_cycles):
+        """The stop cleared the smoothed offer, so a charge decision in the
+        next cycle or two reads as steady at once. The car still draws. It
+        is taken back at the minimum and ramped, not set to the offered
+        current in one step."""
+        st, ad = ChargeStability(), _Adapter()
+        t = self._stopped_session(st, ad, stop_with)
+        for _ in range(idle_cycles):
+            _step(st, ad, stop_with(), t, power_w=_MIN_W)
+            t += _STEP_S
+        amps = []
+        for _ in range(14):
+            out = _step(st, ad, _offer(12), t, power_w=_MIN_W)
+            assert out.intent is ChargerIntent.CHARGE_AT_AMPS, out.reason
+            amps.append(out.commanded_amps)
+            t += _STEP_S
+        # from the minimum, one 2 A step a cycle (this helper runs without
+        # the 30 s wait between steps); develop set 12 A in the first cycle
+        assert amps[0] == 8, amps
+        assert all(b - a in (0, 2) for a, b in zip(amps, amps[1:], strict=False)), amps
+        assert amps[-1] == 12, amps
+
     @pytest.mark.parametrize("stop_with", [_idle, _paused])
     def test_one_charge_decision_does_not_reopen_the_stop(self, stop_with):
         """The filter stopped, the car still draws. One charge decision
@@ -323,6 +348,17 @@ class TestADrawSemDidNotStart:
             assert _step(st, ad, d, 60.0 + i * _STEP_S, power_w=_MIN_W) is d, i
         assert "wb" not in st._sem_session
         assert "wb" not in st._last_amps and "wb" not in st._kept
+
+    def test_a_keep_at_dusk_is_no_ramp_for_the_nights_plan(self):
+        """By night the plan's current goes out as decided. A keep from the
+        day's last minutes must not make it a ramp from 6 A."""
+        st, ad = self._self_started()
+        _step(st, ad, _offer(10), 60.0, power_w=_MIN_W)
+        out = _step(st, ad, _offer(16, "min_plus_solar"), 70.0,
+                    power_w=_MIN_W, mode="min_plus_solar", night=True)
+        assert out.intent is ChargerIntent.CHARGE_AT_AMPS
+        assert out.commanded_amps == 16, out.reason
+        assert "wb" not in st._kept
 
     def test_a_kept_car_is_not_held_through_a_blind_cycle(self):
         """The blind-cycle hold keeps a command SEM committed. A car kept

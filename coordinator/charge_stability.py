@@ -649,6 +649,9 @@ class ChargeStability:
             self._peak_wait.discard(cid)     # the mode's own idle, not ours
         peak = cid in self._peak_wait
         night = bool(view.fleet.is_night) and not peak
+        if night:
+            # (#1596) a day's keep is no ramp start for the night's plan
+            self._forget_keep(cid)
 
         # (#975) This session's interruption budget widens the anti-flap
         # delays — the start delay and the TRANSIENT bridge only. The
@@ -860,7 +863,19 @@ class ChargeStability:
         if charge_wanted:
             self._deficit_since.pop(cid, None)
             self._deep_deficit_since.pop(cid, None)
-            self._stopped_at.pop(cid, None)  # a real charge ends the stop-settle
+            # a real charge ends the stop-settle
+            if (self._stopped_at.pop(cid, None) is not None and drawing
+                    and cid not in self._last_amps):
+                # (#1596) This filter's own stop has not reached the box: the
+                # car still draws. The stop cleared the smoothed stream, so
+                # this first charge decision reads as steady at once, and
+                # ``_adjust`` would adopt its current in one step. The car is
+                # taken back at the current a start would give; the way up
+                # is the ramp.
+                self._last_amps[cid] = max(
+                    min_amps,
+                    min(max_amps, int(self._car_floor_a.get(cid, min_amps))))
+                self._last_change_ts[cid] = now
             target = max(min_amps, min(max_amps, med_amps))
             if getattr(decision, "peak_paused", False):
                 # (#1568) The smoothed offer still reads the current of two
@@ -1270,6 +1285,13 @@ class ChargeStability:
             reason_params={},
         ))
 
+    def _forget_keep(self, cid: str) -> None:
+        """(#1596) The keep was one cycle's word; nothing of it stays."""
+        if cid in self._kept:
+            self._kept.discard(cid)
+            self._last_amps.pop(cid, None)
+            self._last_change_ts.pop(cid, None)
+
     def _not_steady(
         self,
         decision: ChargerDecision,
@@ -1306,11 +1328,7 @@ class ChargeStability:
         session, and it ramps from the kept current (``_kept``).
         """
         if decision.intent not in _CHARGE_INTENTS:
-            if cid in self._kept:
-                # the keep was one cycle's word; nothing of it stays
-                self._kept.discard(cid)
-                self._last_amps.pop(cid, None)
-                self._last_change_ts.pop(cid, None)
+            self._forget_keep(cid)
             return decision
         if not drawing:
             return _wait_until_steady(decision)
