@@ -370,6 +370,35 @@ class TestTheCoordinatorSaysHowLongTheSlotRuns:
         assert left_kws == pytest.approx(
             coord._load_manager._target_peak_limit * 900.0 - 4.0 * 450.0, rel=0.01)
 
+    def test_the_target_is_what_the_slot_is_to_land_on(self, monkeypatch):
+        """With no shed line it is the limit; while the load manager sheds
+        it is the shed line. An allowance below it says: above the target."""
+        coord = _coord(_lm(enabled=False))
+        _allowance(coord, monkeypatch, SLOT_START, import_w=1000.0)
+        limit_w = coord._load_manager._target_peak_limit * 1000.0
+        assert coord._peak_slot_aim_w == pytest.approx(limit_w)
+
+        shedding = _coord(_lm(enabled=True))
+        _allowance(shedding, monkeypatch, SLOT_START, import_w=1000.0)
+        shed_w = coordinator_module.SEMCoordinator._shed_ceiling_w(
+            shedding, shedding._load_manager._target_peak_limit)
+        assert shed_w is not None and shed_w < limit_w
+        assert shedding._peak_slot_aim_w == pytest.approx(shed_w)
+
+    def test_a_slot_on_its_target_reads_as_on_target(self, monkeypatch):
+        """Imports at exactly the limit: the allowance equals the target,
+        not less, so no pause reads as "cannot wait"."""
+        coord = _coord(_lm(enabled=False))
+        limit_w = coord._load_manager._target_peak_limit * 1000.0
+        for second in range(0, 460, 10):
+            _allowance(coord, monkeypatch, SLOT_START + timedelta(seconds=second),
+                       import_w=limit_w)
+        assert coord._peak_slot_allowed_w == pytest.approx(coord._peak_slot_aim_w, rel=0.01)
+        for second in range(460, 600, 10):               # now above it
+            _allowance(coord, monkeypatch, SLOT_START + timedelta(seconds=second),
+                       import_w=limit_w + 3000.0)
+        assert coord._peak_slot_allowed_w < coord._peak_slot_aim_w
+
     def test_no_limit_says_nothing(self, monkeypatch):
         coord = _coord(_lm(enabled=True))
         coord._load_manager._peak_unlimited = True
@@ -507,3 +536,36 @@ def test_a_limits_pause_holds_the_minimum_from_its_first_cycle():
         holds.append(out.commanded_amps)
     # the first two cycles the smoothed offer still reads 16 A
     assert holds == [6, 6, 6, 6], holds
+
+
+@pytest.mark.unit
+def test_the_hold_before_a_limits_stop_does_not_ramp():
+    """The second place: a session the filter holds through a limit's pause
+    (the smoothed offer already reads the pause) stays at the minimum. A
+    cloud's hold eases down 2 A a cycle; told apart by ``capped_by_limit``."""
+    def held(pause, *, in_a_peak_wait=False):
+        st, adapter = ChargeStability(), _Adapter()
+        t = 0.0
+        for _ in range(8):
+            st.filter(_ask(16, "solar_only"), _view("solar_only", car_w=16 * 690.0),
+                      adapter, enable_delay_s=ENABLE_S, disable_delay_s=DISABLE_S,
+                      min_change_interval_s=0.0, now_ts=t)
+            t += 10.0
+        # the smoothed offer reads "no charge" from here: the hold's own branch
+        st._amps_history["wb"] = [0, 0, 0, 0, 0]
+        if in_a_peak_wait:
+            st._peak_wait.add("wb")
+        out = st.filter(pause, _view("solar_only", car_w=16 * 690.0), adapter,
+                        enable_delay_s=ENABLE_S, disable_delay_s=DISABLE_S,
+                        min_change_interval_s=0.0, now_ts=t)
+        assert "holding" in out.reason and "before stop" in out.reason, out.reason
+        return out.commanded_amps
+
+    assert held(_paused("solar_only", room=True)) == 6
+    cloud = ChargerDecision(
+        charger_id="wb", mode="solar_only", intent=ChargerIntent.IDLE,
+        commanded_amps=0, bridgeable=True, reason="solar_only: a cloud")
+    assert held(cloud) == 14
+    # a charge decision the limit did not cap, while a peak wait still holds
+    # (the smoothed offer has not caught up): eased, not dropped
+    assert held(_ask(16, "solar_only"), in_a_peak_wait=True) == 14
