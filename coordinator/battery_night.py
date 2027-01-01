@@ -184,6 +184,8 @@ class BatteryNightTracker:
         self._soc_seen = False
         self._temp_c: Optional[float] = None
         self._forecast_kwh: Optional[float] = None
+        # (#1599) Could the morning's forecast fill the pack? None: unknown.
+        self._refill_promised: Optional[bool] = None
         self._refill_full_at: Optional[float] = None
         self._clipped_s = 0.0
         self._night_grid_j = 0.0
@@ -206,12 +208,30 @@ class BatteryNightTracker:
         self._date = str(night_date)
         self._temp_c = outdoor_temp_c
 
-    def set_forecast_kwh(self, kwh: Optional[float]) -> None:
+    def set_forecast_kwh(self, kwh: Optional[float],
+                         refill_sun_kwh: Optional[float] = None) -> None:
         """The dampened forecast's promise for the refill day — first
         call wins; a later restatement is a different claim than the one
-        the morning should be judged against (#755 pillar 2's rule)."""
+        the morning should be judged against (#755 pillar 2's rule).
+
+        (#1599) ``refill_sun_kwh`` is the sun the rest of the day can put in
+        the pack: the dampened forecast left, less the house's expected draw
+        until sunset. The refill is promised only when it covers the room
+        the pack had at dawn. Before, any forecast was a promise, so a winter
+        day too dull to fill anything ended "the promised refill never came".
+        """
         if self._forecast_kwh is None and kwh is not None:
             self._forecast_kwh = float(kwh)
+            self._refill_promised = self._promise(refill_sun_kwh)
+
+    def _promise(self, refill_sun_kwh: Optional[float]) -> Optional[bool]:
+        """(#1599) Does this much sun fill the pack from its dawn level?
+        None when the sun, the pack's size or its dawn level is unknown."""
+        cap, soc = self.capacity_kwh, self._soc_morning
+        if refill_sun_kwh is None or cap is None or cap <= 0 or soc is None:
+            return None
+        room = cap * max(0.0, FULL_SOC - float(soc)) / 100.0
+        return float(refill_sun_kwh) >= room
 
     def tick(self, now: float, in_night: bool, s: Sample) -> None:
         if self._phase == "idle":
@@ -402,10 +422,16 @@ class BatteryNightTracker:
         read sealed records alone would show last night's battery row in
         the evening. In the day phase the night half is already final —
         drained, refill-so-far and clipping-so-far all answer honestly.
+
+        (#1599) It says ``day_open``: what the day has NOT done yet is not
+        known until it ends. A refill that has not come by 08:52 may come by
+        noon, so the review must not call it missed from this record.
         """
         if self._phase != "day":
             return None
-        return self._record()
+        rec = self._record()
+        rec["day_open"] = True
+        return rec
 
 
     def _record(self) -> Dict[str, Any]:
@@ -445,6 +471,7 @@ class BatteryNightTracker:
             "refill_full_at": self._refill_full_at,
             "clipped_hours": round(self._clipped_s / 3600.0, 2),
             "forecast_kwh": self._forecast_kwh,
+            "refill_promised": self._refill_promised,
             "outdoor_temp_c": self._temp_c,
         }
 
@@ -503,6 +530,7 @@ class BatteryNightTracker:
             "soc_morning": self._soc_morning,
             "soc_seen": self._soc_seen, "temp_c": self._temp_c,
             "forecast_kwh": self._forecast_kwh,
+            "refill_promised": self._refill_promised,
             "refill_full_at": self._refill_full_at,
             "clipped_s": self._clipped_s,
             "night_grid_j": self._night_grid_j,
@@ -556,6 +584,9 @@ class BatteryNightTracker:
         self._soc_seen = bool(d.get("soc_seen", False))
         self._temp_c = d.get("temp_c")
         self._forecast_kwh = d.get("forecast_kwh")
+        # (#1599) A store from before has no promise: none is made for it.
+        promised = d.get("refill_promised")
+        self._refill_promised = promised if isinstance(promised, bool) else None
         self._refill_full_at = d.get("refill_full_at")
         self._clipped_s = float(d.get("clipped_s", 0.0) or 0.0)
         self._night_grid_j = float(d.get("night_grid_j", 0.0) or 0.0)
