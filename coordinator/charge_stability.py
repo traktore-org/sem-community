@@ -869,6 +869,12 @@ class ChargeStability:
             self._deep_deficit_since.pop(cid, None)
             self._stopped_at.pop(cid, None)  # a real charge ends the stop-settle
             target = max(min_amps, min(max_amps, med_amps))
+            if getattr(decision, "peak_paused", False):
+                # (#1568) The smoothed offer still reads the current of two
+                # cycles ago, and this cycle's decision is a limit's pause:
+                # no room for the minimum. Not a flicker to out-vote (#905):
+                # the minimum now, through ``_adjust``'s limit clamp.
+                target = min_amps
             if drawing:
                 self._latched[cid] = now
                 # (#893) remember the amps the car is ACTUALLY drawing at,
@@ -1245,6 +1251,11 @@ class ChargeStability:
         # or a deep deficit still inside its short grace.)
         last = self._last_amps.get(cid)
         hold = min_amps if last is None else max(min_amps, last - max(1, int(ramp_amps)))
+        if peak and getattr(decision, "capped_by_limit", False):
+            # (#1568, #905) a limit's pause is not a cloud to ease into: the
+            # wait is held at the minimum from its first cycle. Every amp
+            # above it is billed against a slot that has no room for six.
+            hold = min_amps
         self._commit_amps(cid, hold, now)
         return cast("ChargerDecision", rewrite(
             decision,

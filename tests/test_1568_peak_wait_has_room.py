@@ -30,7 +30,8 @@ from custom_components.solar_energy_management.coordinator.decide import (
     clamp_to_peak_slot,
 )
 from custom_components.solar_energy_management.coordinator.peak_guard import (
-    PEAK_ROOM_MIN_S, SLOT_S, PeakSlotTracker, room_for_minimum_s,
+    PEAK_ROOM_MIN_S, PEAK_ROOM_SLOT_END_S, SLOT_S, PeakSlotTracker,
+    pause_cannot_wait, room_for_minimum_s,
     slot_allowed_import_w,
 )
 
@@ -56,7 +57,10 @@ def _cfg():
 
 
 def _view(mode="always_max", *, car_w=MIN_W, night=False, allowed_w=None,
-          remaining_s=None, grid_import_w=0.0):
+          remaining_s=None, grid_import_w=0.0, aim_w="above"):
+    # "above": the slot so far runs above its target (the allowance is below it)
+    if aim_w == "above":
+        aim_w = None if allowed_w is None else allowed_w + 1000.0
     return ChargerView(
         power=ChargerPower(charger_id="wb", power_w=car_w, connected=True,
                            charging=car_w > 500),
@@ -66,7 +70,8 @@ def _view(mode="always_max", *, car_w=MIN_W, night=False, allowed_w=None,
         fleet=FleetContext(
             is_night=night, solar_w=0.0 if night else 3000.0, min_solar_w=200.0,
             battery_soc=90.0, buffer_soc=70.0, grid_import_w=grid_import_w,
-            peak_slot_allowed_w=allowed_w, peak_slot_remaining_s=remaining_s),
+            peak_slot_allowed_w=allowed_w, peak_slot_remaining_s=remaining_s,
+            peak_slot_aim_w=aim_w),
     )
 
 
@@ -76,9 +81,10 @@ def _ask(amps=16, mode="always_max"):
         commanded_amps=amps, budget_w=amps * 690.0, reason=f"{mode} {amps}A")
 
 
-def _clamped(*, house_w, allowed_w, remaining_s, car_w=MIN_W, mode="always_max"):
+def _clamped(*, house_w, allowed_w, remaining_s, car_w=MIN_W, mode="always_max",
+             aim_w="above"):
     view = _view(mode, car_w=car_w, allowed_w=allowed_w, remaining_s=remaining_s,
-                 grid_import_w=house_w + car_w)
+                 grid_import_w=house_w + car_w, aim_w=aim_w)
     return clamp_to_peak_slot(_ask(16, mode), view)
 
 
@@ -122,8 +128,9 @@ class TestThePauseSaysWhetherItCanBeWaitedOut:
         assert "room for 0s — no wait" in out.reason
         assert out.reason_code == RC.CHARGER_PEAK_PAUSE
 
-    def test_the_edge_is_the_short_grace_and_a_cycle_and_a_half(self):
-        assert PEAK_ROOM_MIN_S == DEFAULT_DEEP_DEFICIT_GRACE_S + 15.0
+    def test_the_edge_is_the_time_a_stop_needs_to_land(self):
+        # the short grace, the reconciler's four idle cycles, half a cycle
+        assert PEAK_ROOM_MIN_S == DEFAULT_DEEP_DEFICIT_GRACE_S + 40.0 + 5.0
         # 600 s left: room in seconds = car watts × 600 / 4140
         just_room = PEAK_ROOM_MIN_S * MIN_W / 600.0 + 1.0
         assert _clamped(house_w=5000.0 - just_room, allowed_w=5000.0,
@@ -133,6 +140,34 @@ class TestThePauseSaysWhetherItCanBeWaitedOut:
 
     def test_a_slot_whose_end_is_not_known_is_waited_out_as_before(self):
         out = _clamped(house_w=5200.0, allowed_w=5000.0, remaining_s=None)
+        assert out.peak_paused is True and out.bridgeable is True
+
+    def test_a_slot_that_runs_under_its_target_is_waited_out(self):
+        """The house's power of this moment is no verdict on 15 minutes: a
+        load that is on for a minute reads as no room while the slot as a
+        whole has plenty."""
+        for aim_w in (5000.0, 4000.0, None):      # at, under, not known
+            out = _clamped(house_w=5200.0, allowed_w=5000.0, remaining_s=600.0,
+                           aim_w=aim_w)
+            assert out.peak_paused is True and out.bridgeable is True, aim_w
+            assert "no wait" not in out.reason
+
+    def test_in_a_slots_last_two_minutes_the_pause_is_waited_out(self):
+        """A stop needs about 85 s to land; the next slot has its own room."""
+        assert PEAK_ROOM_SLOT_END_S == 120.0
+        late = _clamped(house_w=5200.0, allowed_w=5000.0, remaining_s=120.0)
+        assert late.peak_paused is True and late.bridgeable is True
+        before = _clamped(house_w=5200.0, allowed_w=5000.0, remaining_s=121.0)
+        assert before.bridgeable is False
+
+    def test_the_room_counts_the_minimum_not_the_restart_margin(self):
+        """A car that does not draw needs its minimum plus the hysteresis to
+        START; the room is still what its minimum would use."""
+        # 700 W for the car, 600 s left: 101 s of room at 4140 W (with the
+        # 200 W hysteresis in it, it would read 97 s — both above the line;
+        # at 640 W: 92.8 s against 88.5 s, on two sides of it)
+        out = _clamped(house_w=5000.0 - 640.0, allowed_w=5000.0,
+                       remaining_s=600.0, car_w=0.0)
         assert out.peak_paused is True and out.bridgeable is True
 
     def test_a_car_with_room_for_its_minimum_is_not_paused_at_all(self):
@@ -258,7 +293,8 @@ def _two_hours(*, tell_the_room: bool):
             "always_max", car_w=car_w, grid_import_w=import_w,
             allowed_w=slot_allowed_import_w(
                 LIMIT_KW, tracker.imported_kwh, tracker.elapsed_s),
-            remaining_s=(SLOT_S - tracker.elapsed_s) if tell_the_room else None)
+            remaining_s=(SLOT_S - tracker.elapsed_s) if tell_the_room else None,
+            aim_w=LIMIT_KW * 1000.0 if tell_the_room else None)
         out = st.filter(clamp_to_peak_slot(_ask(16), view), view, adapter,
                         enable_delay_s=ENABLE_S, disable_delay_s=DISABLE_S,
                         now_ts=float(step))
@@ -385,9 +421,9 @@ def test_the_stop_cycle_itself_speaks_of_the_limit(mode, night):
 
 @pytest.mark.unit
 def test_exactly_the_edge_still_counts_as_room():
-    # room of exactly 60 s: ev_allow × 600 / 4140 == 60  →  ev_allow = 414 W
-    out = _clamped(house_w=5000.0 - 414.0, allowed_w=5000.0, remaining_s=600.0)
-    assert room_for_minimum_s(414.0, MIN_W, 600.0) == pytest.approx(PEAK_ROOM_MIN_S)
+    # room of exactly 90 s: ev_allow × 600 / 4140 == 90  →  ev_allow = 621 W
+    out = _clamped(house_w=5000.0 - 621.0, allowed_w=5000.0, remaining_s=600.0)
+    assert room_for_minimum_s(621.0, MIN_W, 600.0) == pytest.approx(PEAK_ROOM_MIN_S)
     assert out.peak_paused is True and out.bridgeable is True
 
 
@@ -395,31 +431,79 @@ def test_exactly_the_edge_still_counts_as_room():
 async def test_the_cycle_hands_the_pair_to_every_charger(monkeypatch):
     """Coordinator → fleet state → each charger's view."""
     rig = make_rig()
-    pair = {"allowed": 5000.0, "remaining": 321.0}
+    pair = {"allowed": 5000.0, "remaining": 321.0, "aim": 6000.0}
 
     def _allowance(power):
         rig.coord._peak_slot_allowed_w = pair["allowed"]
         rig.coord._peak_slot_remaining_s = pair["remaining"]
+        rig.coord._peak_slot_aim_w = pair["aim"]
 
     monkeypatch.setattr(rig.coord, "_compute_peak_slot_allowance", _allowance)
     assert_cycle_ran(await rig.tick())
     fleet_state = rig.coord._cycle_fleet_state
     assert fleet_state.peak_slot_allowed_w == 5000.0
     assert fleet_state.peak_slot_remaining_s == 321.0
+    assert fleet_state.peak_slot_aim_w == 6000.0
 
     view = build_charger_view(
         fleet_state, charger_id="wb", charger_cfg=_cfg(), mode="always_max",
         daily_ev_kwh=0.0)
     assert view.fleet.peak_slot_allowed_w == 5000.0
     assert view.fleet.peak_slot_remaining_s == 321.0
+    assert view.fleet.peak_slot_aim_w == 6000.0
     # and a view without the pair says nothing
     bare = build_charger_view(
         replace(fleet_state, peak_slot_remaining_s=None), charger_id="wb",
         charger_cfg=_cfg(), mode="always_max", daily_ev_kwh=0.0)
     assert bare.fleet.peak_slot_remaining_s is None
+    # a view built without the numbers says nothing: every pause is waited out
+    assert FleetContext().peak_slot_remaining_s is None
+    assert FleetContext().peak_slot_aim_w is None
 
     # no allowance, no remaining time: a stale number must not ride along
     pair["allowed"] = None
     assert_cycle_ran(await rig.tick())
     assert rig.coord._cycle_fleet_state.peak_slot_allowed_w is None
     assert rig.coord._cycle_fleet_state.peak_slot_remaining_s is None
+    assert rig.coord._cycle_fleet_state.peak_slot_aim_w is None
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("room_s,remaining_s,allowed_w,aim_w,cannot", [
+    (0.0, 600.0, 4000.0, 5000.0, True),       # no room, above target, time left
+    (89.9, 600.0, 4000.0, 5000.0, True),
+    (90.0, 600.0, 4000.0, 5000.0, False),     # the line itself is room
+    (0.0, 120.0, 4000.0, 5000.0, False),      # the slot ends first
+    (0.0, 600.0, 5000.0, 5000.0, False),      # on target
+    (0.0, 600.0, 15000.0, 5000.0, False),     # a cold slot
+    (None, 600.0, 4000.0, 5000.0, False),
+    (0.0, None, 4000.0, 5000.0, False),
+    (0.0, 600.0, None, 5000.0, False),
+    (0.0, 600.0, 4000.0, None, False),
+])
+def test_when_a_pause_cannot_be_waited_out(room_s, remaining_s, allowed_w, aim_w, cannot):
+    assert pause_cannot_wait(room_s, remaining_s, allowed_w, aim_w) is cannot
+
+
+@pytest.mark.unit
+def test_a_limits_pause_holds_the_minimum_from_its_first_cycle():
+    """A cloud is eased into, 2 A a cycle. A limit is not: every amp above
+    the minimum is billed against a slot with no room for six."""
+    st, adapter = ChargeStability(), _Adapter()
+    t = 0.0
+    for _ in range(8):                       # a sun session at 16 A
+        st.filter(_ask(16, "solar_only"), _view("solar_only", car_w=16 * 690.0),
+                  adapter, enable_delay_s=ENABLE_S, disable_delay_s=DISABLE_S,
+                  min_change_interval_s=0.0, now_ts=t)
+        t += 10.0
+    holds = []
+    for _ in range(4):
+        out = st.filter(_paused("solar_only", room=True),
+                        _view("solar_only", car_w=16 * 690.0), adapter,
+                        enable_delay_s=ENABLE_S, disable_delay_s=DISABLE_S,
+                        min_change_interval_s=0.0, now_ts=t)
+        t += 10.0
+        assert out.intent is ChargerIntent.CHARGE_AT_AMPS, out.reason
+        holds.append(out.commanded_amps)
+    # the first two cycles the smoothed offer still reads 16 A
+    assert holds == [6, 6, 6, 6], holds

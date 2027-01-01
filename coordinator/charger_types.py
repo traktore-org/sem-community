@@ -1011,6 +1011,10 @@ class FleetContext:
     """(#1568) Seconds left in that slot; ``None`` when not known. With the
     allowance it says how long a car can still draw its minimum."""
 
+    peak_slot_aim_w: Optional[float] = None
+    """(#1568) The average import the slot is to land on; ``None`` when not
+    known. An allowance below it means the slot so far runs above it."""
+
     peak_budget_w: float = 5000.0
     """Total peak-import budget for the fleet (target_peak_limit).
     The multi-charger loop subtracts higher-priority chargers'
@@ -1209,6 +1213,8 @@ class FleetCycleState:
     peak_slot_allowed_w: Optional[float] = None
     # (#1568) seconds left in that slot; None when not known.
     peak_slot_remaining_s: Optional[float] = None
+    # (#1568) the average import the slot is to land on; None when not known.
+    peak_slot_aim_w: Optional[float] = None
     # (#1069) grid watts of SEM's own forced battery charge (FleetContext).
     battery_forced_grid_w: float = 0.0
     # #576 — fleet-level priority-list inputs (one home battery). Threaded

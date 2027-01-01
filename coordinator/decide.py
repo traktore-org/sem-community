@@ -43,7 +43,7 @@ from ..consts.core import DEFAULT_MAX_CHARGING_CURRENT, DEFAULT_PEAK_HYSTERESIS
 from ..consts.states import ChargingState as _CS
 from . import reason_codes as RC
 from .watts_per_amp import amps_that_fit, predict_watts
-from .peak_guard import PEAK_ROOM_MIN_S, room_for_minimum_s
+from .peak_guard import pause_cannot_wait, room_for_minimum_s
 from .charger_types import (
     assist_gate_open,
     ChargerDecision,
@@ -1738,10 +1738,13 @@ def clamp_to_peak_slot(result: ChargerDecision, view: ChargerView) -> Any:
         # while the slot still has room for the car's minimum. Without that
         # room every second of the wait goes over the limit, and a house
         # load that switches on and off started the wait again each time.
-        _room_s = room_for_minimum_s(
-            _ev_allow_w, _min_w,
-            getattr(view.fleet, "peak_slot_remaining_s", None))
-        _no_room = _room_s is not None and _room_s < PEAK_ROOM_MIN_S
+        # "No room" needs the slot itself to run above its target: the
+        # house's power of this moment alone is no verdict on 15 minutes.
+        _remaining_s = getattr(view.fleet, "peak_slot_remaining_s", None)
+        _room_s = room_for_minimum_s(_ev_allow_w, _min_w, _remaining_s)
+        _no_room = pause_cannot_wait(
+            _room_s, _remaining_s, view.fleet.peak_slot_allowed_w,
+            getattr(view.fleet, "peak_slot_aim_w", None))
         return rewrite(
             result, intent=ChargerIntent.IDLE, commanded_amps=0,
             budget_w=0.0, capped_by_limit=True, peak_paused=True,
