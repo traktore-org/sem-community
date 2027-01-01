@@ -111,7 +111,7 @@ def at_own_level(pack_levels: Any) -> bool:
 def past_own_level(pack_levels: Any) -> bool:
     """(#1600) Has a pack gone more than ``END_MARGIN`` above its own end of
     charge? Then that level is not where the pack stops: the role may hold
-    a level where only a GRID charge stops (Huawei's grid charge cutoff),
+    a level where only a GRID charge stops (a grid charge cutoff),
     and the sun fills the pack past it."""
     return any(soc is not None and full < FULL_SOC
                and soc > full + 2 * END_MARGIN
