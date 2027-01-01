@@ -190,7 +190,8 @@ def review_battery_night(record: dict[str, Any]) -> Optional[Dict[str, Any]]:
     Same restraint rules as the demand rows: an untrainable night says
     nothing (its numbers are holes wearing units), and a trivial one —
     sub-noise drain, no clipping, no broken promise — is not worth the
-    morning's attention. Codes + numbers only; the card owns the prose
+    morning's attention. (#1599) A promise is broken only once its day
+    has ended; an open day's record says ``day_open``. Codes + numbers only; the card owns the prose
     and the local clock (``full_at_ts`` stays an epoch — formatting it
     here would bake in a timezone this module doesn't have).
     """
@@ -199,7 +200,13 @@ def review_battery_night(record: dict[str, Any]) -> Optional[Dict[str, Any]]:
     drained = float(record.get("drain_kwh", 0.0) or 0.0)
     clipped = float(record.get("clipped_hours", 0.0) or 0.0)
     full_at = record.get("refill_full_at")
-    promised = record.get("forecast_kwh") is not None
+    # (#1599) Promised only when the morning's forecast, after the house's
+    # share, could fill the pack — not by any forecast at all. A record from
+    # before carries no promise and makes none.
+    promised = record.get("refill_promised") is True
+    # (#1599) The day is still running: a refill that has not come yet may
+    # still come, so "never came" waits for the day to end.
+    day_open = record.get("day_open") is True
 
     out: Dict[str, Any] = {
         "drained": round(drained, 1),
@@ -212,7 +219,7 @@ def review_battery_night(record: dict[str, Any]) -> Optional[Dict[str, Any]]:
     if full_at is not None:
         out["code"] = CODE_BATT_REFILLED
         return out
-    if promised:
+    if promised and not day_open:
         out["code"] = CODE_BATT_SHORT
         return out
     if drained < NOISE_KWH:

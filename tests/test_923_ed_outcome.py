@@ -189,8 +189,10 @@ async def test_an_error_after_parsing_is_unanswered(tmp_path, monkeypatch):
 
 @pytest.mark.asyncio
 async def test_a_file_of_another_version_is_unanswered(tmp_path, monkeypatch):
+    # (#1602) version 2 is Home Assistant 2027.1's layout and is read now;
+    # a version SEM does not know stays unread.
     _no_derivation(monkeypatch)
-    _battery_file(tmp_path, version=2)
+    _battery_file(tmp_path, version=3)
     assert await read_energy_dashboard_config_outcome(_hass(tmp_path)) == (None, False)
 
 

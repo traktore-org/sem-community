@@ -719,6 +719,17 @@ class SEMStorage:
     def set_battery_night_state(self, state: Dict[str, Any]) -> None:
         self._energy_data["battery_nights"] = dict(state)
 
+    # (#1575 r2, class 222) What the battery plan of the window in force
+    # stands on: the level the night is counted from, the charge job and
+    # the verdict in force. In memory only, a restart mid-night counted the
+    # whole need again and brought back a charge that had ended.
+    def get_battery_scheduler_state(self) -> Dict[str, Any]:
+        return cast("Dict[str, Any]",
+                    self._energy_data.get("battery_scheduler_night", {}))
+
+    def set_battery_scheduler_state(self, state: Dict[str, Any]) -> None:
+        self._energy_data["battery_scheduler_night"] = dict(state)
+
     # (#970) Whether the peak hold last let go — its return gap must outlive
     # a restart, or a pack inside the gap is held again at every boot.
     def get_peak_hold_released(self) -> bool:

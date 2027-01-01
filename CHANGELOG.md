@@ -13,7 +13,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 # [Unreleased]
 
+- 🐛 **A waiting car starts only after the start delay, at its lowest current** (#1596). It could start at once, at the offered current.
 - **A car at the peak limit pauses once the 15 minutes have no room left** (#1568). A load switching on and off delayed the pause.
+
+# [2.4.1-beta.2] — 01.01.2027
+
+- 🐛 **SEM reads the Energy Dashboard on Home Assistant 2027.1 again** (#1602). Home Assistant saves it in a new format now. Thanks to RienduPre.
+- 🐛 **"The promised refill never came" now waits for the day to end** (#1599). It also needs a forecast that fills the battery. Thanks to bjasiewicz.
+- 🐛 **A battery your inverter stops below 99 % now counts as full at its own limit** (#1600). Pick that end-of-charge level in Settings.
+- 🐛 **The plan counts room in the battery up to where your inverter stops it** (#1601). SEM waits until the battery has stopped there once.
+- 🐛 **SEM no longer reads your battery at half its size** (#1578). It counted hours at rest. It now learns the size again. Thanks to bekovan.
+- 🐛 **A restart at night no longer charges the battery again** (#1575). SEM kept the night's start level and charge in memory only. Thanks to bjasiewicz.
 
 # [2.4.1-beta.1] — 31.12.2026
 

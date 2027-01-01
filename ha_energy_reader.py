@@ -21,11 +21,16 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
 
 from .coordinator.units import is_power_unit
+from .energy_layout import is_v2, legacy_prefs
 
 if TYPE_CHECKING:
     from homeassistant.helpers.entity_registry import RegistryEntry
 
 _LOGGER = logging.getLogger(__name__)
+
+#: ``.storage/energy`` versions SEM reads: 1 until HA 2027.1, 2 since (#1602).
+#: A newer one is a layout SEM does not know, and stays unread.
+_READ_STORE_VERSIONS = (1, 2)
 
 # Per-type keyword rules for deriving a power sensor from the energy sensor's
 # device when the Energy Dashboard has no stat_rate power link (issue #250).
@@ -661,11 +666,14 @@ def _parse_prefs(
     """Parse Energy Dashboard preferences into an ``EnergyDashboardConfig``.
 
     ``data`` is the preferences dict — HA's energy manager's ``data``, or the
-    ``data`` section of ``.storage/energy``; both have the same layout.
+    ``data`` section of ``.storage/energy``; both have the same layout. HA
+    2027.1 stores them in a new layout (storage version 2, #1602); it is
+    read in the old one (``energy_layout.legacy_prefs``).
 
     Raises ``ValueError`` on a layout it does not recognise: the caller turns
     any exception into "not answered", never into "no battery" (#923/#925).
     """
+    data = legacy_prefs(data)
     if (
         not isinstance(data, dict)
         or not isinstance(data.get("energy_sources"), list)
@@ -852,10 +860,13 @@ async def read_energy_dashboard_config_outcome(
             _info("Energy Dashboard not configured (file not found)")
             return None, True
 
+        # Version 1 until HA 2027.1, version 2 since (#1602): both are read,
+        # each only in its own layout.
         if (
             not isinstance(energy_config, dict)
-            or energy_config.get("version", 1) != 1
+            or energy_config.get("version", 1) not in _READ_STORE_VERSIONS
             or not isinstance(energy_config.get("data"), dict)
+            or (energy_config.get("version", 1) == 2) != is_v2(energy_config["data"])
         ):
             _LOGGER.warning(
                 "Energy Dashboard file %s has an unrecognised layout (version %s) — "

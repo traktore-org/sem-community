@@ -1149,6 +1149,39 @@ def night_tracker_size(coordinator: Any) -> Optional[float]:
         return None
 
 
+def _pack_moves_w(power: Any) -> Optional[float]:
+    """(#1600) The most any one pack moves this cycle, either way, in W; None
+    when one pack's power is no reading. Each pack on its own power (class
+    3): the fleet's charge power is 0 W for a discharging pack, and a pack
+    that charges beside one that discharges cancels out in the fleet sum."""
+    try:
+        units = getattr(power, "batteries", None)
+        if isinstance(units, dict) and units:
+            moves = []
+            for unit in units.values():
+                if getattr(unit, "power_read", False) is not True:
+                    return None
+                moves.append(abs(float(unit.power_w)))
+            return max(moves)
+        if (getattr(power, "battery_power_read", False) is not True
+                or getattr(power, "battery_power_unavailable", False)
+                or getattr(power, "battery_power", None) is None):
+            return None
+        return abs(float(power.battery_power))
+    except (TypeError, ValueError, AttributeError):
+        return None
+
+
+def _open_day_battery_row(tracker: Any) -> Optional[Dict[str, Any]]:
+    """(#1599) The battery row the open day gives now, or None: it changes
+    when the pack fills or clips by day, and the card must follow."""
+    from .demand_review import review_battery_night
+    try:
+        return review_battery_night(tracker.current_record())
+    except Exception:  # noqa: BLE001 — a verdict never costs a cycle
+        return None
+
+
 def battery_unseen(coordinator: Any) -> bool:
     """(#1063 round 2) No battery SEM can see — the one question every
     battery surface asks: the pack size, the plan, the tomorrow preview,
@@ -1426,6 +1459,29 @@ def _discharge_end_reading(coord: Any, cfg: dict[str, Any]) -> "float | None":
         return finite_float(st.state) if st is not None else None
     except (TypeError, ValueError, AttributeError):
         return None
+
+
+def _sun_top_of(coord: Any) -> float:
+    """(#1601) The level up to which the packs still take sun, in % of the
+    whole battery (``SEMCoordinator._sun_top_pct``, once per cycle). One
+    value for the plan, the hold for the dear hour and the refill budget,
+    so they never disagree. None worked out yet, or no level: 100."""
+    from .charge_end import top_pct_or_full
+    return top_pct_or_full(getattr(coord, "_sun_top", None))
+
+
+def _kwh_until_full(soc: Any, cap_kwh: Any, top_pct: Any) -> "float | None":
+    """(#1601) What a charging pack still takes before it is full, in kWh,
+    for the card's "full at" time: up to ``top_pct``, where the packs stop
+    (``_sun_top_of``). ``None`` when it is full already (from 99 %, or at
+    its top) or a reading is missing."""
+    from .charge_end import room_to_top_kwh, top_pct_or_full
+    try:
+        if soc is None or float(soc) >= min(99.0, top_pct_or_full(top_pct)):
+            return None
+    except (TypeError, ValueError):
+        return None
+    return room_to_top_kwh(cap_kwh, soc, top_pct)
 
 
 def _battery_floor_for(coord: Any) -> "tuple[float, str]":
@@ -2721,6 +2777,62 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
             )
         except Exception:  # noqa: BLE001 — a bad stash is a re-plan, not a crash
             _LOGGER.debug("energy plan restore skipped", exc_info=True)
+
+    def _restore_scheduler_night(self, state: Any) -> None:
+        """(#1575 r2, class 222) Put back the battery plan's night at boot:
+        the level the night is counted from, the charge job and the verdict
+        in force, as saved in this window (``BatteryChargeScheduler.
+        restore_night_state``). Without it a restart mid-night took the
+        level the first charge had reached as the night's start, counted
+        the whole need again, and the stash's older verdict opened a charge
+        that had ended. Runs after ``_restore_energy_plan``."""
+        from .battery_charge_scheduler import BatteryChargeScheduler as _BCS
+        scheduler = getattr(self, "_battery_charge_scheduler", None)
+        if not isinstance(scheduler, _BCS):
+            return
+        try:
+            now = dt_util.now()
+            if scheduler.restore_night_state(state, now):
+                _LOGGER.info(
+                    "Battery scheduler: restored tonight's plan state "
+                    "(counted from %s %%, charge %s) (#1575)",
+                    scheduler._window_anchor_soc,
+                    "open" if scheduler._job_window is not None else "none")
+            self._scheduler_night_saved = scheduler.night_state(now)
+        except Exception:  # noqa: BLE001 — a bad record plans afresh, never a crash
+            _LOGGER.debug("battery scheduler state restore skipped",
+                          exc_info=True)
+
+    def _persist_scheduler_night(self) -> None:
+        """(#1575 r2, class 222) Keep the battery plan's night in the store
+        whenever it changes (``BatteryChargeScheduler.night_state``). The
+        cycle's own write takes it within five minutes; a new anchor, a job
+        opened or ended, or another verdict is written at once, so even an
+        unclean restart right after finds it."""
+        from .battery_charge_scheduler import BatteryChargeScheduler as _BCS
+        scheduler = getattr(self, "_battery_charge_scheduler", None)
+        storage = getattr(self, "_storage", None)
+        if not isinstance(scheduler, _BCS) or storage is None:
+            return
+        try:
+            state = scheduler.night_state(dt_util.now())
+        except Exception:  # noqa: BLE001 — nothing to save this cycle
+            return
+        last = vars(self).get("_scheduler_night_saved")
+        if state == last:
+            return
+        self._scheduler_night_saved = state
+        try:
+            storage.set_battery_scheduler_state(state)
+        except Exception:  # noqa: BLE001 — saved with the next change
+            return
+        if _scheduler_night_facts(state) == _scheduler_night_facts(last):
+            return
+        hass = getattr(self, "hass", None)
+        try:
+            hass.async_create_task(storage.async_save_energy_now())  # type: ignore[union-attr]  # a None raises and is caught below
+        except Exception:  # noqa: BLE001 — saved with the cycle's write
+            pass
 
     def _restore_ev_wpa(self, state: dict[str, float]) -> None:
         """(#638 night 2) Seed the measured-W/A EMA from storage at boot.
@@ -5528,6 +5640,10 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
             self._schedule_wpa_replay()
             self._restore_energy_plan(
                 self._storage.get_energy_plan_state())
+            # (#1575 r2) after the stash: the scheduler's own saved state
+            # of this window replaces the stash's older verdict
+            self._restore_scheduler_night(
+                self._storage.get_battery_scheduler_state())
             # (#1085 Part B) a one-off override must still hold after a
             # reboot — nobody re-sets "don't charge tonight" at 2am.
             from . import plan_override as _po
@@ -7996,11 +8112,14 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
                     # priority level (the house runs on below it) nor the
                     # retired ``battery_minimum_soc`` knob.
                     _bat_floor = _battery_floor_for(self)[0]
+                    # (#1601) full where the packs stop: a pack its
+                    # inverter stops at 80 % is full there, not at 100 %
+                    _to_full = _kwh_until_full(_bat_soc, _bat_cap,
+                                               _sun_top_of(self))
                     if _bat_soc is not None and _bat_cap > 0:
-                        if _bat_kw > _MIN_USEFUL_RATE_KW and _bat_soc < 99:
-                            remaining_kwh = (100 - _bat_soc) / 100 * _bat_cap
+                        if _bat_kw > _MIN_USEFUL_RATE_KW and _to_full is not None:
                             _battery_full_eta = _now + timedelta(
-                                hours=remaining_kwh / _bat_kw,
+                                hours=_to_full / _bat_kw,
                             )
                         elif _bat_kw < -_MIN_USEFUL_RATE_KW and _bat_soc > _bat_floor:
                             remaining_kwh = (_bat_soc - _bat_floor) / 100 * _bat_cap
@@ -9201,6 +9320,81 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
         except (TypeError, ValueError, AttributeError):
             return None
 
+    def _night_pack_levels(self, power: Any) -> tuple[Any, ...]:
+        """(#1600) Each pack's level and the level it counts full at, for the
+        battery night: ``((soc or None, full), ...)`` in battery order.
+
+        ``full`` is ``full_soc_of`` of the pack's own end-of-charge level
+        (``_charge_end_soc`` on its ``_per_battery_config``, the read Force
+        charge ends from). ``soc`` is None when it is no reading this cycle.
+        Each pack on its own level (class 3): a total would let a pack above
+        its low level hide one below its own. Any doubt gives ``()``, which
+        is no pack at its level: a check must not break the cycle it rides
+        on."""
+        from .battery_night import full_soc_of
+        try:
+            units = getattr(power, "batteries", None)
+            if isinstance(units, dict) and units:
+                count = len(units)
+                return tuple(
+                    ((float(u.soc_pct) if getattr(u, "soc_pct", None) is not None
+                      and getattr(u, "soc_read", None) is not False else None),
+                     full_soc_of(self._charge_end_soc(
+                         self._per_battery_config(i, count))))
+                    for i, u in enumerate(units.values()))
+            read = (getattr(power, "battery_soc_known", True) is not False
+                    and not getattr(power, "battery_soc_unavailable", False))  # DARK-SOC: record — a dark level is no pack at its level
+            soc = getattr(power, "battery_soc", None)
+            return (((float(soc) if read and soc is not None else None),
+                     full_soc_of(self._charge_end_soc(
+                         self._per_battery_config(0, 1)))),)
+        except Exception:  # noqa: BLE001 — no level read is the 99 % rule
+            return ()
+
+    def _sun_top_pct(self, power: Any, tracker: Any) -> float:
+        """(#1601) The level, in % of the whole battery, up to which the packs
+        still take sun.
+
+        Each pack's own end-of-charge level (``_charge_end_soc``, the read
+        Force charge ends from) once the night tracker saw the pack stop
+        there (``shown_top``), else 100. The role may hold a level where
+        only a grid charge stops, and the sun fills the pack past it: so a
+        level counts only once the pack has shown it, and a pack that goes
+        past it loses it (the same proof the night's "full" asks, #1600).
+        Weighted by each pack's own size (``fleet_top_pct``); sizes not all
+        known take the highest top. Any doubt gives 100, the room counted
+        before."""
+        from .battery_night import full_soc_of
+        from .charge_end import charge_end_level, fleet_top_pct
+        try:
+            shown = getattr(tracker, "shown_top", None)
+            if not callable(shown):
+                return 100.0
+
+            def _top(i: int, count: int) -> float:
+                end = charge_end_level(self._charge_end_soc(
+                    self._per_battery_config(i, count)))
+                return (end if end is not None and shown(i, full_soc_of(end))
+                        else 100.0)
+
+            units = getattr(power, "batteries", None)
+            if isinstance(units, dict) and len(units) > 1:
+                count = len(units)
+                # each pack's own size, as the total level weighs them
+                # (``_soc_by_size``); a size it does not give is unknown. A
+                # pack whose level is not read is out of the total level:
+                # 100 % for it, so it hides no room in the others
+                return fleet_top_pct([
+                    ((_top(i, count)
+                      if getattr(u, "soc_pct", None) is not None
+                      and getattr(u, "soc_read", None) is not False
+                      else 100.0),
+                     getattr(u, "capacity_kwh", None))
+                    for i, u in enumerate(units.values())])
+            return fleet_top_pct([(_top(0, 1), 1.0)])
+        except Exception:  # noqa: BLE001 — no level read is room to 100 %
+            return 100.0
+
     def _discharge_end_soc(self, cfg: dict[str, Any]) -> "float | None":
         """(#1358) See ``_discharge_end_reading``."""
         return _discharge_end_reading(self, cfg)
@@ -9841,7 +10035,10 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
         if remaining is None or cap <= 0:
             return False
         floor = float(self.config.get("battery_morning_drain_floor_soc", 50.0) or 50.0)
-        return float(remaining) >= cap * (1.0 - floor / 100.0)
+        # (#1601) back up to where the packs stop, not to 100 %
+        top = _sun_top_of(self)
+        return float(remaining) >= cap * (
+            (top if top > floor else 100.0) - floor) / 100.0
 
     #: (#970) The hold aims this far under the limit when no load manager
     #: names a warning level — the ratio its own defaults keep.
@@ -9944,7 +10141,12 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
             return False
         try:
             cap = float(getattr(self, "battery_capacity_kwh", 0.0) or 0.0)
-            need = cap * (1.0 - float(_battery_floor_for(self)[0]) / 100.0)
+            # (#1601) from the floor up to where the packs stop: a pack its
+            # inverter stops at 80 % is whole there. A top at or under the
+            # floor is no room to read: 100 %, as before.
+            floor = float(_battery_floor_for(self)[0])
+            top = _sun_top_of(self)
+            need = cap * ((top if top > floor else 100.0) - floor) / 100.0
         except Exception:  # noqa: BLE001 — an estimate that fails refills nothing
             return False
         return cast("Optional[bool]", max(nets) >= need)
@@ -10028,11 +10230,13 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
                 daylights=(), room_kwh=None, capacity_kwh=0.0)
             return self._dear_hold
         try:
+            from .charge_end import room_to_top_kwh
             cap = float(getattr(self, "battery_capacity_kwh", 0.0) or 0.0)
             soc = self._peak_hold_pack_soc(power)
             # DARK-SOC: tracker — an unread level gives no room; the tracker keeps its last answer
+            # (#1601) room up to where the packs stop, as the plan counts it
             room = (None if soc is None or cap <= 0 else
-                    cap * (100.0 - min(100.0, max(0.0, soc))) / 100.0)
+                    room_to_top_kwh(cap, soc, _sun_top_of(self)))
             self._dear_hold = tracker.update(
                 now=dt_util.now(),
                 view=PriceView(getattr(self, "_tariff_provider", None)),
@@ -10191,6 +10395,30 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
             _LOGGER.debug("save-for-dearer facts failed", exc_info=True)
             self._save_for_dear = NOTHING
         return self._save_for_dear
+
+    def _refill_sun_kwh(self, fc: Any) -> Optional[float]:
+        """(#1599) The sun the rest of today can put in the pack: the
+        forecast left today, dampened as the battery night's forecast is,
+        less the house's expected draw from now until sunset
+        (``_house_kwh_between``, the profile ``_coming_sun_net_kwh`` reads)
+        and less the cars' daily claim (``committed_ev_demand_kwh``, as
+        ``estimate_refill`` counts it). The house's draw before sunrise comes
+        from the pack, so it counts as room the sun must fill too. Today
+        only, never tomorrow's. None: no sun frame, or the estimate failed —
+        no promise is made on it."""
+        try:
+            from .refill_estimate import committed_ev_demand_kwh
+            sunrise = self._pacing_day_start()
+            sunset = self._pacing_horizon_end()
+            if sunrise is None or sunset is None or sunset <= sunrise:
+                return None
+            left = float(self._forecast_tracker.apply_dampening(float(
+                getattr(fc, "forecast_remaining_today_kwh", 0.0) or 0.0)))
+            cars = committed_ev_demand_kwh(getattr(self, "config", None) or {})
+            return (left - self._house_kwh_between(dt_util.now(), sunset)
+                    - cars)
+        except Exception:  # noqa: BLE001 — an estimate that fails promises nothing
+            return None
 
     def _house_kwh_between(self, start: datetime, end: datetime) -> float:
         """(#970) What the house is expected to draw between two times, from
@@ -12118,7 +12346,9 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
 
         Only when a night CLOSES (and once at boot, from the restored
         record): the inputs cannot change in between, while the plan sensor
-        this rides on is read every cycle.
+        this rides on is read every cycle. (#1599) The battery's row is the
+        one exception: its open day changes when the pack fills or clips,
+        and ``_record_battery_night`` calls this then.
         """
         from .demand_review import review_night
         rec = getattr(self, "_demand_outcomes", None)
@@ -12169,9 +12399,15 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
         # trainable and the plan card's review said "drained 0.0 kWh
         # overnight — the promised refill never came" about a battery that
         # does not exist. Round 2: UNKNOWN with nothing read is the same home.
+        # (#1601) worked out again below, after the tick; a cycle that ends
+        # before it reads room to 100 %, never an old level
+        self._sun_top = None
         if battery_unseen(self):
             return
         tr = getattr(self, "_battery_night", None)
+        # (#1599) Built in this call: the boot's review ran before the tracker
+        # existed, so it has no battery row yet. Refresh once it is restored.
+        built = tr is None
         if tr is None:
             tr = self._battery_night = BatteryNightTracker(
                 # (#1362) the fleet's reserve: the packs' own when they have one
@@ -12213,6 +12449,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
             except Exception:  # noqa: BLE001
                 pass
         phase_before = tr.phase
+        row_before = _open_day_battery_row(tr)
         # (#1518) asked when it is used: the size in force now, not the one
         # at the first night of this run
         tr.capacity_kwh = night_tracker_size(self)
@@ -12249,20 +12486,36 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
                     getattr(power, "grid_export_power", 0.0) or 0.0),
                 measured=not bool(
                     getattr(power, "battery_power_unavailable", False)),
+                pack_moves_w=_pack_moves_w(power),
+                # (#1600) each pack's level against its own end of charge;
+                # asked of the class, and it never raises, so a stand-in
+                # without it gives no pack at its level (99 %, as before)
+                pack_levels=SEMCoordinator._night_pack_levels(self, power),
+                # (#1601) a pack SEM forces shows no level of its own
+                commanded=SEMCoordinator._battery_commanded(self),
             ),
         )
-        if not in_night and tr.phase == "day":
+        # (#1601) …and the level up to which the packs still take sun, now
+        # that this tick may have shown or dropped a level: the plan, the
+        # hold for the dear hour and the refill budget read it (``_sun_top_of``)
+        self._sun_top = SEMCoordinator._sun_top_pct(self, power, tr)
+        if not in_night and tr.phase == "day" and tr.forecast_kwh is None:
             # The refill day's promise — dampened, first call wins. After
             # the tick, because the night→day flip happens inside it.
             try:
                 fc = available_forecast(self)
                 if fc is not None:
-                    tr.set_forecast_kwh(float(
-                        self._forecast_tracker.apply_dampening(
-                            fc.forecast_today_kwh)))
+                    tr.set_forecast_kwh(
+                        float(self._forecast_tracker.apply_dampening(
+                            fc.forecast_today_kwh)),
+                        # (#1599) the sun that can still reach the pack;
+                        # asked of the class, and it never raises, so a
+                        # stand-in without it still captures the forecast
+                        refill_sun_kwh=SEMCoordinator._refill_sun_kwh(self, fc))
             except Exception:  # noqa: BLE001
                 pass
-        if tr.phase != phase_before:
+        flipped = tr.phase != phase_before
+        if flipped:
             # A flip is rare and load-bearing — log it WITH its inputs
             # (#762 transition-logging style). The first live nights showed
             # phase flips the window sensors could not explain; if that
@@ -12280,14 +12533,18 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
                 )
             except Exception:  # noqa: BLE001
                 pass
-            # (#800 round 4) The verdict reads current_record()/sealed(),
-            # and BOTH change exactly at a phase flip — but the review
-            # otherwise refreshes only at the demand ledger's seal (which
-            # runs BEFORE this tick in the same sunrise update pass, while
-            # the tracker is still in night phase) or at restart-restore.
-            # Without this, the morning battery row shows the PREVIOUS
-            # night, all day. After the forecast capture, so the flip's
-            # own verdict already knows the day's promise.
+        # (#800 round 4) The verdict reads current_record()/sealed(), and
+        # BOTH change at a phase flip — but the review otherwise refreshes
+        # only at the demand ledger's seal (which runs BEFORE this tick in
+        # the same sunrise update pass, while the tracker is still in night
+        # phase) or at restart-restore. Without this, the morning battery
+        # row shows the PREVIOUS night, all day. After the forecast capture,
+        # so the flip's own verdict already knows the day's promise.
+        # (#1599) …and when the open day's row changes: the pack filled or
+        # clipped by day. Read at the flip only, the morning row stood until
+        # the evening and "full again by" never showed while it was true.
+        # And once after a restart, when the tracker is first restored.
+        if flipped or built or _open_day_battery_row(tr) != row_before:
             try:
                 self._refresh_demand_review()
             except Exception:  # noqa: BLE001 — a verdict never costs a cycle
@@ -16133,6 +16390,20 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
                 _LOGGER.debug("Could not get load management data: %s", e)
 
         return lm_data
+
+
+def _scheduler_night_facts(state: Any) -> Any:
+    """(#1575 r2) The parts of the battery plan's saved night a restart must
+    find at once: the window, the anchor, the job, and the verdict's kind
+    and target (its evaluation time moves every re-plan, and rides the
+    cycle's five-minute write)."""
+    if not isinstance(state, dict):
+        return None
+    verdict = state.get("verdict")
+    target = verdict.get("target_soc") if isinstance(verdict, dict) else None
+    return (state.get("key"), state.get("anchor_soc"), state.get("anchor_at"),
+            state.get("job_window"), state.get("job_day"),
+            state.get("job_target"), verdict is not None, target)
 
 
 def _keeps_full_by_charge(coord: Any, adapter: BatteryControlAdapter, cfg: Mapping[str, Any]) -> bool:
