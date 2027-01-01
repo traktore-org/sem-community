@@ -9,8 +9,9 @@ once, with no start delay.
 Every test here looks at EACH cycle's answer, not at the last one of a
 run: the two early cycles are where the charge slipped through.
 
-A car that already draws is not started. Its charge decision passes as
-before: a wait there would be a stop and a start a minute later.
+A car that already draws is not started: a wait there would be a stop
+and a start a minute later. It is kept at the minimum current, as the
+filter's own session, and ramped from there once the offer is steady.
 """
 import pytest
 
@@ -196,16 +197,26 @@ class TestAfterAStop:
         assert out.reason_code == RC.CHARGER_WAIT_STEADY
 
     @pytest.mark.parametrize("stop_with", [_idle, _paused])
-    def test_a_car_that_still_draws_after_the_stop_is_not_started(self, stop_with):
-        """The box has not opened yet: the car runs. The offer passes as it
-        came, as before, and the stop never has to leave."""
+    def test_a_car_that_still_draws_after_the_stop_is_kept_at_the_minimum(self, stop_with):
+        """The box has not opened yet: the car runs. It is kept, at the
+        minimum and not at the offered current, and the stop never leaves."""
         st, ad = ChargeStability(), _Adapter()
         t = self._stopped_session(st, ad, stop_with)
         for _ in range(2):
             _step(st, ad, stop_with(), t, power_w=_MIN_W)
             t += _STEP_S
-        d = _offer(10)
-        assert _step(st, ad, d, t, power_w=_MIN_W) is d
+        out = _step(st, ad, _offer(10), t, power_w=_MIN_W)
+        assert out.intent is ChargerIntent.CHARGE_AT_AMPS, out.reason
+        assert out.commanded_amps == 6
+        assert out.reason_code == RC.CHARGER_HOLD_STEADY
+        assert out.reason.startswith("stability:")
+        # the filter's session again: the way up is the ramp, 2 A a step
+        ups = []
+        for _ in range(12):
+            t += _STEP_S
+            ups.append(_step(st, ad, _offer(10), t, power_w=_MIN_W).commanded_amps)
+        assert all(b - a in (0, 2) for a, b in zip([6, *ups[:-1]], ups, strict=True)), ups
+        assert ups[-1] == 10
 
     @pytest.mark.parametrize("stop_with", [_idle, _paused])
     def test_a_car_that_went_off_as_the_offer_came_waits(self, stop_with):
@@ -255,12 +266,21 @@ class TestADrawSemDidNotStart:
             _step(st, ad, _idle(bridgeable=False), i * _STEP_S, power_w=_MIN_W)
         return st, ad
 
-    def test_an_offer_takes_the_running_car_over_as_before(self):
+    def test_an_offer_keeps_the_running_car_at_the_minimum(self):
         """Not a start: the car runs. A wait here would open the box and
-        close it again a minute later."""
+        close it again a minute later. The offered 10 A is not handed on."""
         st, ad = self._self_started()
-        d = _offer(10)
-        assert _step(st, ad, d, 60.0, power_w=_MIN_W) is d
+        out = _step(st, ad, _offer(10), 60.0, power_w=_MIN_W)
+        assert out.intent is ChargerIntent.CHARGE_AT_AMPS, out.reason
+        assert out.commanded_amps == 6
+        assert out.reason_code == RC.CHARGER_HOLD_STEADY
+
+    def test_a_car_that_showed_its_own_floor_is_kept_there(self):
+        """A car that stopped drawing below 8 A before is not kept at 6 A."""
+        st, ad = self._self_started()
+        st._car_floor_a["wb"] = 8
+        out = _step(st, ad, _offer(10), 60.0, power_w=_MIN_W)
+        assert out.commanded_amps == 8, out.reason
 
     def test_the_same_offer_to_a_car_that_does_not_draw_waits(self):
         st, ad = self._self_started()

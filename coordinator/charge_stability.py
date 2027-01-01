@@ -263,30 +263,15 @@ def _dark_inputs_phrase(view: ChargerView) -> str:
 
 
 
-def _wait_until_steady(decision: ChargerDecision, drawing: bool) -> ChargerDecision:
-    """(#1596) What a day exit of the "charge not wanted" path hands on.
-
-    That path is taken on the SMOOTHED offer, which lags this cycle's
-    decision by up to ``smooth_window - 1`` cycles. So the decision in hand
-    can be a charge while the path says "not wanted". Handed on as it came,
-    it reached a waiting car at once and at the offered current: no start
-    delay, no lowest current, no filter at all. For a car that does not
-    draw, a charge becomes the wait the start rules would have given.
-
-    A car that DRAWS is not started, it runs: its charge decision passes
-    as before, and the "charge wanted" path takes the session over once
-    the smoothed offer agrees. A wait there would be an idle the
-    reconciler writes as a stop, and a start a minute later — a contactor
-    cycle for a car that may stay on. The #610 gate draws the same line
-    (``not drawing``).
-    """
-    if drawing or decision.intent not in _CHARGE_INTENTS:
-        return decision
+def _wait_until_steady(decision: ChargerDecision) -> ChargerDecision:
+    """(#1596) A charge decision for a car that does not draw, in the
+    "charge not wanted" path: the wait the start rules would have given.
+    The reason names the cause; the caller checked the two conditions."""
     return cast("ChargerDecision", rewrite(
         decision, intent=ChargerIntent.IDLE, commanded_amps=0,
         # CAUSE: the caller stands in the ``not charge_wanted`` path (the
-        # smoothed offer is below the minimum) and the guard above says
-        # this cycle's decision is a charge: an offer that is not steady.
+        # smoothed offer is below the minimum), this cycle's decision is a
+        # charge and the car does not draw: an offer that is not steady.
         reason=(f"stability: offer not steady yet — no start — "
                 f"{decision.reason}"),
         reason_code=RC.CHARGER_WAIT_STEADY, reason_params={},
@@ -842,9 +827,9 @@ class ChargeStability:
         # longer a path from here to an actuation that skips it.
         # (#1596) That closed the passthroughs for the BACKOFF only. With no
         # backoff armed a charge still left through the three day exits —
-        # every start after a few waiting cycles. For a car that does not
-        # draw they now hand on a wait (``_wait_until_steady``); a car that
-        # draws passes as before. The night exit stays: by night the
+        # every start after a few waiting cycles. They now go through
+        # ``_not_steady``: a car that does not draw waits, a car that draws
+        # is kept at the minimum. The night exit stays: by night the
         # smoothed value IS this cycle's, so the plan's own word passes.
         backoff_until = self._giveup_backoff_until.get(cid)
         if backoff_until is not None and not drawing:
@@ -1109,7 +1094,9 @@ class ChargeStability:
                 self._latched.pop(cid, None)
                 self._deficit_since.pop(cid, None)
                 self._deep_deficit_since.pop(cid, None)
-            return _wait_until_steady(decision, drawing)   # (#1596)
+            return self._not_steady(
+                decision, cid, drawing=drawing, min_amps=min_amps,
+                max_amps=max_amps, now=now)   # (#1596)
         # #552 — OWNERSHIP GATE. The deficit-bridge below exists to protect a
         # session SEM STARTED from flapping on a transient dip. A draw SEM
         # never commanded (KEBA auto-starts at its stored setpoint when the
@@ -1136,7 +1123,9 @@ class ChargeStability:
             self._latched.pop(cid, None)
             # (#1596) the waiting car's exit: a first offer came through
             # here as a charge, two cycles ahead of the start rules.
-            return _wait_until_steady(decision, drawing)
+            return self._not_steady(
+                decision, cid, drawing=drawing, min_amps=min_amps,
+                max_amps=max_amps, now=now)
         # Smoothed deficit (day).
         # A bursty car (Zoe) blips ``charging`` False between pulses. Without
         # the latch, every blip reset the deficit timer (line below) so the
@@ -1158,7 +1147,9 @@ class ChargeStability:
             self._deep_deficit_since.pop(cid, None)
             self._latched.pop(cid, None)  # genuine stop — drop the latch
             self._sem_session.discard(cid)  # #552 — session over
-            return _wait_until_steady(decision, drawing)   # (#1596)
+            return self._not_steady(
+                decision, cid, drawing=drawing, min_amps=min_amps,
+                max_amps=max_amps, now=now)   # (#1596)
         since = self._deficit_since.setdefault(cid, now)
         held = now - since
 
@@ -1251,6 +1242,54 @@ class ChargeStability:
                 f"holding {hold}A before stop — {decision.reason}"
             ),
             reason_code=RC.CHARGER_DIP_HOLD, reason_params={},
+        ))
+
+    def _not_steady(
+        self,
+        decision: ChargerDecision,
+        cid: str,
+        *,
+        drawing: bool,
+        min_amps: int,
+        max_amps: int,
+        now: float,
+    ) -> ChargerDecision:
+        """(#1596) What a day exit of the "charge not wanted" path hands on.
+
+        That path is taken on the SMOOTHED offer, which lags this cycle's
+        decision by up to ``smooth_window - 1`` cycles. So the decision in
+        hand can be a charge while the path says "not wanted". Handed on as
+        it came, it reached the charger at once and at the offered current:
+        no start delay, no lowest current, no ramp, no filter at all.
+
+        An idle decision passes as it is. A charge decision is one of two:
+
+        * the car does not draw: a START. It gets the wait the start rules
+          would have given, and they start it once the offer is steady;
+        * the car draws: not a start, it runs. A wait would be an idle the
+          reconciler writes as a stop, and a start a minute later — a
+          contactor cycle for a car that may stay on. It is kept, at the
+          current a start would give it (the minimum, or the floor this car
+          showed), as this filter's own session, so the "charge wanted"
+          path ramps it from there once the smoothed offer agrees.
+        """
+        if decision.intent not in _CHARGE_INTENTS:
+            return decision
+        if not drawing:
+            return _wait_until_steady(decision)
+        keep = max(min_amps,
+                   min(max_amps, int(self._car_floor_a.get(cid, min_amps))))
+        self._stopped_at.pop(cid, None)     # the stop did not land: it runs
+        self._latched[cid] = now
+        self._commit_amps(cid, keep, now)
+        return cast("ChargerDecision", rewrite(
+            decision, intent=ChargerIntent.CHARGE_AT_AMPS, commanded_amps=keep,
+            # CAUSE: the guards above — this cycle's decision is a charge
+            # and the car draws — and the caller's path: the smoothed offer
+            # is below the minimum, so the offer is not steady yet.
+            reason=(f"stability: offer not steady yet — keeping the running "
+                    f"car at {keep}A — {decision.reason}"),
+            reason_code=RC.CHARGER_HOLD_STEADY, reason_params={},
         ))
 
     def _adjust(
