@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 # [Unreleased]
 
+- 🐛 **SEM reads the Energy Dashboard on Home Assistant 2027.1 again** (#1602). Home Assistant saves it in a new format now. Thanks to RienduPre.
 - 🐛 **"The promised refill never came" now waits for the day to end** (#1599). It also needs a forecast that fills the battery. Thanks to bjasiewicz.
 - 🐛 **A battery your inverter stops below 99 % now counts as full at its own limit** (#1600). Pick that end-of-charge level in Settings.
 - 🐛 **The plan counts room in the battery up to where your inverter stops it** (#1601). SEM waits until the battery has stopped there once.
