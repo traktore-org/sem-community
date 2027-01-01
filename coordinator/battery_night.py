@@ -66,10 +66,25 @@ CLIP_EXPORT_W = 50.0
 #: ``decide_battery.MANUAL_CHARGE_STALL_W``).
 FULL_IDLE_W = 100.0
 
+#: (#1578) How long the battery size's count waits for the level sensor to
+#: catch up with the power sensor, either way: the gap limit above.
+MOVING_GRACE_S = MAX_SAMPLE_GAP_S
+
+#: (#1578) …and after that, until the level's first step, at most this long:
+#: a level that reaches SEM later still brings the run's own fall.
+LATE_STEP_S = 3 * MAX_SAMPLE_GAP_S
+
 #: (#1600) …for this long, as the stall waits (``MANUAL_CHARGE_STALL_S``):
 #: the grid meter and the battery sensor update at different speeds, so one
 #: sample of "idle while power goes out" is no proof.
 FULL_DWELL_S = 15 * 60.0
+
+
+def _finite_or_none(value: Any) -> Optional[float]:
+    """A stored number, or None when the store holds none (or no number)."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    return float(value) if math.isfinite(value) else None
 
 
 def full_soc_of(end_soc: Any) -> float:
@@ -285,6 +300,29 @@ class BatteryNightTracker:
         # charge was counted: what went in before the restart is unknown, and
         # the record says so rather than claiming 0.
         self._charge_known = True
+        # (#1578) The battery's size counts only the cycles in which the pack
+        # moves more than ``FULL_IDLE_W``: its level fall (percent), what
+        # left it and what went in. At rest a pack's own use lowers the
+        # level while nothing reaches the house (one pack read +15 W
+        # in while its counter counted 24 W out). Counted in, the night's
+        # rest hours made a 10 kWh pack read 5 kWh.
+        self._moving_soc = 0.0
+        self._moving_out_j = 0.0
+        self._moving_in_j = 0.0
+        self._last_soc: Optional[float] = None
+        #: when the pack last moved, and the level fall seen at rest since
+        #: (time, points) within ``MOVING_GRACE_S``: the two sensors may lag
+        self._moving_at: Optional[float] = None
+        self._rest_fall: List[Tuple[float, float, float, float]] = []
+        #: after a run, still waiting for the level's first step
+        self._late_open = False
+        #: since the last level reading: moving / rest / mixed, and the
+        #: energy out and in of its moving cycles (a restart starts anew)
+        self._span_kind: Optional[str] = None
+        self._span_out_j = 0.0
+        self._span_in_j = 0.0
+        # False for a night restored from a store written before this
+        self._moving_known = True
         self._gap_s = 0.0
         # (#837) The night's OWN gap/hold, frozen at dawn. gap_s and held_s
         # keep accumulating through the day phase — they have to, the day is
@@ -441,6 +479,7 @@ class BatteryNightTracker:
                 self._export_j += s.battery_to_grid_w * dt
                 self._charge_j += s.battery_charge_w * dt
                 self._night_grid_j += s.grid_to_home_w * dt
+            self._moving_step(now, dt, s, flows)
             if s.soc_available and s.soc is not None:
                 if self._soc_start is None:
                     self._soc_start = float(s.soc)
@@ -472,6 +511,88 @@ class BatteryNightTracker:
                 self._clipped_s += dt
                 if by_own:
                     self._own_clipped_s += dt
+
+    def _moving_step(self, now: float, dt: float, s: "Sample",
+                     flows: str) -> None:
+        """(#1578) One night cycle of the battery size's own count.
+
+        The level changes between two readings of it, so the count goes by
+        those stretches. A stretch in which every cycle had measured watts
+        and the pack moved more than ``FULL_IDLE_W`` either way counts its
+        level fall and its energy out and in, together. A stretch in which
+        it rested counts neither. A stretch with held or dark watts, a hole,
+        or both moving and rest counts neither either, so the fall and the
+        energy always cover the same cycles. A level that drops out inside
+        a run is compared across, so a dropout never takes a step alone.
+
+        The level sensor and the power sensor may not update together. So
+        rest stretches keep joining the run for ``MOVING_GRACE_S`` after the
+        pack stops, and after that until the first level step, up to
+        ``LATE_STEP_S``; rest stretches in the ``MOVING_GRACE_S`` before it
+        moves join it too. A stretch joins with its energy, so a pack that
+        feeds the house under ``FULL_IDLE_W`` reads right; only the pack's
+        own use at rest reads it a little small, never big.
+        """
+        if dt <= 0 or flows != "measured":
+            kind = "mixed"
+            if dt <= 0:
+                self._moving_at = None
+        else:
+            out_w = (s.battery_to_home_w + s.battery_to_ev_w
+                     + s.battery_to_grid_w)
+            discharge_w = (out_w if s.battery_discharge_w is None
+                           else s.battery_discharge_w)
+            kind = ("moving" if max(discharge_w, s.battery_charge_w)
+                    > FULL_IDLE_W else "rest")
+            self._span_out_j += out_w * dt
+            self._span_in_j += s.battery_charge_w * dt
+        was = self._span_kind
+        self._span_kind = kind if was in (None, kind) else "mixed"
+        if (not s.soc_available or s.soc is None
+                or not math.isfinite(float(s.soc))):
+            return
+        soc = float(s.soc)
+        last, self._last_soc = self._last_soc, soc
+        kind, out_j, in_j = self._span_kind, self._span_out_j, self._span_in_j
+        self._span_kind, self._span_out_j, self._span_in_j = None, 0.0, 0.0
+        if last is None:
+            return
+        fall = last - soc
+        if kind == "moving":
+            before = [r for r in self._rest_fall
+                      if now - r[0] <= MOVING_GRACE_S]
+            self._rest_fall = []
+            self._moving_join(fall + sum(r[1] for r in before),
+                              out_j + sum(r[2] for r in before),
+                              in_j + sum(r[3] for r in before))
+            self._moving_at = now
+            self._late_open = True
+            return
+        if kind != "rest":
+            self._rest_fall = []
+            return
+        age = None if self._moving_at is None else now - self._moving_at
+        if age is not None and age <= MOVING_GRACE_S:
+            self._moving_join(fall, out_j, in_j)
+            return
+        if age is not None and self._late_open and age <= LATE_STEP_S:
+            if fall >= 0:
+                self._moving_join(fall, out_j, in_j)
+                if fall > 0:
+                    self._late_open = False
+                return
+            # a level that ticks up once the load stops is not the run's fall
+            self._late_open = False
+        self._moving_at = None
+        self._rest_fall = [r for r in self._rest_fall
+                           if now - r[0] <= MOVING_GRACE_S]
+        self._rest_fall.append((now, fall, out_j, in_j))
+
+    def _moving_join(self, fall: float, out_j: float, in_j: float) -> None:
+        """(#1578) A stretch's level fall and energy join the size's count."""
+        self._moving_soc += fall
+        self._moving_out_j += out_j
+        self._moving_in_j += in_j
 
     def _own_full_off(self) -> None:
         """(#1600) The packs are not (or no longer) full at their level."""
@@ -695,6 +816,13 @@ class BatteryNightTracker:
             # (#1045) What went back IN during the night — the SOC span is net.
             "charge_kwh": (round(self._charge_j / 3.6e6, 3)
                            if self._charge_known else None),
+            # (#1578) The cycles the pack moved in: what the size is read from
+            "moving_soc_pct": (round(self._moving_soc, 2)
+                               if self._moving_known else None),
+            "moving_out_kwh": (round(self._moving_out_j / 3.6e6, 3)
+                               if self._moving_known else None),
+            "moving_in_kwh": (round(self._moving_in_j / 3.6e6, 3)
+                              if self._moving_known else None),
             "soc_start": self._soc_start,
             "soc_morning": self._soc_morning,
             "reserve_hit": self._reserve_hit,
@@ -776,6 +904,12 @@ class BatteryNightTracker:
             "drain_j": self._drain_j, "assist_j": self._assist_j,
             "export_j": self._export_j, "charge_j": self._charge_j,
             "charge_known": self._charge_known,
+            "moving_soc": self._moving_soc,
+            "moving_out_j": self._moving_out_j,
+            "moving_in_j": self._moving_in_j,
+            "last_soc": self._last_soc,
+            "moving_at": self._moving_at,
+            "moving_known": self._moving_known,
             "gap_s": self._gap_s,
             "reserve_hit": self._reserve_hit,
             "soc_start": self._soc_start,
@@ -836,6 +970,18 @@ class BatteryNightTracker:
         self._export_j = float(d.get("export_j", 0.0) or 0.0)
         self._charge_j = float(d.get("charge_j", 0.0) or 0.0)
         self._charge_known = bool(d.get("charge_known", "charge_j" in d))
+        # (#1578) A store from before counted no cycles apart: that night's
+        # size is not known.
+        # A damaged count is not known either: one bad part beside good ones
+        # would read the night big or small.
+        counts = [_finite_or_none(d.get(k))
+                  for k in ("moving_soc", "moving_out_j", "moving_in_j")]
+        self._moving_known = (all(c is not None for c in counts)
+                              and d.get("moving_known") is not False)
+        self._moving_soc, self._moving_out_j, self._moving_in_j = (
+            c or 0.0 for c in counts)
+        self._last_soc = _finite_or_none(d.get("last_soc"))
+        self._moving_at = _finite_or_none(d.get("moving_at"))
         self._gap_s = float(d.get("gap_s", 0.0) or 0.0)
         self._reserve_hit = bool(d.get("reserve_hit", False))
         self._soc_start = d.get("soc_start")
