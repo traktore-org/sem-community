@@ -719,6 +719,11 @@ class BatteryNightTracker:
             "refill_promised": self._refill_promised,
             "refill_full_at": self._refill_full_at,
             "clipped_s": self._clipped_s,
+            # (#1600) what the packs' own level gave, so a restart can still
+            # take it back when a pack goes past that level later the day
+            "full_by_own": self._full_by_own,
+            "own_clipped_s": self._own_clipped_s,
+            "own_disproved": self._own_disproved,
             "night_grid_j": self._night_grid_j,
             "day_home_j": self._day_home_j,
             "held_s": self._held_s,
@@ -775,6 +780,15 @@ class BatteryNightTracker:
         self._refill_promised = promised if isinstance(promised, bool) else None
         self._refill_full_at = d.get("refill_full_at")
         self._clipped_s = float(d.get("clipped_s", 0.0) or 0.0)
+        # (#1600) A store from before has none: nothing came from a level.
+        self._full_by_own = d.get("full_by_own") is True
+        self._own_disproved = d.get("own_disproved") is True
+        try:
+            own_clip = float(d.get("own_clipped_s", 0.0) or 0.0)
+        except (TypeError, ValueError):
+            own_clip = 0.0
+        self._own_clipped_s = (min(own_clip, self._clipped_s)
+                               if own_clip == own_clip and own_clip > 0 else 0.0)
         self._night_grid_j = float(d.get("night_grid_j", 0.0) or 0.0)
         self._day_home_j = float(d.get("day_home_j", 0.0) or 0.0)
         self._held_s = float(d.get("held_s", 0.0) or 0.0)

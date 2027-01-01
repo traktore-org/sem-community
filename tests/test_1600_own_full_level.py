@@ -381,6 +381,37 @@ class TestALevelThePackGoesPast:
         tr.tick(t, True, _s(99.0))
         assert review_battery_night(tr.sealed()[-1])["code"] == CODE_BATT_REFILLED
 
+    def test_a_restart_still_takes_it_back(self):
+        """The record is saved every cycle: what the level gave, too."""
+        tr, t = self._morning()
+        back = BatteryNightTracker(reserve_soc=10.0, capacity_kwh=10.0)
+        back.from_dict(tr.to_dict())
+        assert back.current_record()["refill_full_at"] is not None
+        t += 60.0
+        back.tick(t, False, _s(90.0, moves_w=3000.0, export_w=0.0))
+        rec = back.current_record()
+        assert rec["refill_full_at"] is None
+        assert rec["clipped_hours"] == 0.0
+        back2 = BatteryNightTracker(reserve_soc=10.0, capacity_kwh=10.0)
+        back2.from_dict(back.to_dict())
+        for _ in range(DWELL_MIN + 5):          # still nothing from the level
+            t += 60.0
+            back2.tick(t, False, _s(80.0))
+        assert back2.current_record()["refill_full_at"] is None
+
+    @pytest.mark.parametrize("bad", [
+        {}, {"full_by_own": "yes", "own_clipped_s": "x", "own_disproved": 1},
+        {"own_clipped_s": float("nan")}, {"own_clipped_s": -5.0}])
+    def test_a_store_from_before_or_damaged_took_nothing_from_a_level(self, bad):
+        tr, _ = self._morning()
+        d = {k: v for k, v in tr.to_dict().items()
+             if k not in ("full_by_own", "own_clipped_s", "own_disproved")}
+        back = BatteryNightTracker(reserve_soc=10.0, capacity_kwh=10.0)
+        back.from_dict({**d, **bad})
+        assert back._full_by_own is False
+        assert back._own_disproved is False
+        assert back._own_clipped_s == 0.0
+
     def test_the_old_rules_clipping_is_not_taken_back(self):
         tr, t = _tracker()
         for _ in range(30):
