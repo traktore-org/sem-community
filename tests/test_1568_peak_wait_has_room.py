@@ -349,3 +349,77 @@ class TestTheCoordinatorSaysHowLongTheSlotRuns:
         _allowance(coord, monkeypatch, SLOT_START + timedelta(seconds=10))
         assert coord._peak_slot_allowed_w is None
         assert coord._peak_slot_remaining_s is None
+
+
+# ── review round 1: the hand-off, and the stop cycle itself ──────────────
+
+from dataclasses import replace  # noqa: E402
+
+from custom_components.solar_energy_management.coordinator.build_view import (  # noqa: E402
+    build_charger_view,
+)
+
+from .test_1523_cov_coord_cycle_faults import assert_cycle_ran, make_rig  # noqa: E402
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("mode,night", MODES)
+def test_the_stop_cycle_itself_speaks_of_the_limit(mode, night):
+    """The cycle that stops the car, not a later one."""
+    st = ChargeStability()
+    adapter = _session(st, mode, night)
+    seen, t = [], 40.0
+    while t <= 40.0 + DEFAULT_DEEP_DEFICIT_GRACE_S + 30.0:
+        out = st.filter(_paused(mode, room=False), _view(mode, night=night),
+                        adapter, enable_delay_s=ENABLE_S,
+                        disable_delay_s=DISABLE_S, min_change_interval_s=0.0,
+                        now_ts=t)
+        seen.append(out)
+        t += 10.0
+    first_stop = next(o for o in seen if o.intent is ChargerIntent.IDLE)
+    assert first_stop.reason_code == RC.CHARGER_PEAK_PAUSE, first_stop.reason
+    assert "structural idle" not in first_stop.reason
+    before = seen[seen.index(first_stop) - 1]
+    assert before.intent is ChargerIntent.CHARGE_AT_AMPS
+
+
+@pytest.mark.unit
+def test_exactly_the_edge_still_counts_as_room():
+    # room of exactly 60 s: ev_allow × 600 / 4140 == 60  →  ev_allow = 414 W
+    out = _clamped(house_w=5000.0 - 414.0, allowed_w=5000.0, remaining_s=600.0)
+    assert room_for_minimum_s(414.0, MIN_W, 600.0) == pytest.approx(PEAK_ROOM_MIN_S)
+    assert out.peak_paused is True and out.bridgeable is True
+
+
+@pytest.mark.asyncio
+async def test_the_cycle_hands_the_pair_to_every_charger(monkeypatch):
+    """Coordinator → fleet state → each charger's view."""
+    rig = make_rig()
+    pair = {"allowed": 5000.0, "remaining": 321.0}
+
+    def _allowance(power):
+        rig.coord._peak_slot_allowed_w = pair["allowed"]
+        rig.coord._peak_slot_remaining_s = pair["remaining"]
+
+    monkeypatch.setattr(rig.coord, "_compute_peak_slot_allowance", _allowance)
+    assert_cycle_ran(await rig.tick())
+    fleet_state = rig.coord._cycle_fleet_state
+    assert fleet_state.peak_slot_allowed_w == 5000.0
+    assert fleet_state.peak_slot_remaining_s == 321.0
+
+    view = build_charger_view(
+        fleet_state, charger_id="wb", charger_cfg=_cfg(), mode="always_max",
+        daily_ev_kwh=0.0)
+    assert view.fleet.peak_slot_allowed_w == 5000.0
+    assert view.fleet.peak_slot_remaining_s == 321.0
+    # and a view without the pair says nothing
+    bare = build_charger_view(
+        replace(fleet_state, peak_slot_remaining_s=None), charger_id="wb",
+        charger_cfg=_cfg(), mode="always_max", daily_ev_kwh=0.0)
+    assert bare.fleet.peak_slot_remaining_s is None
+
+    # no allowance, no remaining time: a stale number must not ride along
+    pair["allowed"] = None
+    assert_cycle_ran(await rig.tick())
+    assert rig.coord._cycle_fleet_state.peak_slot_allowed_w is None
+    assert rig.coord._cycle_fleet_state.peak_slot_remaining_s is None
