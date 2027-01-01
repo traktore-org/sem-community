@@ -263,6 +263,29 @@ def _dark_inputs_phrase(view: ChargerView) -> str:
 
 
 
+def _wait_until_steady(decision: ChargerDecision) -> ChargerDecision:
+    """(#1596) What a day exit of the "charge not wanted" path hands on.
+
+    That path is taken on the SMOOTHED offer, which lags this cycle's
+    decision by up to ``smooth_window - 1`` cycles. So the decision in hand
+    can be a charge while the path says "not wanted". Handed on as it came,
+    it reached the charger at once and at the offered current: no start
+    delay, no lowest current, no filter at all. An idle decision passes as
+    it is; a charge becomes the wait the start rules would have given.
+    """
+    if decision.intent not in _CHARGE_INTENTS:
+        return decision
+    return cast("ChargerDecision", rewrite(
+        decision, intent=ChargerIntent.IDLE, commanded_amps=0,
+        # CAUSE: the caller stands in the ``not charge_wanted`` path (the
+        # smoothed offer is below the minimum) and the guard above says
+        # this cycle's decision is a charge: an offer that is not steady.
+        reason=(f"stability: offer not steady yet — no start — "
+                f"{decision.reason}"),
+        reason_code=RC.CHARGER_WAIT_STEADY, reason_params={},
+    ))
+
+
 def _start_code(decision: ChargerDecision) -> str:
     """(#1472) The code a start (and its start-up kick) carries: the code of
     the decision that asked for the charge. The ladder only says HOW it
@@ -810,6 +833,11 @@ class ChargeStability:
         # Gating on the RAW state (armed + not drawing) rather than on a
         # smoothed or branch-local one is what closes the class: there is no
         # longer a path from here to an actuation that skips it.
+        # (#1596) That closed the passthroughs for the BACKOFF only. With no
+        # backoff armed a charge still left through the three day exits —
+        # every start after a few waiting cycles. They now hand on a wait
+        # (``_wait_until_steady``). The night exit stays: by night the
+        # smoothed value IS this cycle's, so the plan's own word passes.
         backoff_until = self._giveup_backoff_until.get(cid)
         if backoff_until is not None and not drawing:
             if now < backoff_until:
@@ -1073,7 +1101,7 @@ class ChargeStability:
                 self._latched.pop(cid, None)
                 self._deficit_since.pop(cid, None)
                 self._deep_deficit_since.pop(cid, None)
-            return decision
+            return _wait_until_steady(decision)   # (#1596)
         # #552 — OWNERSHIP GATE. The deficit-bridge below exists to protect a
         # session SEM STARTED from flapping on a transient dip. A draw SEM
         # never commanded (KEBA auto-starts at its stored setpoint when the
@@ -1098,7 +1126,9 @@ class ChargeStability:
             self._deficit_since.pop(cid, None)
             self._deep_deficit_since.pop(cid, None)
             self._latched.pop(cid, None)
-            return decision
+            # (#1596) the waiting car's exit: a first offer came through
+            # here as a charge, two cycles ahead of the start rules.
+            return _wait_until_steady(decision)
         # Smoothed deficit (day).
         # A bursty car (Zoe) blips ``charging`` False between pulses. Without
         # the latch, every blip reset the deficit timer (line below) so the
@@ -1120,7 +1150,7 @@ class ChargeStability:
             self._deep_deficit_since.pop(cid, None)
             self._latched.pop(cid, None)  # genuine stop — drop the latch
             self._sem_session.discard(cid)  # #552 — session over
-            return decision
+            return _wait_until_steady(decision)   # (#1596)
         since = self._deficit_since.setdefault(cid, now)
         held = now - since
 

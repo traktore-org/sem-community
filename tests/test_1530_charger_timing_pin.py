@@ -221,18 +221,17 @@ class TestStart:
         closed = [t for t, w in c.wire if w == "close" and t >= t1]
         assert closed and closed[0] - stop_at == 300
 
-    async def test_after_an_idle_the_start_delay_is_skipped_today(self, monkeypatch):
-        """Found while pinning, left as it is (a change here changes
-        commands): after two or more idle cycles the median still reads
-        "idle", and the filter hands a returning charge decision through
-        as it is. The car starts at once at the decided current. When this
-        is decided, change the number here and in the docs table."""
+    async def test_after_an_idle_the_start_waits_the_delay_too(self, monkeypatch):
+        """(#1596) After two or more idle cycles the median still reads
+        "idle" for two cycles. Until then a returning charge decision is a
+        wait, not a start; then the start delay runs. 80 s in all: 20 s
+        median, 60 s delay. The first offer is the minimum current."""
         c = await _charging(monkeypatch)
         await c.run(_idle(bridgeable=False), 150)
         assert not c.relay
         t1 = c.t
-        await c.run(_charge(10), 30)
-        assert c.since(t1)[0] == (0, "10 A")
+        await c.run(_charge(10), 200)
+        assert c.since(t1)[0] == (80, "6 A")
 
 
 # ── 2. stop ──────────────────────────────────────────────────────────
