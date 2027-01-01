@@ -572,12 +572,17 @@ class BatteryNightTracker:
             self._rest_fall = []
             return
         age = None if self._moving_at is None else now - self._moving_at
-        if age is not None and (age <= MOVING_GRACE_S or (
-                self._late_open and age <= LATE_STEP_S)):
+        if age is not None and age <= MOVING_GRACE_S:
             self._moving_join(fall, out_j, in_j)
-            if age > MOVING_GRACE_S and fall:
-                self._late_open = False
             return
+        if age is not None and self._late_open and age <= LATE_STEP_S:
+            if fall >= 0:
+                self._moving_join(fall, out_j, in_j)
+                if fall > 0:
+                    self._late_open = False
+                return
+            # a level that ticks up once the load stops is not the run's fall
+            self._late_open = False
         self._moving_at = None
         self._rest_fall = [r for r in self._rest_fall
                            if now - r[0] <= MOVING_GRACE_S]

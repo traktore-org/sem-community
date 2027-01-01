@@ -195,20 +195,6 @@ def _qualifying_ratios(records: Optional[Iterable[dict[str, Any]]]) -> list[Any]
     return ratios
 
 
-def budget_size(cap: Optional[MeasuredCapacity], saved_kwh: Any) -> Optional[float]:
-    """(#1578) The size the budget spends on: the measured one, but never
-    more than the saved one. This reader exists to catch a pack that gives
-    LESS than its nameplate; a measured size above it (a level sensor that
-    lags its power sensor by minutes can read one) would spend energy the
-    pack may not have. No measurement: the saved size."""
-    saved = _f(saved_kwh)
-    if saved is not None and saved <= 0:
-        saved = None
-    if cap is None:
-        return saved
-    return cap.usable_kwh if saved is None else min(cap.usable_kwh, saved)
-
-
 def capacity_progress(records: Optional[Iterable[dict[str, Any]]]) -> int:
     """How many nights already qualify toward the verdict — the honest
     "N / MIN_SAMPLES" a person watches while the evidence accrues."""
