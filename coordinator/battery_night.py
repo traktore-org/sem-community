@@ -295,7 +295,7 @@ class BatteryNightTracker:
         # (#1578) The battery's size counts only the cycles in which the pack
         # moves more than ``FULL_IDLE_W``: its level fall (percent), what
         # left it and what went in. At rest a pack's own use lowers the
-        # level while nothing reaches the house (a Huawei pack read +15 W
+        # level while nothing reaches the house (one pack read +15 W
         # in while its counter counted 24 W out). Counted in, the night's
         # rest hours made a 10 kWh pack read 5 kWh.
         self._moving_soc = 0.0
