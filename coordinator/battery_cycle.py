@@ -340,6 +340,8 @@ class BatteryCycleMixin(_TypedHost):
                 _c._LOGGER.warning(
                     "Battery scheduler evaluate failed: %s", e, exc_info=True,
                 )
+            # (#1575 r2) what this window's plan stands on outlives a restart
+            self._persist_scheduler_night()
 
         scheduler_decision = (
             scheduler._decision if scheduler.enabled else None
