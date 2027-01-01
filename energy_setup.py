@@ -42,6 +42,7 @@ Rules:
 from __future__ import annotations
 
 import asyncio
+import importlib
 import logging
 from dataclasses import dataclass, field
 from typing import Any, Dict, Iterable, List, Optional, Set, Tuple, TYPE_CHECKING, cast
@@ -56,6 +57,7 @@ from homeassistant.exceptions import (
 )
 from homeassistant.helpers import entity_registry as er
 
+from . import energy_layout
 from .consts.core import DOMAIN
 from .coordinator.home_battery_size import picked_size as _picked_size
 from .coordinator.units import is_power_unit
@@ -82,9 +84,13 @@ SOURCE_KINDS = ("solar", "grid", "battery")
 FIELD_KINDS = ("battery_soc", "battery_capacity", "power_sensor")
 DEVICE_KIND = "device"
 
-_SOURCES = "energy_sources"
-_DEVICES = "device_consumption"
-_DEVICE_LISTS = (_DEVICES, "device_consumption_water", "device_consumption_gas")
+# The lists of the Energy settings as SEM reads them: the layout from before
+# Home Assistant 2027.1. Settings stored in its new layout are read through
+# ``energy_layout`` and written back in that layout (#1602).
+_SOURCES = energy_layout.LEGACY_SOURCES
+_DEVICES = energy_layout.LEGACY_DEVICES
+_DEVICE_LISTS = (_DEVICES, "device_consumption_water", "device_consumption_gas",
+                 "device_consumption_heat")
 
 _COUNTER_STATE_CLASSES = ("total", "total_increasing")
 _COUNTER_UNITS = ("Wh", "kWh", "MWh")
@@ -827,6 +833,33 @@ async def _async_manager(hass: HomeAssistant) -> EnergyManager:
     return await async_get_manager(hass)
 
 
+def _empty_settings() -> Optional[Dict[str, Any]]:
+    """(#1602) What Home Assistant's manager starts from when there are no
+    Energy settings yet: 2027.1's empty lists, or None before it. The
+    layout of no settings is the layout of the Home Assistant that runs."""
+    from homeassistant.components.energy import data as energy_data
+    if getattr(energy_data, "STORAGE_VERSION", 1) >= 2:
+        return {energy_layout.SOURCES: [], energy_layout.DEVICES: [],
+                "fixed_costs": []}
+    return None
+
+
+def _view(data: Any) -> Tuple[Any, bool, Any]:
+    """(#1602) The stored Energy settings in the layout SEM reads, whether
+    they are stored in Home Assistant 2027.1's layout, and the stored
+    settings (the manager's empty start when there are none yet)."""
+    if data is None:
+        data = _empty_settings()
+    try:
+        return (energy_layout.legacy_prefs(data), energy_layout.is_v2(data),
+                data)
+    except energy_layout.LayoutError as err:
+        raise HomeAssistantError(
+            translation_domain=DOMAIN,
+            translation_key="energy_setup_settings_invalid",
+            translation_placeholders={"error": str(err)}) from err
+
+
 async def async_energy_setup_gaps(hass: HomeAssistant, entry: Any) -> List[Gap]:
     """What the user set in SEM that Home Assistant's Energy settings do
     not hold.
@@ -835,7 +868,7 @@ async def async_energy_setup_gaps(hass: HomeAssistant, entry: Any) -> List[Gap]:
     from, and whether it is ``ready``, ``needs_counter`` (a kWh counter is
     made first) or ``not_possible``."""
     manager = await _async_manager(hass)
-    return compute_gaps(hass, manager.data, collect_known(entry))
+    return compute_gaps(hass, _view(manager.data)[0], collect_known(entry))
 
 
 # ───────────────────────── the write ─────────────────────────
@@ -915,36 +948,67 @@ def build_update(
             if name in changed}, where
 
 
-def _schema_output(lists: Dict[str, Any]) -> Dict[str, List[Dict[str, Any]]]:
+def _rules(v2: bool) -> Tuple[Any, Any]:
+    """Home Assistant's own rules for the sources and for one device, in
+    the layout its settings are stored in (#1602): 2027.1 keeps the rules
+    of its new layout in ``resources``, older versions in ``data``."""
+    module = importlib.import_module(
+        "homeassistant.components.energy.resources" if v2
+        else "homeassistant.components.energy.data")
+    return module.ENERGY_SOURCE_SCHEMA, module.DEVICE_CONSUMPTION_SCHEMA
+
+
+def _stored_lists(v2: bool) -> Tuple[str, ...]:
+    """The lists the settings are stored in, and checked by."""
+    if v2:
+        return (energy_layout.SOURCES, energy_layout.DEVICES)
+    return (_SOURCES, *_DEVICE_LISTS)
+
+
+def _schema_output(lists: Dict[str, Any],
+                   v2: bool = False) -> Dict[str, List[Dict[str, Any]]]:
     """Home Assistant's own rules for the Energy settings, and what they
     make of the lists. Its manager does not check what it is given; the
     ``energy/save_prefs`` command does, with these, and stores the output."""
-    from homeassistant.components.energy.data import (
-        DEVICE_CONSUMPTION_SCHEMA,
-        ENERGY_SOURCE_SCHEMA,
-    )
+    source_rule, device_rule = _rules(v2)
+    sources = energy_layout.SOURCES if v2 else _SOURCES
+    devices = (energy_layout.DEVICES,) if v2 else _DEVICE_LISTS
     out: Dict[str, List[Dict[str, Any]]] = {}
     for name, entries in lists.items():
-        if name == _SOURCES:
-            out[name] = ENERGY_SOURCE_SCHEMA(list(entries))
-        elif name in _DEVICE_LISTS:
-            out[name] = [DEVICE_CONSUMPTION_SCHEMA(e) for e in entries]
+        if name == sources:
+            out[name] = source_rule(list(entries))
+        elif name in devices:
+            out[name] = [device_rule(e) for e in entries]
     return out
 
 
 def _normalised(
     update: Dict[str, List[Dict[str, Any]]], where: Dict[str, Tuple[str, int]],
+    v2: bool = False,
 ) -> Dict[str, List[Dict[str, Any]]]:
     """``update`` as Home Assistant stores it: the entries SEM adds or adds
     a field to are the schema's output; every other entry is the very
     object that was stored."""
-    checked = _schema_output(update)
+    checked = _schema_output(update, v2)
     touched = set(where.values())
     return {
         name: [checked[name][i] if (name, i) in touched else entry
                for i, entry in enumerate(entries)]
         for name, entries in update.items()
     }
+
+
+def _to_store(
+    update: Dict[str, List[Dict[str, Any]]], where: Dict[str, Tuple[str, int]],
+    stored: Any, v2: bool,
+) -> Tuple[Dict[str, List[Dict[str, Any]]], Dict[str, Tuple[str, int]]]:
+    """(#1602) SEM's update as the store takes it: in the store's layout,
+    checked by its rules. Returns the update and where each item is in
+    the store. Home Assistant 2027.1's manager takes only its new lists;
+    it drops the old ones without a word."""
+    if v2:
+        update, where = energy_layout.update_to_v2(update, where, stored)
+    return _normalised(update, where, v2), where
 
 
 def _helper_settings(hass: HomeAssistant, counter: Counter) -> Dict[str, Any]:
@@ -1043,8 +1107,9 @@ async def async_apply_energy_setup(
     lock = hass.data.setdefault(_LOCK_KEY, asyncio.Lock())
     async with lock:
         manager = await _async_manager(hass)
+        prefs, v2, stored = _view(manager.data)
         open_gaps = {g.id: g for g in compute_gaps(
-            hass, manager.data, collect_known(entry))}
+            hass, prefs, collect_known(entry))}
         unknown = [i for i in wanted if i not in open_gaps]
         if unknown:
             raise ServiceValidationError(
@@ -1060,11 +1125,9 @@ async def async_apply_energy_setup(
                 translation_placeholders={"ids": ", ".join(blocked)})
 
         # Everything that needs no counter is checked before one is made.
-        stored: Any
-        stored = manager.data or {}
         try:
-            _schema_output({name: stored.get(name) or []
-                            for name in (_SOURCES, *_DEVICE_LISTS)})
+            _schema_output({name: (stored or {}).get(name) or []
+                            for name in _stored_lists(v2)}, v2)
         except Exception as err:  # noqa: BLE001 — Home Assistant's own no
             raise HomeAssistantError(
                 translation_domain=DOMAIN,
@@ -1074,7 +1137,7 @@ async def async_apply_energy_setup(
                    for n, (g, c) in enumerate(
                        (g, c) for g in gaps for c in g.counters)}
         try:
-            _normalised(*build_update(manager.data, gaps, pending))
+            _to_store(*build_update(prefs, gaps, pending), stored, v2)
         except _Stale as err:
             raise HomeAssistantError(
                 translation_domain=DOMAIN,
@@ -1111,8 +1174,9 @@ async def async_apply_energy_setup(
         # From here to the update nothing waits: the settings read here are
         # the settings written to.
         try:
-            update, where = build_update(manager.data, gaps, made)
-            update = _normalised(update, where)
+            prefs, v2, stored = _view(manager.data)
+            update, where = build_update(prefs, gaps, made)
+            update, stored_where = _to_store(update, where, stored, v2)
         except _Stale as err:
             raise HomeAssistantError(
                 translation_domain=DOMAIN,
@@ -1132,7 +1196,8 @@ async def async_apply_energy_setup(
                 translation_placeholders=_said(helpers, err)) from err
 
         data: Any
-        data = manager.data or {}
+        # what was written, in the layout SEM reads on every version
+        data = energy_layout.legacy_prefs(manager.data or {})
         result: Dict[str, Any] = {
             "applied": list(where),
             "helpers_created": [h for h in helpers if h["created"]],
@@ -1146,7 +1211,7 @@ async def async_apply_energy_setup(
             from homeassistant.components.energy.validate import async_validate
             checked = await async_validate(hass)
             result["validation"] = {}
-            for gid, (name, index) in where.items():
+            for gid, (name, index) in stored_where.items():
                 per_entry = getattr(checked, name, [])
                 result["validation"][gid] = (
                     _plain(per_entry[index]) if index < len(per_entry) else [])
