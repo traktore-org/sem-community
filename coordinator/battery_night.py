@@ -228,6 +228,10 @@ class Sample:
     # (#1600) ``(soc or None, full)`` for each pack: its level and the level
     # it counts full at (``full_soc_of`` of its own end of charge).
     pack_levels: Tuple[Tuple[Optional[float], float], ...] = ()
+    # (#1601) SEM itself forces the pack to charge or discharge this cycle.
+    # A Force charge ends at the same end-of-charge level, so a pack that
+    # stops there under it shows nothing about where the SUN stops it.
+    commanded: bool = False
 
 
 class BatteryNightTracker:
@@ -309,6 +313,8 @@ class BatteryNightTracker:
         self._own_full_since: Optional[float] = None
         self.own_full_now = False
         self._own_clip_pending_s = 0.0
+        # (#1601) SEM forced the pack during this wait: it shows no level
+        self._own_commanded = False
         # (#1600) What the own level gave, so it can be taken back when a
         # pack goes past its level later that day (``past_own_level``).
         self._full_by_own = False
@@ -394,7 +400,7 @@ class BatteryNightTracker:
                 self._held_s += dt
                 s = replace(self._last_good, soc=s.soc,
                             soc_available=s.soc_available, measured=False,
-                            pack_levels=s.pack_levels)
+                            pack_levels=s.pack_levels, commanded=s.commanded)
                 flows = "held"
             else:
                 self._gap_s += dt
@@ -472,6 +478,7 @@ class BatteryNightTracker:
         self._own_full_since = None
         self.own_full_now = False
         self._own_clip_pending_s = 0.0
+        self._own_commanded = False
 
     def _own_full_step(self, now: float, dt: float, s: "Sample",
                        flows: str) -> None:
@@ -503,6 +510,8 @@ class BatteryNightTracker:
                 and float(s.soc) < FULL_SOC and at_own_level(s.pack_levels)):
             self._own_full_off()
             return
+        if s.commanded:
+            self._own_commanded = True
         if flows == "held":
             if (self._own_full_since is not None and not self.own_full_now
                     and dt > 0 and s.export_w > CLIP_EXPORT_W):
@@ -522,7 +531,8 @@ class BatteryNightTracker:
         if now - self._own_full_since >= FULL_DWELL_S:
             # this tick's own time is counted by the caller
             self.own_full_now = True
-            self._remember_shown_levels(s.pack_levels)
+            if not self._own_commanded:
+                self._remember_shown_levels(s.pack_levels)
             self._clipped_s += self._own_clip_pending_s
             self._own_clipped_s += self._own_clip_pending_s
             self._own_clip_pending_s = 0.0
@@ -539,9 +549,12 @@ class BatteryNightTracker:
 
     def _drop_passed_levels(self, pack_levels: Any) -> None:
         """(#1601) A pack more than ``END_MARGIN`` above its own end of charge
-        (``past_own_level``) does not stop there: it loses that level."""
+        (``past_own_level``) does not stop there: it loses that level. Past
+        the level it showed counts too, while its level reads nothing."""
         for i, (soc, full) in enumerate(_levels(pack_levels)):
-            if past_own_level(((soc, full),)):
+            shown = self._shown_full.get(i)
+            if past_own_level(((soc, full),)) or (
+                    shown is not None and past_own_level(((soc, shown),))):
                 self._shown_full.pop(i, None)
 
     def shown_top(self, index: int, full: Any) -> bool:

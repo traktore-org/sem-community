@@ -322,6 +322,11 @@ def battery_redirect_w(
 
     from .charge_end import top_pct_or_full
     top = top_pct_or_full(top_pct)
+    if battery_soc >= top:
+        # (#1601) a pack still taking charge at the level it was seen to
+        # stop at says that is not its top: count to 100 %, so the car does
+        # not take the charge that would show the pack going past it
+        top = 100.0
     battery_need_kwh = max(0, (top - battery_soc) / 100 * battery_capacity_kwh)
 
     if forecast_remaining_kwh > 0:
@@ -340,9 +345,8 @@ def battery_redirect_w(
             # Forecast can't cover battery need — keep charging
             return 0
     else:
-        # No forecast — SOC threshold fallback. (#1601) A pack that stops
-        # under 80 % is full enough at its own top.
-        if battery_soc >= min(80.0, top):
+        # No forecast — SOC threshold fallback
+        if battery_soc >= 80:
             return battery_charge_w  # Battery full enough, redirect all
         return 0
 

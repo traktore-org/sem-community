@@ -9361,8 +9361,9 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
         only a grid charge stops, and the sun fills the pack past it: so a
         level counts only once the pack has shown it, and a pack that goes
         past it loses it (the same proof the night's "full" asks, #1600).
-        Weighted by each pack's size (``fleet_top_pct``). Any doubt gives
-        100, the room counted before."""
+        Weighted by each pack's own size (``fleet_top_pct``); sizes not all
+        known take the highest top. Any doubt gives 100, the room counted
+        before."""
         from .battery_night import full_soc_of
         from .charge_end import charge_end_level, fleet_top_pct
         try:
@@ -9379,9 +9380,11 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
             units = getattr(power, "batteries", None)
             if isinstance(units, dict) and len(units) > 1:
                 count = len(units)
+                # each pack's own size, as the total level weighs them
+                # (``_soc_by_size``); a size it does not give is unknown
                 return fleet_top_pct([
-                    (_top(i, count), self._pack_share_kwh(bid, power))
-                    for i, bid in enumerate(units)])
+                    (_top(i, count), getattr(u, "capacity_kwh", None))
+                    for i, u in enumerate(units.values())])
             return fleet_top_pct([(_top(0, 1), 1.0)])
         except Exception:  # noqa: BLE001 — no level read is room to 100 %
             return 100.0
@@ -12390,6 +12393,9 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
         # trainable and the plan card's review said "drained 0.0 kWh
         # overnight — the promised refill never came" about a battery that
         # does not exist. Round 2: UNKNOWN with nothing read is the same home.
+        # (#1601) worked out again below, after the tick; a cycle that ends
+        # before it reads room to 100 %, never an old level
+        self._sun_top = None
         if battery_unseen(self):
             return
         tr = getattr(self, "_battery_night", None)
@@ -12479,6 +12485,8 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
                 # asked of the class, and it never raises, so a stand-in
                 # without it gives no pack at its level (99 %, as before)
                 pack_levels=SEMCoordinator._night_pack_levels(self, power),
+                # (#1601) a pack SEM forces shows no level of its own
+                commanded=SEMCoordinator._battery_commanded(self),
             ),
         )
         # (#1601) …and the level up to which the packs still take sun, now

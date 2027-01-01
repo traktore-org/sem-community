@@ -200,9 +200,50 @@ class TestTheTrackerKeepsTheShownLevel:
         tr, t = _tracker()
         t = _stop(tr, t)
         t += 60.0
-        tr.tick(t, False, Sample(soc=95.0, pack_levels=((95.0, FULL_SOC),)))
+        tr.tick(t, False, Sample(soc=80.0, pack_levels=((80.0, FULL_SOC),)))
         t += 60.0
         tr.tick(t, False, Sample(soc=None, pack_levels=((None, FULL),)))
+        assert tr.shown_top(0, FULL) is True
+
+    def test_a_command_in_a_held_sample_counts_too(self):
+        """A blip holds the last measured watts, never the last command."""
+        tr, t = _tracker()
+        t = _stop(tr, t, minutes=5)
+        for _ in range(3):
+            t += 60.0
+            tr.tick(t, False, Sample(soc=80.0, export_w=2500.0,
+                                     pack_moves_w=0.0, measured=False,
+                                     pack_levels=((80.0, FULL),),
+                                     commanded=True))
+        t = _stop(tr, t, minutes=DWELL_MIN)
+        assert tr.own_full_now is True
+        assert tr.shown_top(0, FULL) is False
+
+    def test_past_the_shown_level_while_the_level_reads_nothing(self):
+        """The level's entity is away at noon while the sun fills the pack
+        to 95 %: the level it showed is still not where it stops."""
+        tr, t = _tracker()
+        t = _stop(tr, t)
+        t += 60.0
+        tr.tick(t, False, Sample(soc=95.0, pack_levels=((95.0, FULL_SOC),)))
+        assert tr.shown_top(0, FULL) is False
+
+    def test_a_stop_while_sem_forces_the_pack_shows_nothing(self):
+        """Force charge ends at the same level: a pack that stops there
+        under SEM's own command says nothing about where the sun stops it."""
+        tr, t = _tracker()
+        for minute in range(DWELL_MIN + 3):
+            t += 60.0
+            tr.tick(t, False, Sample(soc=80.0, export_w=2500.0,
+                                     pack_moves_w=0.0,
+                                     pack_levels=((80.0, FULL),),
+                                     commanded=minute < 2))
+        assert tr.own_full_now is True          # the night's row still counts
+        assert tr.shown_top(0, FULL) is False
+        # the command ends, the pack stops there on its own: now it shows
+        t += 60.0
+        tr.tick(t, False, Sample(soc=70.0, pack_levels=((70.0, FULL),)))
+        t = _stop(tr, t)
         assert tr.shown_top(0, FULL) is True
 
     def test_it_is_kept_across_the_next_nights(self):
@@ -328,6 +369,15 @@ class TestTheCoordinatorsTop:
         top = SEMCoordinator._sun_top_pct(h, _packs(10.0, 5.0), tr)
         assert top == pytest.approx((1000.0 + 450.0) / 15.0)
 
+    def test_sizes_the_packs_do_not_give_take_the_highest_top(self):
+        """A size SEM only guesses is no weight: the total level is then a
+        plain average, and a doubt never counts less room than before."""
+        h, tr = _coord({"number.a": "80", "number.b": "90"},
+                       {_LIST_KEY: ["number.a", "number.b"]},
+                       shown={(0, FULL), (1, 88.0)})
+        assert SEMCoordinator._sun_top_pct(h, _packs(10.0, 0.0), tr) == 90.0
+        assert SEMCoordinator._sun_top_pct(h, _packs(None, None), tr) == 90.0
+
     def test_a_tracker_without_the_memory_is_100(self):
         h, _ = _coord({"number.end": "80"}, {_KEY: "number.end"})
         assert SEMCoordinator._sun_top_pct(h, SimpleNamespace(), None) == 100.0
@@ -397,6 +447,43 @@ class TestOnTheRealCycle:
         h2, _night2, cycle2 = self._run(monkeypatch, "80", store=store)
         cycle2(50.0)
         assert _sun_top_of(h2) == 80.0
+
+    def test_a_stop_under_sems_force_charge_gives_no_top(self, monkeypatch):
+        h, night, cycle = self._run(monkeypatch, "80")
+        cycle(40.0)
+        night["on"] = False
+        cycle(40.0)
+        h._last_battery_decisions = {"b1": {"intent": "force_charge"}}
+        for _ in range(DWELL_MIN + 2):
+            cycle(80.0, export=2500.0)
+        assert _sun_top_of(h) == 100.0
+        h._last_battery_decisions = {"b1": {"intent": "auto"}}
+        cycle(70.0)
+        for _ in range(DWELL_MIN + 2):
+            cycle(80.0, export=2500.0)
+        assert _sun_top_of(h) == 80.0
+
+    def test_the_sun_filling_past_a_shown_level_takes_it_back(self, monkeypatch):
+        h, night, cycle = self._run(monkeypatch, "80")
+        cycle(40.0)
+        night["on"] = False
+        cycle(40.0)
+        for _ in range(DWELL_MIN + 2):
+            cycle(80.0, export=2500.0)
+        assert _sun_top_of(h) == 80.0
+        cycle(85.0)
+        assert _sun_top_of(h) == 100.0
+
+    def test_a_cycle_that_records_nothing_reads_no_old_level(self, monkeypatch):
+        from custom_components.solar_energy_management.coordinator.install_modules import (
+            Module, Presence,
+        )
+        h, night, cycle = self._run(monkeypatch, "80")
+        cycle(40.0)
+        h._sun_top = 80.0
+        h.setup_presence = {Module.BATTERY: Presence.ABSENT}
+        cycle(40.0)
+        assert _sun_top_of(h) == 100.0
 
     def test_no_level_picked_stays_100(self, monkeypatch):
         h, night, cycle = self._run(monkeypatch, None)
@@ -500,8 +587,21 @@ class TestTheOtherReaders:
         assert SEMCoordinator._sun_refills_whole_pack(fake) is False
         fake._sun_top = 80.0
         assert SEMCoordinator._sun_refills_whole_pack(fake) is True
-        fake._sun_top = 20.0 + 0.0      # a top under the floor: as before
+
+    def test_a_top_under_the_floor_is_the_old_need(self, monkeypatch):
+        """Floor 85 %, top 80 %: no room to read, so 1.5 kWh to 100 %."""
+        monkeypatch.setattr(SEMCoordinator, "_coming_sun_net_kwh",
+                            lambda self, next_day_only=False: [1.2])
+        monkeypatch.setattr(coord_mod, "_battery_floor_for",
+                            lambda coord: (85.0, "reserve"))
+        fake = SimpleNamespace(battery_capacity_kwh=10.0, _sun_top=80.0)
         assert SEMCoordinator._sun_refills_whole_pack(fake) is False
+        fake._sun_top = None
+        assert SEMCoordinator._sun_refills_whole_pack(fake) is False
+        monkeypatch.setattr(SEMCoordinator, "_coming_sun_net_kwh",
+                            lambda self, next_day_only=False: [1.6])
+        fake._sun_top = 80.0
+        assert SEMCoordinator._sun_refills_whole_pack(fake) is True
 
     def test_the_morning_window_asks_back_up_to_the_top(self, monkeypatch):
         monkeypatch.setattr(coord_mod, "available_forecast",
@@ -532,9 +632,19 @@ class TestTheOtherReaders:
         assert battery_redirect_w(2000.0, 75.0, 10.0, 5.0) == pytest.approx(1000.0)
         assert battery_redirect_w(2000.0, 75.0, 10.0, 5.0,
                                   top_pct=80.0) == pytest.approx(1800.0)
-        # no forecast: a pack at its own 70 % top is full enough
-        assert battery_redirect_w(2000.0, 72.0, 10.0, 0.0) == 0
-        assert battery_redirect_w(2000.0, 72.0, 10.0, 0.0,
+
+    def test_a_pack_still_charging_at_its_top_keeps_its_charge(self):
+        """At 81 % and still taking 2 kW, the 80 % top is in doubt: the
+        need counts to 100 % again (1.9 kWh), so the car does not take the
+        charge that would show the pack going past its level."""
+        assert battery_redirect_w(2000.0, 81.0, 10.0, 5.0,
+                                  top_pct=80.0) == pytest.approx(
+            battery_redirect_w(2000.0, 81.0, 10.0, 5.0))
+        assert battery_redirect_w(2000.0, 81.0, 10.0, 5.0,
+                                  top_pct=80.0) == pytest.approx(1240.0)
+        # no forecast: the 80 % rule as before
+        assert battery_redirect_w(2000.0, 75.0, 10.0, 0.0, top_pct=70.0) == 0
+        assert battery_redirect_w(2000.0, 85.0, 10.0, 0.0,
                                   top_pct=70.0) == 2000.0
 
     def test_the_budget_paths_carry_the_top(self):
