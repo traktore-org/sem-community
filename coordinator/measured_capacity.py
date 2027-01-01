@@ -16,6 +16,12 @@ this one. The recorder writes ``charge_kwh`` for that. A record sealed before
 it existed is read as it always was, unless its assist and export show that
 reading is low.
 
+(#1578) Only the cycles in which the pack moves count: at rest its own use
+lowers the level while nothing reaches the house, and that is a cost per
+hour, not a size. The recorder writes ``moving_soc_pct``, ``moving_out_kwh``
+and ``moving_in_kwh`` for that; once a home has such nights, older records
+no longer count.
+
 Why it matters more than the forecast ledger: the spendable budget's
 ``usable_capacity_kwh`` is a configured **nameplate**. If a 30 kWh pack really
 delivers 0.24 kWh/% against a nominal 0.30, every spendable number is 20 % too
@@ -102,14 +108,54 @@ def _f(value: Any) -> Optional[float]:
     return f if f == f else None
 
 
+def _moving(rec: Any) -> Optional[tuple[float, float, float]]:
+    """(#1578) A night's level fall, energy out and energy in over the cycles
+    the pack moved in, or None for a record from before they were counted."""
+    if not isinstance(rec, dict):
+        return None
+    span = _f(rec.get("moving_soc_pct"))
+    out = _f(rec.get("moving_out_kwh"))
+    charge = _f(rec.get("moving_in_kwh"))
+    if span is None or out is None or charge is None:
+        return None
+    return span, out, charge
+
+
+def _moving_ratio(rec: Any) -> Optional[float]:
+    """(#1578) kWh per percent of a night counted cycle by cycle, or None
+    when it does not pass the same gates as an older record."""
+    night = _moving(rec)
+    if night is None or not rec.get("trainable"):
+        return None
+    span, out, charge = night
+    if span < MIN_SOC_SPAN_PCT or out <= 0:
+        return None
+    charge = max(0.0, charge)
+    if charge > max(MAX_NIGHT_CHARGE_SHARE * out, NIGHT_CHARGE_NOISE_KWH):
+        return None
+    if out - charge <= 0:
+        return None
+    return (out - charge) / span
+
+
 def _qualifying_ratios(records: Optional[Iterable[dict[str, Any]]]) -> list[Any]:
     """kWh-per-percent of every night that passes the quality gates —
     trainable, ≥ ``MIN_SOC_SPAN_PCT`` of SOC span, energy out of the pack,
     little charge back in — one record per date. The verdict and the progress
     count read the SAME list, so the surface can never say "0 nights" while
     four already qualify (PROD 26.08, #778)."""
+    nights = distinct_nights(records or [])
+    # (#1578) Once this home has recorded a night cycle by cycle, only such
+    # nights count. An older record mixes in the hours the pack sat at rest,
+    # when its own use lowers the level and nothing reaches the house, so it
+    # can only read the pack small — a 10 kWh pack read 5 kWh. Kept, those
+    # records would hold that size for months: a pack the budget thinks
+    # small is held, and a held pack rests more.
+    if any(_moving(rec) is not None for rec in nights):
+        return [r for r in (_moving_ratio(rec) for rec in nights)
+                if r is not None]
     ratios = []
-    for rec in distinct_nights(records or []):
+    for rec in nights:
         if not isinstance(rec, dict) or not rec.get("trainable"):
             continue
         start = _f(rec.get("soc_start"))
