@@ -3,38 +3,37 @@
 The battery night (#800) counted a pack full at 99 %. A pack whose inverter
 stops charging at 80 % never got there, so a day that filled it to its own
 limit still ended "the promised refill never came" on the plan card, and
-its clipping hours stayed at 0. The promise itself asked for room to 99 %.
+its clipping hours stayed at 0.
 
 Since #1166 the user can pick the entity that holds the pack's own end of
 charge (``battery_charge_end_soc_entity``, per battery); SEM only reads it.
-Now the night counts the packs full there, weighted as the total level is,
-and the "Battery full" notice fires there too. No level: 99 % as before.
+Now the night counts the packs full there, but only once they show they
+stopped: every pack at its own level, no pack moving more than 100 W either
+way, power going to the grid, for 15 minutes. No level: 99 % as before.
 
-The review found that the role may hold a level where only a GRID charge
-stops (Huawei's grid charge cutoff): the sun still fills the pack past it.
-So the pack is full at its own level only when it shows it stopped there:
-no pack moves more than 100 W either way while power goes to the grid, for
-15 minutes. And the promise still asks for room to 99 %, so a level like
-that never makes "never came" easier. The notice reads the same answer.
+Three reviews shaped it. The role may hold a level where only a GRID charge
+stops (Huawei's grid charge cutoff): the sun fills the pack past it. So the
+promise still asks for room to 99 %, and a pack that later goes past its
+level takes back what the level gave that day. A discharging pack reads 0 W
+of charge, so each pack's own watts count both ways. One sample is no
+proof. Two packs are judged each on its own level, not by their total.
 """
 from __future__ import annotations
 
 import asyncio
-import math
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
 from custom_components.solar_energy_management.coordinator.battery_night import (
     CLIP_EXPORT_W, FULL_DWELL_S, FULL_IDLE_W, FULL_SOC, BatteryNightTracker,
-    Sample, at_own_full, fleet_full_soc, full_soc_of,
+    Sample, at_own_full, at_own_level, full_soc_of, past_own_level,
 )
 from custom_components.solar_energy_management.coordinator.charge_end import (
     END_MARGIN, END_MIN_SOC, charge_end_level,
 )
 from custom_components.solar_energy_management.coordinator.coordinator import (
-    SEMCoordinator,
+    SEMCoordinator, _pack_moves_w,
 )
 from custom_components.solar_energy_management.coordinator.decide_battery import (
     MANUAL_CHARGE_END_MARGIN, MANUAL_CHARGE_STALL_S, MANUAL_CHARGE_STALL_SOC,
@@ -86,14 +85,14 @@ class TestOnePacksFullLevel:
         assert MANUAL_CHARGE_STALL_S == FULL_DWELL_S
 
 
-class TestAtOwnFull:
-    """One sample of "stopped at its own level"."""
+class TestOneSample:
+    """One sample of "stopped at their own level"."""
 
     _OK = {"moves_w": 0.0, "export_w": 800.0}
 
     def test_stopped_at_its_level_with_power_to_the_grid(self):
-        assert at_own_full(78.0, 78.0, **self._OK) is True
-        assert at_own_full(78.0, 78.0, moves_w=-FULL_IDLE_W,
+        assert at_own_full(80.0, ((80.0, 78.0),), **self._OK) is True
+        assert at_own_full(78.0, ((78.0, 78.0),), moves_w=-FULL_IDLE_W,
                            export_w=800.0) is True
 
     @pytest.mark.parametrize("kw", [
@@ -106,47 +105,48 @@ class TestAtOwnFull:
         {"moves_w": 0.0, "export_w": 0.0},
     ])
     def test_not_while_a_pack_moves_or_nothing_goes_out(self, kw):
-        assert at_own_full(80.0, 78.0, **kw) is False
+        assert at_own_full(80.0, ((80.0, 78.0),), **kw) is False
 
-    def test_not_under_its_level(self):
-        assert at_own_full(77.0, 78.0, **self._OK) is False
+    def test_not_at_99_where_the_old_rule_speaks(self):
+        assert at_own_full(FULL_SOC, ((FULL_SOC, 78.0),), **self._OK) is False
 
-    @pytest.mark.parametrize("full", [FULL_SOC, 99.5])
-    def test_never_at_the_old_level(self, full):
-        """At 99 % the old rule speaks, not this one."""
-        assert at_own_full(99.6, full, **self._OK) is False
+    @pytest.mark.parametrize("levels", [
+        ((77.0, 78.0),),                  # under its level
+        ((None, 78.0),),                  # no level read
+        ((80.0, FULL_SOC),),              # no own level: the old rule
+        (),                               # no pack known
+        (("x", 78.0),),
+        ((100.0, 58.0), (60.0, FULL_SOC)),  # one pack hides the other
+        ((100.0, 58.0), (60.0, 78.0)),
+    ])
+    def test_every_pack_must_be_at_its_own_level(self, levels):
+        assert at_own_level(levels) is False
+        assert at_own_full(79.0, levels, **self._OK) is False
 
-    @pytest.mark.parametrize("soc", [None, "x"])
-    def test_no_level_read_is_not_full(self, soc):
-        assert at_own_full(soc, 78.0, **self._OK) is False
+    def test_two_packs_each_at_their_own_level(self):
+        levels = ((80.0, 78.0), (95.0, 88.0))
+        assert at_own_level(levels) is True
+        assert at_own_full(87.0, levels, **self._OK) is True
+
+    @pytest.mark.parametrize("levels,past", [
+        (((82.0, 78.0),), False),         # end 80: up to 82 is stopping
+        (((82.5, 78.0),), True),          # past it: it did not stop there
+        (((100.0, FULL_SOC),), False),    # no own level
+        (((None, 78.0),), False),
+        (((80.0, 78.0), (95.0, 58.0)), True),
+    ])
+    def test_a_pack_past_its_level(self, levels, past):
+        assert past_own_level(levels) is past
 
 
-class TestTheFleetsFullLevel:
+# ── 2. The tracker ─────────────────────────────────────────────────────────
 
-    def test_no_pack_is_99(self):
-        assert fleet_full_soc([]) == FULL_SOC
-
-    def test_one_pack_is_its_own(self):
-        assert fleet_full_soc([(80.0, 10.0)]) == pytest.approx(78.0)
-        assert fleet_full_soc([(80.0, 0.0)]) == pytest.approx(78.0)
-
-    def test_each_pack_counts_by_its_size(self):
-        """10 kWh stopping at 80 %, 5 kWh with no level: (78·10 + 99·5)/15."""
-        assert fleet_full_soc([(80.0, 10.0), (None, 5.0)]) == pytest.approx(
-            (78.0 * 10 + 99.0 * 5) / 15)
-
-    @pytest.mark.parametrize("size", [0.0, None, "x", float("nan"), True])
-    def test_one_size_unknown_is_the_plain_average(self, size):
-        assert fleet_full_soc([(80.0, 10.0), (None, size)]) == pytest.approx(
-            (78.0 + 99.0) / 2)
+FULL = 78.0      # an end of charge of 80 %
 
 
-# ── 2. The tracker: full, the promise, clipping ────────────────────────────
-
-def _tracker(full_soc, *, cap=10.0, sun=8.0, dawn=40.0):
+def _tracker(*, cap=10.0, sun=8.0, dawn=40.0):
     """A drained night, then dawn at ``dawn`` % with the day's promise."""
     tr = BatteryNightTracker(reserve_soc=10.0, capacity_kwh=cap)
-    tr.full_soc = full_soc
     tr.start("2026-12-31", outdoor_temp_c=2.0)
     t = 0.0
     for _ in range(600):
@@ -158,19 +158,24 @@ def _tracker(full_soc, *, cap=10.0, sun=8.0, dawn=40.0):
     return tr, t
 
 
-def _day(full_soc, day, **kw):
+def _s(soc, moves_w=0.0, export_w=2500.0, full=FULL, measured=True):
+    return Sample(soc=soc, battery_charge_w=max(0.0, moves_w or 0.0),
+                  export_w=export_w, pack_moves_w=moves_w,
+                  pack_levels=((soc, full),), measured=measured)
+
+
+def _day(day, full=FULL, **kw):
     """Day samples ``(soc, moves_w, export_w)`` one minute apart, then the
-    next night seals it. Returns (open record at day's end, sealed record,
-    the time of the first sample)."""
-    tr, t = _tracker(full_soc, **kw)
+    next night seals it. Returns (record at day's end, sealed record, time
+    of the first sample)."""
+    tr, t = _tracker(**kw)
     first = t + 60.0
     for soc, moves_w, export_w in day:
         t += 60.0
-        tr.tick(t, False, Sample(soc=soc, battery_charge_w=max(0.0, moves_w or 0.0),
-                                 export_w=export_w, pack_moves_w=moves_w))
+        tr.tick(t, False, _s(soc, moves_w, export_w, full))
     noon = tr.current_record()
     t += 60.0
-    tr.tick(t, True, Sample(soc=day[-1][0]))
+    tr.tick(t, True, _s(day[-1][0], full=full))
     return noon, tr.sealed()[-1], first
 
 
@@ -185,209 +190,312 @@ class TestAPackThatStopsAt80:
         """The bug: the day filled the pack to 80 % and the sealed row said
         the promised refill never came. Full from the first stopped minute;
         the wait's exported sun is clipped sun."""
-        noon, sealed, first = _day(78.0, FILLING + STOPPED * (DWELL_MIN + 1))
+        noon, sealed, first = _day(FILLING + STOPPED * (DWELL_MIN + 1))
         assert noon["refill_full_at"] == first + 2 * 60.0
-        assert noon["clipped_hours"] == pytest.approx(
-            (DWELL_MIN + 0) / 60, abs=0.02)
+        assert noon["clipped_hours"] == pytest.approx(DWELL_MIN / 60, abs=0.02)
         assert review_battery_night(sealed)["code"] == CODE_BATT_REFILLED
 
-    def test_with_the_old_99_the_same_day_ends_never_came(self):
-        """Vacuity twin: the same day judged at 99 % is develop's row."""
-        _noon, sealed, _ = _day(FULL_SOC, FILLING + STOPPED * 60)
+    def test_with_no_level_the_same_day_ends_never_came(self):
+        """Vacuity twin: the same day with no level picked is develop's."""
+        _noon, sealed, _ = _day(FILLING + STOPPED * 60, full=FULL_SOC)
         assert sealed["refill_promised"] is True
         assert review_battery_night(sealed)["code"] == CODE_BATT_SHORT
 
     def test_it_waits_the_whole_dwell(self):
         """14 stopped minutes are no proof; the 15th is."""
-        noon, sealed, _ = _day(78.0, FILLING + STOPPED * DWELL_MIN)
+        noon, sealed, _ = _day(FILLING + STOPPED * DWELL_MIN)
         assert noon["refill_full_at"] is None
         assert noon["clipped_hours"] == 0.0
         assert review_battery_night(sealed)["code"] == CODE_BATT_SHORT
 
     def test_one_spike_sample_is_no_proof(self):
-        """A cloud clears: export first, the battery reading one poll late.
-        The next samples show it charging, so the wait starts again."""
+        """A cloud clears: export first, the battery reading one poll late."""
         day = FILLING + [(80.0, 20.0, 2500.0)] + [(80.0, 2000.0, 500.0)] * 30
-        noon, _, _ = _day(78.0, day)
+        noon, _, _ = _day(day)
         assert noon["refill_full_at"] is None
 
     def test_a_pack_that_sells_is_not_full(self):
-        """SEM sells by day from a pack above its (grid-only) level."""
-        day = FILLING + [(85.0, -5000.0, 4000.0)] * 60
-        noon, sealed, _ = _day(78.0, day)
+        day = FILLING + [(81.0, -5000.0, 4000.0)] * 60
+        noon, sealed, _ = _day(day)
         assert noon["refill_full_at"] is None
         assert noon["clipped_hours"] == 0.0
         assert review_battery_night(sealed)["code"] == CODE_BATT_SHORT
 
     def test_a_pack_below_its_own_level_still_misses(self):
-        _noon, sealed, _ = _day(78.0, FILLING[:1] + [(70.0, 0.0, 2500.0)] * 60)
+        _noon, sealed, _ = _day(FILLING[:1] + [(70.0, 0.0, 2500.0)] * 60)
         assert sealed["refill_full_at"] is None
         assert review_battery_night(sealed)["code"] == CODE_BATT_SHORT
 
-    def test_a_pack_still_taking_sun_past_the_level_is_not_full(self):
-        """The level stops only a grid charge: at 80 % the pack still takes
-        the sun, and is full only at 99 %, as before."""
-        day = FILLING + [(80.0, 1500.0, 500.0)] * 60
-        noon, _, _ = _day(78.0, day)
+    def test_a_pack_still_taking_sun_at_the_level_is_not_full(self):
+        noon, _, _ = _day(FILLING + [(80.0, 1500.0, 500.0)] * 60)
         assert noon["refill_full_at"] is None
-        noon, _, _ = _day(78.0, day + [(99.0, 0.0, 2500.0)])
-        assert noon["refill_full_at"] is not None
 
     def test_a_pack_at_its_level_with_nothing_spare_is_not_full_yet(self):
-        noon, _, _ = _day(78.0, FILLING + [(80.0, 0.0, 0.0)] * 60)
+        noon, _, _ = _day(FILLING + [(80.0, 0.0, 0.0)] * 60)
         assert noon["refill_full_at"] is None
 
     def test_watts_that_are_no_reading_confirm_nothing(self):
-        """A dark pack power: no proof, even for an hour."""
-        noon, _, _ = _day(78.0, FILLING + [(80.0, None, 2500.0)] * 60)
+        noon, _, _ = _day(FILLING + [(80.0, None, 2500.0)] * 60)
         assert noon["refill_full_at"] is None
 
     def test_held_watts_neither_prove_nor_break_the_wait(self):
         """A modbus blip holds the flows: the wait goes on through it, but
         only a measured sample confirms, even once the time is up."""
-        tr, t = _tracker(78.0)
+        tr, t = _tracker()
         for _ in range(DWELL_MIN - 3):
             t += 60.0
-            tr.tick(t, False, Sample(soc=80.0, export_w=2500.0,
-                                     pack_moves_w=0.0))
+            tr.tick(t, False, _s(80.0))
         for _ in range(4):                      # held across the 15th minute
             t += 60.0
-            tr.tick(t, False, Sample(soc=80.0, measured=False))
+            tr.tick(t, False, _s(80.0, measured=False))
         assert tr.own_full_now is False
         assert tr.current_record()["refill_full_at"] is None
         t += 60.0
-        tr.tick(t, False, Sample(soc=80.0, export_w=2500.0, pack_moves_w=0.0))
+        tr.tick(t, False, _s(80.0))
         assert tr.own_full_now is True
         assert tr.current_record()["refill_full_at"] == pytest.approx(
             t - (DWELL_MIN + 1) * 60.0)
 
-    def test_a_sampling_hole_starts_the_wait_again(self):
-        tr, t = _tracker(78.0)
+    def test_held_watts_read_the_fresh_levels(self):
+        """Held flows keep the last watts, never the last levels: a pack
+        that drops under its level during a blip ends the wait."""
+        tr, t = _tracker()
         for _ in range(10):
             t += 60.0
-            tr.tick(t, False, Sample(soc=80.0, export_w=2500.0,
-                                     pack_moves_w=0.0))
+            tr.tick(t, False, _s(80.0))
+        t += 60.0
+        tr.tick(t, False, _s(70.0, measured=False))
+        for _ in range(6):
+            t += 60.0
+            tr.tick(t, False, _s(80.0))
+        assert tr.own_full_now is False
+
+    def test_dark_watts_past_the_hold_start_the_wait_again(self):
+        """40 minutes with no battery watts between two good readings is
+        not 40 minutes stopped."""
+        tr, t = _tracker()
+        t += 60.0
+        tr.tick(t, False, _s(80.0))
+        for _ in range(40):
+            t += 60.0
+            tr.tick(t, False, _s(80.0, measured=False))
+        t += 60.0
+        tr.tick(t, False, _s(80.0))
+        assert tr.own_full_now is False
+        assert tr.current_record()["refill_full_at"] is None
+
+    def test_a_sampling_hole_starts_the_wait_again(self):
+        tr, t = _tracker()
+        for _ in range(10):
+            t += 60.0
+            tr.tick(t, False, _s(80.0))
         t += 3600.0                             # a restart's hole
         for _ in range(10):
             t += 60.0
-            tr.tick(t, False, Sample(soc=80.0, export_w=2500.0,
-                                     pack_moves_w=0.0))
+            tr.tick(t, False, _s(80.0))
         assert tr.own_full_now is False
 
-    def test_dropping_under_the_level_ends_it(self):
-        tr, t = _tracker(78.0)
+    def test_dropping_under_the_level_ends_it_but_the_time_stays(self):
+        tr, t = _tracker()
         for _ in range(DWELL_MIN + 2):
             t += 60.0
-            tr.tick(t, False, Sample(soc=80.0, export_w=2500.0,
-                                     pack_moves_w=0.0))
+            tr.tick(t, False, _s(80.0))
         assert tr.own_full_now is True
         t += 60.0
-        tr.tick(t, False, Sample(soc=70.0, export_w=0.0, pack_moves_w=900.0))
+        tr.tick(t, False, _s(70.0, moves_w=-900.0, export_w=0.0))
         assert tr.own_full_now is False
-        assert tr.current_record()["refill_full_at"] is not None, "latched"
+        assert tr.current_record()["refill_full_at"] is not None
 
     def test_the_promise_still_asks_for_room_to_99(self):
         """Dawn 40 % on 10 kWh: 5.9 kWh of room to 99 %. Sun of 5 kWh is no
-        promise, own level or not: a level that stops only a grid charge
-        must not make "never came" easier to say."""
-        noon, _, _ = _day(78.0, [(50.0, 0.0, 0.0)], sun=5.0)
+        promise, own level or not."""
+        noon, _, _ = _day([(50.0, 0.0, 0.0)], sun=5.0)
         assert noon["refill_promised"] is False
-        noon, _, _ = _day(78.0, [(50.0, 0.0, 0.0)], sun=6.0)
+        noon, _, _ = _day([(50.0, 0.0, 0.0)], sun=6.0)
         assert noon["refill_promised"] is True
 
     def test_clipping_counts_at_its_own_level(self):
-        """Stopped at 80 % and exporting for an hour: that sun was
-        spendable, the wait included."""
-        noon, _, _ = _day(78.0, STOPPED * 61)
+        noon, _, _ = _day(STOPPED * 61)
         assert noon["clipped_hours"] == pytest.approx(1.0, abs=0.02)
-        noon, _, _ = _day(FULL_SOC, STOPPED * 61)
+        noon, _, _ = _day(STOPPED * 61, full=FULL_SOC)
         assert noon["clipped_hours"] == 0.0
 
+    def test_at_99_the_clipping_is_counted_once(self):
+        """A pack full at 100 % with a level of 100 (or a grid-only one):
+        the old rule counts it, the wait adds nothing."""
+        noon, _, _ = _day([(100.0, 0.0, 2500.0)] * 20, full=98.0)
+        assert noon["clipped_hours"] == pytest.approx(20 / 60, abs=0.02)
+        noon, _, _ = _day([(100.0, 0.0, 2500.0)] * 20, full=FULL)
+        assert noon["clipped_hours"] == pytest.approx(20 / 60, abs=0.02)
+
     def test_the_seal_forgets_the_wait(self):
-        tr, t = _tracker(78.0)
+        tr, t = _tracker()
         for _ in range(DWELL_MIN + 2):
             t += 60.0
-            tr.tick(t, False, Sample(soc=80.0, export_w=2500.0,
-                                     pack_moves_w=0.0))
+            tr.tick(t, False, _s(80.0))
         t += 60.0
-        tr.tick(t, True, Sample(soc=80.0))
+        tr.tick(t, True, _s(80.0))
         assert tr.own_full_now is False
 
 
-# ── 3. The coordinator reads each pack's own level ─────────────────────────
+class TestALevelThePackGoesPast:
+    """Huawei beside a second inverter: the pack sits at its grid charge
+    cutoff while the other inverter exports, then its own strings fill it
+    past that level. The level was not where it stops."""
 
-def _host(config, states, batteries=None):
-    """A stand-in coordinator with the real readers bound."""
+    def _morning(self):
+        tr, t = _tracker()
+        for _ in range(DWELL_MIN + 30):         # 08:00-08:45 "stopped"
+            t += 60.0
+            tr.tick(t, False, _s(80.0))
+        assert tr.current_record()["refill_full_at"] is not None
+        assert tr.current_record()["clipped_hours"] > 0.5
+        return tr, t
+
+    def test_what_the_level_gave_is_taken_back(self):
+        tr, t = self._morning()
+        t += 60.0
+        tr.tick(t, False, _s(85.0, moves_w=3000.0, export_w=0.0))
+        rec = tr.current_record()
+        assert rec["refill_full_at"] is None
+        assert rec["clipped_hours"] == 0.0
+        for _ in range(DWELL_MIN + 5):          # idle at 85 gives nothing
+            t += 60.0
+            tr.tick(t, False, _s(85.0))
+        assert tr.current_record()["refill_full_at"] is None
+        for _ in range(DWELL_MIN + 5):          # nor back at 80, that day
+            t += 60.0
+            tr.tick(t, False, _s(80.0))
+        assert tr.current_record()["refill_full_at"] is None
+        assert tr.own_full_now is False
+
+    def test_99_still_counts_after_it(self):
+        tr, t = self._morning()
+        t += 60.0
+        tr.tick(t, False, _s(90.0, moves_w=3000.0, export_w=0.0))
+        t += 60.0
+        tr.tick(t, False, _s(99.0, export_w=2500.0))
+        rec = tr.current_record()
+        assert rec["refill_full_at"] == t
+        t += 60.0
+        tr.tick(t, True, _s(99.0))
+        assert review_battery_night(tr.sealed()[-1])["code"] == CODE_BATT_REFILLED
+
+    def test_the_old_rules_clipping_is_not_taken_back(self):
+        tr, t = _tracker()
+        for _ in range(30):
+            t += 60.0
+            tr.tick(t, False, _s(100.0, full=FULL_SOC))
+        before = tr.current_record()["clipped_hours"]
+        t += 60.0
+        tr.tick(t, False, _s(100.0))            # a level appears: 100 is past
+        # nothing taken back; the 99 % rule adds this minute as before
+        assert tr.current_record()["clipped_hours"] == pytest.approx(
+            before + 1 / 60, abs=0.01)
+        assert tr.current_record()["refill_full_at"] is not None
+
+
+# ── 3. The coordinator reads each pack ─────────────────────────────────────
+
+def _host(config, states):
     h = SimpleNamespace()
-    for name in ("_per_battery_config", "_charge_end_soc", "_night_full_soc"):
+    for name in ("_per_battery_config", "_charge_end_soc",
+                 "_night_pack_levels"):
         setattr(h, name, getattr(SEMCoordinator, name).__get__(h))
     h.config = config
     h.hass = SimpleNamespace(states=SimpleNamespace(
         get=lambda eid: (SimpleNamespace(state=states[eid])
                          if eid in states else None)))
-    power = SimpleNamespace(batteries=batteries or {})
-    return h, power
+    return h
 
 
-def _unit(soc, size):
-    return SimpleNamespace(soc_pct=soc, capacity_kwh=size)
+def _unit(soc, read=True):
+    return SimpleNamespace(soc_pct=soc, soc_read=read)
 
 
-class TestTheCoordinatorReadsTheLevel:
+class TestTheCoordinatorReadsEachPack:
 
     def test_one_pack_with_a_level(self):
-        h, power = _host({_KEY: "number.end"}, {"number.end": "80"})
-        assert h._night_full_soc(power) == pytest.approx(78.0)
+        h = _host({_KEY: "number.end"}, {"number.end": "80"})
+        power = SimpleNamespace(batteries={}, battery_soc=80.0,
+                                battery_soc_known=True)
+        assert h._night_pack_levels(power) == ((80.0, 78.0),)
+
+    @pytest.mark.parametrize("kw", [
+        {"battery_soc_known": False}, {"battery_soc_unavailable": True}])
+    def test_one_pack_with_no_level_read(self, kw):
+        h = _host({_KEY: "number.end"}, {"number.end": "80"})
+        power = SimpleNamespace(batteries={}, battery_soc=80.0, **kw)
+        assert h._night_pack_levels(power) == ((None, 78.0),)
 
     @pytest.mark.parametrize("config,states", [
-        ({}, {}),                                          # nothing picked
-        ({_KEY: "number.end"}, {}),                        # entity missing
+        ({}, {}),
+        ({_KEY: "number.end"}, {}),
         ({_KEY: "number.end"}, {"number.end": "unavailable"}),
-        ({_KEY: "number.end"}, {"number.end": "unknown"}),
         ({_KEY: "number.end"}, {"number.end": "10"}),      # a floor
     ])
     def test_without_a_level_it_is_99(self, config, states):
-        h, power = _host(config, states)
-        assert h._night_full_soc(power) == FULL_SOC
+        h = _host(config, states)
+        power = SimpleNamespace(batteries={}, battery_soc=80.0)
+        assert h._night_pack_levels(power) == ((80.0, FULL_SOC),)
 
-    def test_each_pack_reads_its_own_level_weighted_by_size(self):
-        h, power = _host(
-            {_LIST_KEY: ["number.b1_end", "number.b2_end"]},
-            {"number.b1_end": "80", "number.b2_end": "100"},
-            {"b1": _unit(50.0, 10.0), "b2": _unit(50.0, 5.0)})
-        assert h._night_full_soc(power) == pytest.approx(
-            (78.0 * 10 + 98.0 * 5) / 15)
+    def test_each_pack_reads_its_own(self):
+        h = _host({_LIST_KEY: ["number.b1_end", "number.b2_end"]},
+                  {"number.b1_end": "80", "number.b2_end": "100"})
+        power = SimpleNamespace(batteries={"b1": _unit(80.0),
+                                           "b2": _unit(None),
+                                           })
+        assert h._night_pack_levels(power) == ((80.0, 78.0), (None, 98.0))
 
     def test_an_empty_slot_uses_the_shared_entity(self):
-        h, power = _host(
-            {_KEY: "number.shared", _LIST_KEY: [None, None]},
-            {"number.shared": "80"},
-            {"b1": _unit(50.0, 10.0), "b2": _unit(50.0, 5.0)})
-        assert h._night_full_soc(power) == pytest.approx(78.0)
+        h = _host({_KEY: "number.shared", _LIST_KEY: [None, None]},
+                  {"number.shared": "80"})
+        power = SimpleNamespace(batteries={"b1": _unit(80.0),
+                                           "b2": _unit(70.0, read=False)})
+        assert h._night_pack_levels(power) == ((80.0, 78.0), (None, 78.0))
 
-    def test_a_pack_with_no_level_read_is_left_out_as_the_total_does(self):
-        """The total level counts only packs with a level this cycle."""
-        h, power = _host(
-            {_LIST_KEY: ["number.b1_end", "number.b2_end"]},
-            {"number.b1_end": "80", "number.b2_end": "90"},
-            {"b1": _unit(50.0, 10.0), "b2": _unit(None, 5.0)})
-        assert h._night_full_soc(power) == pytest.approx(78.0)
+    def test_a_stand_in_without_the_readers_gives_no_pack(self):
+        assert SEMCoordinator._night_pack_levels(
+            SimpleNamespace(), SimpleNamespace(batteries={})) == ()
 
-    def test_no_pack_with_a_level_read_counts_them_all(self):
-        h, power = _host(
-            {_LIST_KEY: ["number.b1_end", "number.b2_end"]},
-            {"number.b1_end": "80", "number.b2_end": "90"},
-            {"b1": _unit(None, 10.0), "b2": _unit(None, 10.0)})
-        assert h._night_full_soc(power) == pytest.approx((78.0 + 88.0) / 2)
 
-    def test_a_stand_in_without_the_readers_keeps_99(self):
-        assert SEMCoordinator._night_full_soc(
-            SimpleNamespace(), SimpleNamespace(batteries={})) == FULL_SOC
+class TestEachPacksOwnWatts:
+
+    def _bp(self, w, read=True):
+        return SimpleNamespace(power_w=w, power_read=read)
+
+    def test_the_most_any_pack_moves(self):
+        """+2 kW beside −2 kW sums to 0 W on the fleet, not here."""
+        assert _pack_moves_w(SimpleNamespace(batteries={
+            "b1": self._bp(2000.0), "b2": self._bp(-2000.0)})) == 2000.0
+
+    def test_a_discharging_pack_counts_as_moving(self):
+        assert _pack_moves_w(SimpleNamespace(batteries={
+            "b1": self._bp(0.0), "b2": self._bp(-3000.0)})) == 3000.0
+
+    def test_one_unread_pack_is_no_reading(self):
+        assert _pack_moves_w(SimpleNamespace(batteries={
+            "b1": self._bp(0.0), "b2": self._bp(0.0, read=False)})) is None
+
+    def test_one_battery_reads_the_fleet_power_both_ways(self):
+        assert _pack_moves_w(SimpleNamespace(
+            batteries={}, battery_power=-3000.0,
+            battery_power_read=True)) == 3000.0
+
+    @pytest.mark.parametrize("kw", [
+        {"battery_power": 0.0, "battery_power_read": False},
+        {"battery_power": 0.0, "battery_power_read": True,
+         "battery_power_unavailable": True},
+        {"battery_power": None, "battery_power_read": True},
+        {},
+    ])
+    def test_one_battery_with_no_reading_is_none(self, kw):
+        assert _pack_moves_w(SimpleNamespace(batteries={}, **kw)) is None
 
 
 class TestTheCardOnTheRealCycle:
-    """``_record_battery_night`` hands the level and each pack's watts to
-    the tracker each cycle."""
+    """``_record_battery_night`` hands each pack's level and watts to the
+    tracker each cycle."""
 
     def _cycle(self, monkeypatch, end_state, battery_w=0.0):
         import time as _time
@@ -396,7 +504,7 @@ class TestTheCardOnTheRealCycle:
         night = {"on": True}
         h, _ = _night_coordinator(night, config={_KEY: "number.end"})
         for name in ("_per_battery_config", "_charge_end_soc",
-                     "_night_full_soc"):
+                     "_night_pack_levels"):
             setattr(h, name, getattr(SEMCoordinator, name).__get__(h))
         states = {} if end_state is None else {"number.end": end_state}
         h.hass = SimpleNamespace(states=SimpleNamespace(
@@ -407,9 +515,9 @@ class TestTheCardOnTheRealCycle:
             clock["t"] += 60.0
             power = SimpleNamespace(
                 battery_soc=soc, battery_soc_unavailable=False,
-                battery_power=bw, battery_power_read=True,
-                battery_power_unavailable=False, grid_export_power=export,
-                home_consumption_power=500.0,
+                battery_soc_known=True, battery_power=bw,
+                battery_power_read=True, battery_power_unavailable=False,
+                grid_export_power=export, home_consumption_power=500.0,
                 battery_charge_power=max(0.0, bw))
             flows = SimpleNamespace(battery_to_home=0.0, battery_to_ev=0.0,
                                     battery_to_grid=0.0, grid_to_home=0.0)
@@ -429,125 +537,13 @@ class TestTheCardOnTheRealCycle:
 
     def test_the_pack_at_its_own_limit_reads_full(self, monkeypatch):
         h, noon, sealed = self._cycle(monkeypatch, "80")
-        assert h._battery_night.full_soc == pytest.approx(78.0)
         assert noon["code"] in (CODE_BATT_REFILLED, CODE_BATT_CLIPPED), noon
         assert sealed["code"] != CODE_BATT_SHORT, sealed
 
     def test_with_no_level_picked_it_is_develops_row(self, monkeypatch):
-        h, noon, sealed = self._cycle(monkeypatch, None)
-        assert h._battery_night.full_soc == FULL_SOC
+        _h, _noon, sealed = self._cycle(monkeypatch, None)
         assert sealed["code"] == CODE_BATT_SHORT, sealed
 
     def test_a_selling_pack_is_not_full(self, monkeypatch):
         _h, _noon, sealed = self._cycle(monkeypatch, "80", battery_w=-5000.0)
         assert sealed["code"] == CODE_BATT_SHORT, sealed
-
-
-class TestEachPacksOwnWatts:
-
-    def _power(self, **kw):
-        from custom_components.solar_energy_management.coordinator.coordinator import (
-            _pack_moves_w,
-        )
-        return _pack_moves_w(SimpleNamespace(**kw))
-
-    def _bp(self, w, read=True):
-        return SimpleNamespace(power_w=w, power_read=read)
-
-    def test_the_most_any_pack_moves(self):
-        """+2 kW beside −2 kW sums to 0 W on the fleet, not here."""
-        assert self._power(batteries={"b1": self._bp(2000.0),
-                                      "b2": self._bp(-2000.0)}) == 2000.0
-        assert self._power(batteries={"b1": self._bp(0.0),
-                                      "b2": self._bp(-50.0)}) == 50.0
-
-    def test_one_unread_pack_is_no_reading(self):
-        assert self._power(batteries={"b1": self._bp(0.0),
-                                      "b2": self._bp(0.0, read=False)}) is None
-
-    def test_one_battery_reads_the_fleet_power_both_ways(self):
-        assert self._power(batteries={}, battery_power=-3000.0,
-                           battery_power_read=True) == 3000.0
-
-    @pytest.mark.parametrize("kw", [
-        {"battery_power": 0.0, "battery_power_read": False},
-        {"battery_power": 0.0, "battery_power_read": True,
-         "battery_power_unavailable": True},
-        {"battery_power": None, "battery_power_read": True},
-        {},
-    ])
-    def test_one_battery_with_no_reading_is_none(self, kw):
-        assert self._power(batteries={}, **kw) is None
-
-
-# ── 4. The "Battery full" notice ───────────────────────────────────────────
-
-def _manager():
-    from custom_components.solar_energy_management.coordinator.notifications import (
-        NotificationManager,
-    )
-    hass = MagicMock()
-    hass.config.language = "en"
-    hass.bus.async_fire = MagicMock()
-    nm = NotificationManager(hass, {"enable_mobile_notifications": True})
-    nm._send_mobile_notification = AsyncMock()
-    return nm
-
-
-class TestTheBatteryFullNotice:
-
-    def test_it_fires_at_the_packs_own_level(self):
-        nm = _manager()
-        asyncio.run(nm.notify_battery_full(80.0, full_soc=78.0))
-        assert nm._send_mobile_notification.await_count == 1
-        asyncio.run(nm.notify_battery_full(80.0, full_soc=78.0))
-        assert nm._send_mobile_notification.await_count == 1, "once"
-        asyncio.run(nm.notify_battery_full(73.0, full_soc=78.0))
-        assert "battery_full" not in nm._notified_flags
-
-    def test_the_default_is_develops_rule(self):
-        nm = _manager()
-        asyncio.run(nm.notify_battery_full(100.0))
-        asyncio.run(nm.notify_battery_full(95.0))
-        assert "battery_full" in nm._notified_flags
-        asyncio.run(nm.notify_battery_full(94.9))
-        assert "battery_full" not in nm._notified_flags
-
-    @pytest.mark.parametrize("own,full,soc,at", [
-        (True, 78.0, 80.0, 78.0),      # the night saw it stopped at 80 %
-        (False, 78.0, 80.0, None),     # not (yet): no notice at 80 %
-        (False, FULL_SOC, 99.6, 99.5),  # 99.5 % still is full
-        (True, 98.0, 99.6, 98.0),
-    ])
-    def test_send_notifications_reads_the_night(self, own, full, soc, at):
-        """One reader of "full at its own level": the battery night."""
-        from custom_components.solar_energy_management.consts.states import (
-            ChargingState,
-        )
-        from custom_components.solar_energy_management.coordinator.types import (
-            PowerReadings,
-        )
-        nm = _manager()
-        nm.notify_state_change = AsyncMock()
-        nm.notify_battery_full = AsyncMock()
-        nm.notify_high_grid_import = AsyncMock()
-        h = SimpleNamespace(
-            _notification_manager=nm, config={},
-            _night_target_per_charger_map={}, _effective_states_per_charger={},
-            _build_per_charger_intelligence=lambda: {},
-            _battery_night=SimpleNamespace(own_full_now=own, full_soc=full))
-        power = PowerReadings(battery_soc=soc, battery_soc_known=True)
-        asyncio.run(SEMCoordinator._send_notifications(
-            h, ChargingState.SOLAR_WAITING_BATTERY_PRIORITY, power,
-            SimpleNamespace(daily_ev=0.0, daily_solar=0, daily_home=0),
-            SimpleNamespace(),
-            SimpleNamespace(current_vs_peak_percentage=0, autarky_rate=0),
-            SimpleNamespace(charging_strategy="x",
-                            charging_strategy_reason="x",
-                            canonical_strategy="x"),
-            SimpleNamespace(forecast_tomorrow_kwh=0), 0, 0, 0))
-        assert nm.notify_battery_full.await_count == (0 if at is None else 1)
-        if at is not None:
-            _args, kwargs = nm.notify_battery_full.await_args
-            assert kwargs["full_soc"] == pytest.approx(at)
-            assert not math.isnan(kwargs["full_soc"])
