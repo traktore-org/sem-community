@@ -669,10 +669,10 @@ function batteryWiring(o, cur, n = 0, states = null, t = (k) => k) {
     if (o.battery_strategy_control_entity) {
         const sel = o.battery_strategy_control_entity;
         items.push(
-            ['config_strategy_val_active', optionSlot(o, 'battery_strategy_active_value', sel, states, 'api')],
-            ['config_strategy_val_idle', optionSlot(o, 'battery_strategy_idle_value', sel, states, 'eco')],
-            ['config_strategy_val_selfc', optionSlot(o, 'battery_strategy_self_consume_value', sel, states, 'nom')],
-            ['config_strategy_val_off', optionSlot(o, 'battery_strategy_off_value', sel, states, 'idle')],
+            ['config_strategy_val_active', optionSlot(o, 'battery_strategy_active_value', sel, states, 'api', true)],
+            ['config_strategy_val_idle', optionSlot(o, 'battery_strategy_idle_value', sel, states, 'eco', true)],
+            ['config_strategy_val_selfc', optionSlot(o, 'battery_strategy_self_consume_value', sel, states, 'nom', true)],
+            ['config_strategy_val_off', optionSlot(o, 'battery_strategy_off_value', sel, states, 'idle', true)],
         );
     }
     items.push(
@@ -682,8 +682,8 @@ function batteryWiring(o, cur, n = 0, states = null, t = (k) => k) {
     if (o.battery_setpoint_model === 'direction_select') {
         items.push(
             e('battery_power_direction_entity'),
-            ['config_direction_val_discharge', optionSlot(o, 'battery_direction_discharge_value', o.battery_power_direction_entity, states, 'discharge')],
-            ['config_direction_val_charge', optionSlot(o, 'battery_direction_charge_value', o.battery_power_direction_entity, states, 'charge')],
+            ['config_direction_val_discharge', optionSlot(o, 'battery_direction_discharge_value', o.battery_power_direction_entity, states, 'discharge', true)],
+            ['config_direction_val_charge', optionSlot(o, 'battery_direction_charge_value', o.battery_power_direction_entity, states, 'charge', true)],
         );
     }
     if (o.battery_charge_platform === 'deye') {
@@ -791,6 +791,11 @@ export function optionChoices(listed, current, placeholder = '') {
     return out;
 }
 
+/** (#1572) The entries of a select row as the dropdown shows them: each with its label, a lost one marked. */
+export function selectChoices(slot, t) {
+    return (slot.options || []).map((o) => ({ value: o.value, label: optionLabel(o, t) }));
+}
+
 /** (#1572) What a list entry reads: its label, with the mark when the entity lacks it. */
 export function optionLabel(o, t) {
     if (o.labelKey) return t(o.labelKey);
@@ -801,11 +806,14 @@ export function optionLabel(o, t) {
 /**
  * (#1572) A setting that holds one option of a select entity: a list of that
  * entity's own options, or the free text it was when the entity lists none.
+ * emptyIsDefault: an empty value makes SEM use the placeholder, so the
+ * empty entry names it. Otherwise the placeholder is only an example for
+ * the text field, and the empty entry is a plain dash.
  */
-function optionSlot(opts, key, entityId, states, placeholder = '') {
+function optionSlot(opts, key, entityId, states, placeholder = '', emptyIsDefault = false) {
     const listed = listedOptionsOf(states, entityId);
     if (!listed) return optTextPh(opts, key, placeholder);
-    return optSelect(opts, key, optionChoices(listed, opts ? opts[key] : '', placeholder), '');
+    return optSelect(opts, key, optionChoices(listed, opts ? opts[key] : '', emptyIsDefault ? placeholder : ''), '');
 }
 
 /** (#1572) The same for a value in one charger's entry. */
@@ -813,7 +821,8 @@ function chargerOptionSlot(opts, cid, key, entityId, states, placeholder = '') {
     const listed = listedOptionsOf(states, entityId);
     if (!listed) return chargerSlot(opts, cid, key, 'text', { placeholder });
     const c = opts ? (opts.ev_chargers || []).find((x) => x && x.id === cid) : null;
-    return chargerSlot(opts, cid, key, 'select', { options: optionChoices(listed, c ? c[key] : '', placeholder), def: '' });
+    // the placeholder is an example here (empty: SEM writes no value), so the empty entry is a plain dash
+    return chargerSlot(opts, cid, key, 'select', { options: optionChoices(listed, c ? c[key] : ''), def: '' });
 }
 
 function optTextPh(opts, key, placeholder) {

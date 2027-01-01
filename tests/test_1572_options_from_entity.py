@@ -24,6 +24,7 @@ from .test_1523_options_pages_real import (  # noqa: F401 — fixtures
     _platform_page,
     _save,
     _send,
+    _shown,
     dialog,
     quiet_discovery,
 )
@@ -149,3 +150,119 @@ async def test_the_heat_pump_page_lists_the_options_of_a_select_contact(dialog):
     assert [o["value"] for o in got] == ["0", "1", "2", "7"]
     assert got[-1]["label"] == f"7 ({NOTE})"
     assert _choices(result, "heat_pump_relay2_on_value") is None
+
+
+# ── review round 1 ───────────────────────────────────────────────────────
+
+@pytest.mark.asyncio
+async def test_a_value_with_spaces_is_marked_as_the_card_marks_it(dialog):
+    hass, add = dialog
+    entry = await add(first={**WIRING, "ev_charge_mode_start": " Instant "})
+    _wired(hass)
+    result = await _edit_page(hass, entry)
+    got = _choices(result, "ev_charge_mode_start")
+    assert [o["value"] for o in got] == ["Eco", "Instant", " Instant "]
+    assert got[-1]["label"] == f" Instant  ({NOTE})"
+
+
+@pytest.mark.asyncio
+async def test_a_number_stored_for_a_phase_value_can_be_saved(dialog):
+    """A stored 1 (not "1") made the page refuse every save."""
+    hass, add = dialog
+    entry = await add(first={**WIRING, "ev_phase_switch_value_1p": 1})
+    _wired(hass)
+    result = await _edit_page(hass, entry)
+    assert _values(result, "ev_phase_switch_value_1p") == ["1", "3"]
+    result = await _send(hass, result)
+    await _save(hass, result)
+    (card,) = entry.options["ev_chargers"]
+    assert card["ev_phase_switch_value_1p"] == "1"
+
+
+@pytest.mark.asyncio
+async def test_the_deye_page_reads_each_name_from_its_own_select(dialog):
+    hass, add = dialog
+    entry = await add()
+    hass.states.async_set("select.inverter_work_mode", "Load First",
+                          {"options": ["Load First", "Battery First"]})
+    hass.states.async_set("select.inverter_system_mode", "Selling First",
+                          {"options": ["Selling First", "Zero Export To Load",
+                                       "Zero Export To CT"]})
+    hass.config_entries.async_update_entry(entry, options={
+        **entry.options, "deye_work_mode_entity": "select.inverter_work_mode",
+        "deye_system_work_mode_entity": "select.inverter_system_mode"})
+    result = await _platform_page(hass, entry)
+    work = ["Load First", "Battery First"]
+    system = ["Selling First", "Zero Export To Load", "Zero Export To CT"]
+    for name in ("work_mode_load_first_option", "work_mode_battery_first_option"):
+        assert _values(result, f"{PLATFORM}_{name}") == work, name
+    for name in ("system_work_mode_selling_option",
+                 "system_work_mode_zero_load_option",
+                 "system_work_mode_zero_ct_option"):
+        assert _values(result, f"{PLATFORM}_{name}") == system, name
+
+
+@pytest.mark.asyncio
+async def test_the_deye_page_lists_a_select_it_found_itself(dialog):
+    """No system select saved: SEM suggests the one that lists the three
+    names, and the three fields list its options."""
+    hass, add = dialog
+    entry = await add()
+    hass.states.async_set("select.found_system_mode", "Selling First",
+                          {"options": ["Selling First", "Zero Export To Load",
+                                       "Zero Export To CT"]})
+    result = await _platform_page(hass, entry)
+    assert _shown(result, f"{PLATFORM}_system_work_mode_entity") == "select.found_system_mode"
+    assert _values(result, f"{PLATFORM}_system_work_mode_selling_option") == [
+        "Selling First", "Zero Export To Load", "Zero Export To CT"]
+
+
+@pytest.mark.asyncio
+async def test_a_second_heat_pump_lists_each_contacts_own_options(dialog):
+    from .test_1523_options_pages_real import _open, _to
+
+    hass, add = dialog
+    entry = await add()
+    hass.states.async_set("select.hp2_contact_1", "a", {"options": ["a", "b"]})
+    hass.states.async_set("select.hp2_contact_2", "x", {"options": ["x", "y", "z"]})
+    hass.config_entries.async_update_entry(entry, options={
+        **entry.options, "heat_pumps": [{
+            "id": "hp2", "name": "Second pump",
+            "heat_pump_relay1_entity": "select.hp2_contact_1",
+            "heat_pump_relay2_entity": "select.hp2_contact_2",
+            "heat_pump_relay1_on_value": "b", "heat_pump_relay1_off_value": "a",
+            "heat_pump_relay2_on_value": "gone", "heat_pump_relay2_off_value": "x"}]})
+    result = await _to(hass, await _open(hass, entry), "heat_pump_menu")
+    result = await _send(hass, result, {"action": "edit_heat_pump:0"})
+    assert result["step_id"] == "heat_pump_unit"
+    assert _values(result, "heat_pump_relay1_on_value") == ["a", "b"]
+    assert _values(result, "heat_pump_relay1_off_value") == ["a", "b"]
+    assert _values(result, "heat_pump_relay2_off_value") == ["x", "y", "z"]
+    got = _choices(result, "heat_pump_relay2_on_value")
+    assert [o["value"] for o in got] == ["x", "y", "z", "gone"]
+    assert got[-1]["label"] == f"gone ({NOTE})"
+
+
+@pytest.mark.asyncio
+async def test_the_add_page_lists_the_selects_of_the_charger_it_found(dialog):
+    from unittest.mock import patch
+
+    from .test_1523_options_pages_real import PKG, _open, _second_charger, _to
+
+    hass, add = dialog
+    entry = await add()
+    _wired(hass)
+    found = {**_second_charger(), "ev_charge_mode_entity": MODE,
+             "ev_charge_mode_start": "Instant", "ev_charge_mode_stop": "Off",
+             "ev_phase_switch_entity": PHASE}
+    with patch(f"{PKG}.hardware_detection.discover_all_ev_chargers_from_registry",
+               return_value=[found]):
+        result = await _to(hass, await _open(hass, entry), "ev_charger_menu")
+        result = await _send(hass, result, {"action": "add_charger"})
+    assert result["step_id"] == "ev_charger_add"
+    assert _values(result, "ev_charge_mode_start") == ["Eco", "Instant"]
+    stop = _choices(result, "ev_charge_mode_stop")
+    assert [o["value"] for o in stop] == ["Eco", "Instant", "Off"]
+    assert stop[-1]["label"] == f"Off ({NOTE})"
+    assert _values(result, "ev_phase_switch_value_1p") == ["1", "3"]
+    assert _values(result, "ev_phase_switch_value_3p") == ["1", "3"]

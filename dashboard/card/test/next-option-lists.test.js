@@ -7,7 +7,7 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { groups, slotsOf, slotText, applyPlan, listedOptionsOf, optionChoices, optionLabel } from '../src/util/next-settings.js';
+import { groups, slotsOf, slotText, applyPlan, listedOptionsOf, optionChoices, optionLabel, selectChoices } from '../src/util/next-settings.js';
 
 const t = (k) => (k === 'config_option_gone' ? 'not an option of this entity' : k);
 const CTX = { currency: 'CHF', chargers: [{ cid: 'wb2', name: 'Box 2' }], labels: {} };
@@ -105,4 +105,47 @@ test('a phase switch that is a number has no options: the values stay text', () 
     const st = { 'number.ph': { state: '1', attributes: {} } };
     const o = { ev_chargers: [{ id: 'wb2', ev_phase_switch_entity: 'number.ph', ev_phase_switch_value_3p: '3' }] };
     assert.equal(pick(slots(o, st), 'ev_phase_switch_value_3p').kind, 'text');
+});
+
+// ── review round 1 ──────────────────────────────────────────────────────
+
+test('the dropdown shows the mark too, not only the closed row', () => {
+    const st = { 'select.mode': sel(['api', 'eco']) };
+    const o = { battery_strategy_control_entity: 'select.mode', battery_strategy_off_value: 'Idle' };
+    const s = pick(slots(o, st), 'battery_strategy_off_value');
+    const shown = selectChoices(s, t);
+    assert.deepEqual(shown.map((x) => x.value), ['', 'api', 'eco', 'Idle']);
+    assert.equal(shown[3].label, 'Idle (not an option of this entity)');
+    assert.equal(shown[1].label, 'api');
+    assert.deepEqual(selectChoices({ options: [{ value: 'a', labelKey: 'k_a' }] }, t), [{ value: 'a', label: 'k_a' }]);
+    assert.deepEqual(selectChoices({}, t), []);
+});
+
+test('the empty entry names a value only where empty means that value', () => {
+    // battery: an empty strategy value makes SEM use its own name for it
+    let st = { 'select.mode': sel(['api', 'eco']) };
+    let s = pick(slots({ battery_strategy_control_entity: 'select.mode' }, st), 'battery_strategy_idle_value');
+    assert.equal(selectChoices(s, t)[0].label, '- (eco)');
+    st = { 'select.dir': sel(['charge', 'discharge']) };
+    s = pick(slots({ battery_setpoint_model: 'direction_select', battery_power_direction_entity: 'select.dir' }, st), 'battery_direction_charge_value');
+    assert.equal(selectChoices(s, t)[0].label, '- (charge)');
+    // charger: empty means SEM writes no mode; "On / 2" was only an example
+    st = { 'select.mode': sel(['Eco', 'Instant']), 'select.ph': sel(['1', '3']) };
+    const list = slots({ ev_chargers: [{ id: 'wb2', ev_charge_mode_entity: 'select.mode', ev_phase_switch_entity: 'select.ph' }] }, st);
+    assert.equal(selectChoices(pick(list, 'ev_charge_mode_start'), t)[0].label, '-');
+    assert.equal(selectChoices(pick(list, 'ev_phase_switch_value_1p'), t)[0].label, '-');
+    // heat pump: an empty contact value is no default either
+    st = { 'select.sg': sel(['0', '1', '2']) };
+    s = pick(slots({ heat_pump_enabled: true, heat_pump_relay1_entity: 'select.sg' }, st), 'heat_pump_relay1_on_value');
+    assert.equal(selectChoices(s, t)[0].label, '-');
+    // the text fallback keeps the example as its hint
+    s = pick(slots({ ev_chargers: [{ id: 'wb2', ev_charge_mode_entity: 'select.none' }] }, {}), 'ev_charge_mode_start');
+    assert.equal(s.kind, 'text');
+    assert.equal(s.placeholder, 'On / 2');
+});
+
+test('a value with spaces around it is not the option without them', () => {
+    const c = optionChoices(['Eco', 'Instant'], ' Instant ');
+    assert.deepEqual(c.map((o) => o.value), ['', 'Eco', 'Instant', ' Instant ']);
+    assert.equal(c[3].goneKey, 'config_option_gone');
 });
