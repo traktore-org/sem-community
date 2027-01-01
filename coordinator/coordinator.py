@@ -1461,6 +1461,29 @@ def _discharge_end_reading(coord: Any, cfg: dict[str, Any]) -> "float | None":
         return None
 
 
+def _sun_top_of(coord: Any) -> float:
+    """(#1601) The level up to which the packs still take sun, in % of the
+    whole battery (``SEMCoordinator._sun_top_pct``, once per cycle). One
+    value for the plan, the hold for the dear hour and the refill budget,
+    so they never disagree. None worked out yet, or no level: 100."""
+    from .charge_end import top_pct_or_full
+    return top_pct_or_full(getattr(coord, "_sun_top", None))
+
+
+def _kwh_until_full(soc: Any, cap_kwh: Any, top_pct: Any) -> "float | None":
+    """(#1601) What a charging pack still takes before it is full, in kWh,
+    for the card's "full at" time: up to ``top_pct``, where the packs stop
+    (``_sun_top_of``). ``None`` when it is full already (from 99 %, or at
+    its top) or a reading is missing."""
+    from .charge_end import room_to_top_kwh, top_pct_or_full
+    try:
+        if soc is None or float(soc) >= min(99.0, top_pct_or_full(top_pct)):
+            return None
+    except (TypeError, ValueError):
+        return None
+    return room_to_top_kwh(cap_kwh, soc, top_pct)
+
+
 def _battery_floor_for(coord: Any) -> "tuple[float, str]":
     """(#1358) The pack's real floor: SEM's reserve or the inverter's own end
     of discharge, whichever is higher (``battery_floor_of``)."""
@@ -8089,11 +8112,14 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
                     # priority level (the house runs on below it) nor the
                     # retired ``battery_minimum_soc`` knob.
                     _bat_floor = _battery_floor_for(self)[0]
+                    # (#1601) full where the packs stop: a pack its
+                    # inverter stops at 80 % is full there, not at 100 %
+                    _to_full = _kwh_until_full(_bat_soc, _bat_cap,
+                                               _sun_top_of(self))
                     if _bat_soc is not None and _bat_cap > 0:
-                        if _bat_kw > _MIN_USEFUL_RATE_KW and _bat_soc < 99:
-                            remaining_kwh = (100 - _bat_soc) / 100 * _bat_cap
+                        if _bat_kw > _MIN_USEFUL_RATE_KW and _to_full is not None:
                             _battery_full_eta = _now + timedelta(
-                                hours=remaining_kwh / _bat_kw,
+                                hours=_to_full / _bat_kw,
                             )
                         elif _bat_kw < -_MIN_USEFUL_RATE_KW and _bat_soc > _bat_floor:
                             remaining_kwh = (_bat_soc - _bat_floor) / 100 * _bat_cap
@@ -9325,6 +9351,50 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
         except Exception:  # noqa: BLE001 — no level read is the 99 % rule
             return ()
 
+    def _sun_top_pct(self, power: Any, tracker: Any) -> float:
+        """(#1601) The level, in % of the whole battery, up to which the packs
+        still take sun.
+
+        Each pack's own end-of-charge level (``_charge_end_soc``, the read
+        Force charge ends from) once the night tracker saw the pack stop
+        there (``shown_top``), else 100. The role may hold a level where
+        only a grid charge stops, and the sun fills the pack past it: so a
+        level counts only once the pack has shown it, and a pack that goes
+        past it loses it (the same proof the night's "full" asks, #1600).
+        Weighted by each pack's own size (``fleet_top_pct``); sizes not all
+        known take the highest top. Any doubt gives 100, the room counted
+        before."""
+        from .battery_night import full_soc_of
+        from .charge_end import charge_end_level, fleet_top_pct
+        try:
+            shown = getattr(tracker, "shown_top", None)
+            if not callable(shown):
+                return 100.0
+
+            def _top(i: int, count: int) -> float:
+                end = charge_end_level(self._charge_end_soc(
+                    self._per_battery_config(i, count)))
+                return (end if end is not None and shown(i, full_soc_of(end))
+                        else 100.0)
+
+            units = getattr(power, "batteries", None)
+            if isinstance(units, dict) and len(units) > 1:
+                count = len(units)
+                # each pack's own size, as the total level weighs them
+                # (``_soc_by_size``); a size it does not give is unknown. A
+                # pack whose level is not read is out of the total level:
+                # 100 % for it, so it hides no room in the others
+                return fleet_top_pct([
+                    ((_top(i, count)
+                      if getattr(u, "soc_pct", None) is not None
+                      and getattr(u, "soc_read", None) is not False
+                      else 100.0),
+                     getattr(u, "capacity_kwh", None))
+                    for i, u in enumerate(units.values())])
+            return fleet_top_pct([(_top(0, 1), 1.0)])
+        except Exception:  # noqa: BLE001 — no level read is room to 100 %
+            return 100.0
+
     def _discharge_end_soc(self, cfg: dict[str, Any]) -> "float | None":
         """(#1358) See ``_discharge_end_reading``."""
         return _discharge_end_reading(self, cfg)
@@ -9965,7 +10035,10 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
         if remaining is None or cap <= 0:
             return False
         floor = float(self.config.get("battery_morning_drain_floor_soc", 50.0) or 50.0)
-        return float(remaining) >= cap * (1.0 - floor / 100.0)
+        # (#1601) back up to where the packs stop, not to 100 %
+        top = _sun_top_of(self)
+        return float(remaining) >= cap * (
+            (top if top > floor else 100.0) - floor) / 100.0
 
     #: (#970) The hold aims this far under the limit when no load manager
     #: names a warning level — the ratio its own defaults keep.
@@ -10068,7 +10141,12 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
             return False
         try:
             cap = float(getattr(self, "battery_capacity_kwh", 0.0) or 0.0)
-            need = cap * (1.0 - float(_battery_floor_for(self)[0]) / 100.0)
+            # (#1601) from the floor up to where the packs stop: a pack its
+            # inverter stops at 80 % is whole there. A top at or under the
+            # floor is no room to read: 100 %, as before.
+            floor = float(_battery_floor_for(self)[0])
+            top = _sun_top_of(self)
+            need = cap * ((top if top > floor else 100.0) - floor) / 100.0
         except Exception:  # noqa: BLE001 — an estimate that fails refills nothing
             return False
         return cast("Optional[bool]", max(nets) >= need)
@@ -10152,11 +10230,13 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
                 daylights=(), room_kwh=None, capacity_kwh=0.0)
             return self._dear_hold
         try:
+            from .charge_end import room_to_top_kwh
             cap = float(getattr(self, "battery_capacity_kwh", 0.0) or 0.0)
             soc = self._peak_hold_pack_soc(power)
             # DARK-SOC: tracker — an unread level gives no room; the tracker keeps its last answer
+            # (#1601) room up to where the packs stop, as the plan counts it
             room = (None if soc is None or cap <= 0 else
-                    cap * (100.0 - min(100.0, max(0.0, soc))) / 100.0)
+                    room_to_top_kwh(cap, soc, _sun_top_of(self)))
             self._dear_hold = tracker.update(
                 now=dt_util.now(),
                 view=PriceView(getattr(self, "_tariff_provider", None)),
@@ -12319,6 +12399,9 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
         # trainable and the plan card's review said "drained 0.0 kWh
         # overnight — the promised refill never came" about a battery that
         # does not exist. Round 2: UNKNOWN with nothing read is the same home.
+        # (#1601) worked out again below, after the tick; a cycle that ends
+        # before it reads room to 100 %, never an old level
+        self._sun_top = None
         if battery_unseen(self):
             return
         tr = getattr(self, "_battery_night", None)
@@ -12408,8 +12491,14 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
                 # asked of the class, and it never raises, so a stand-in
                 # without it gives no pack at its level (99 %, as before)
                 pack_levels=SEMCoordinator._night_pack_levels(self, power),
+                # (#1601) a pack SEM forces shows no level of its own
+                commanded=SEMCoordinator._battery_commanded(self),
             ),
         )
+        # (#1601) …and the level up to which the packs still take sun, now
+        # that this tick may have shown or dropped a level: the plan, the
+        # hold for the dear hour and the refill budget read it (``_sun_top_of``)
+        self._sun_top = SEMCoordinator._sun_top_pct(self, power, tr)
         if not in_night and tr.phase == "day" and tr.forecast_kwh is None:
             # The refill day's promise — dampened, first call wins. After
             # the tick, because the night→day flip happens inside it.
