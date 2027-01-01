@@ -14,7 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 # [Unreleased]
 
 - 🐛 **A waiting car starts only after the start delay, at its lowest current** (#1596). It could start at once, at the offered current.
-- **A car at the peak limit pauses once the 15 minutes have no room left** (#1568). A load switching on and off delayed the pause.
+- ✨ **A car at the peak limit pauses once the 15 minutes have no room left** (#1568). A load switching on and off delayed the pause.
 
 # [2.4.1-beta.2] — 01.01.2027
 
