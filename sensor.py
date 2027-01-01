@@ -2576,6 +2576,14 @@ def _decision_attributes(coordinator: Any, key: str) -> Dict[str, Any]:
 # its None at once.
 _HELD_TEXT_KEY = re.compile(r"battery(_b\d+)?_status|grid_status")
 
+# (#1569) Keys whose None means "not measured yet", a state of its own: the
+# coordinator blanks them while the battery plan learns (#925). They read
+# unknown, not unavailable. Home Assistant writes no attributes for an
+# unavailable entity, and the cards read the plan's phase, its nights, the
+# sale window and the forecast day count from the budget's attributes: for
+# the whole learning week they were gone, and the card said "0 of 7 days".
+_NOT_YET_KEYS = frozenset({"battery_spendable_kwh", "battery_dynamic_floor_pct"})
+
 
 async def _label_unitless_statistics(hass: HomeAssistant, entity_id: str, unit: str | None) -> bool:
     """(#1487) The price sensors had no unit; their stored history holds the
@@ -3115,12 +3123,15 @@ class SEMSolarSensor(SEMEntity, RestoreSensor):
             self._attr_native_value = value
             if (self.entity_description.device_class in (
                     SensorDeviceClass.TIMESTAMP, SensorDeviceClass.ENUM)
-                    or _HELD_TEXT_KEY.fullmatch(self.entity_description.key)):
+                    or _HELD_TEXT_KEY.fullmatch(self.entity_description.key)
+                    or self.entity_description.key in _NOT_YET_KEYS):
                 # (#1022) an enum with no verdict yet is "unknown", a state
                 # of its own — the sensor is there and says "not yet".
                 # (#1197) So is a status SEM cannot tell while its power is
                 # dark: the entity stays, and with it the decision
                 # attributes the Why card reads (#1084).
+                # (#1569) So is a budget the battery plan has not measured
+                # yet: its attributes carry the learning progress.
                 self._attr_available = True
             else:
                 self._attr_available = value is not None
