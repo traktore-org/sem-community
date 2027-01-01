@@ -527,6 +527,7 @@ Decides when: one plan for the day and the night.
 | `coordinator/thin_sun.py` | Thin sun plus grid: one rule for the plan and the live gate (#1411) |
 | `coordinator/battery_charge_scheduler.py` | How much the battery charges from the grid and whether it pays, for the night and for cheap day hours; the plan says when (#6, #1362) |
 | `coordinator/battery_night.py` | The battery's night, written down (#800) |
+| `coordinator/charge_end.py` | Whether a reading is a pack's own end-of-charge level, and how far under it a stopped pack reads (#1166, #1600) |
 | `coordinator/refill_estimate.py` | What tomorrow can put back after its own claims (#778) |
 | `coordinator/spendable_budget.py` | How much of the battery is surplus tonight (#778) |
 | `coordinator/planning_phase.py` | Which of three states the forecast budget is in (#778) |
