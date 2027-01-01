@@ -210,7 +210,9 @@ class TestAfterAStop:
         assert out.commanded_amps == 6
         assert out.reason_code == RC.CHARGER_HOLD_STEADY
         assert out.reason.startswith("stability:")
-        # the filter's session again: the way up is the ramp, 2 A a step
+        assert "wb" not in st._sem_session      # kept, not taken
+        # once the offer is steady it is the filter's session: the way up
+        # is the ramp from the kept current, 2 A a step
         ups = []
         for _ in range(12):
             t += _STEP_S
@@ -230,6 +232,23 @@ class TestAfterAStop:
         out = _step(st, ad, _offer(10), t, power_w=0.0)
         assert out.intent is ChargerIntent.IDLE, out.reason
         assert out.reason_code == RC.CHARGER_WAIT_STEADY
+
+    @pytest.mark.parametrize("stop_with", [_idle, _paused])
+    def test_one_charge_decision_does_not_reopen_the_stop(self, stop_with):
+        """The filter stopped, the car still draws. One charge decision
+        keeps it for that cycle; the next idle one is the stop again, not a
+        new wait of the stop delay."""
+        st, ad = ChargeStability(), _Adapter()
+        t = self._stopped_session(st, ad, stop_with)
+        for _ in range(2):
+            _step(st, ad, stop_with(), t, power_w=_MIN_W)
+            t += _STEP_S
+        assert _step(st, ad, _offer(10), t, power_w=_MIN_W).intent in _CHARGE
+        for _ in range(6):
+            t += _STEP_S
+            out = _step(st, ad, stop_with(), t, power_w=_MIN_W)
+            assert out.intent is ChargerIntent.IDLE, out.reason
+            assert "holding" not in out.reason
 
     @pytest.mark.parametrize("mode", ["solar_only", "always_max"])
     def test_after_a_peak_pause_the_restart_waits_in_every_cycle(self, mode):
@@ -281,6 +300,46 @@ class TestADrawSemDidNotStart:
         st._car_floor_a["wb"] = 8
         out = _step(st, ad, _offer(10), 60.0, power_w=_MIN_W)
         assert out.commanded_amps == 8, out.reason
+
+    def test_a_limits_cap_is_kept_not_the_floor(self):
+        """(#905) A limit lands now: a cap at 6 A is not answered with the
+        10 A this car once needed."""
+        from dataclasses import replace
+        st, ad = self._self_started()
+        st._car_floor_a["wb"] = 10
+        capped = replace(_offer(6), capped_by_limit=True)
+        out = _step(st, ad, capped, 60.0, power_w=_MIN_W)
+        assert out.commanded_amps == 6, out.reason
+
+    def test_one_good_reading_does_not_make_the_draw_sems(self):
+        """(#552) SEM said idle to a car that draws by itself. One charge
+        decision keeps it for that cycle. The next idle decision passes as
+        idle, at once: no hold for the stop delay, nothing remembered."""
+        st, ad = self._self_started()
+        kept = _step(st, ad, _offer(10), 60.0, power_w=_MIN_W)
+        assert kept.intent is ChargerIntent.CHARGE_AT_AMPS
+        for i in range(1, 8):
+            d = _idle(bridgeable=(i % 2 == 0))
+            assert _step(st, ad, d, 60.0 + i * _STEP_S, power_w=_MIN_W) is d, i
+        assert "wb" not in st._sem_session
+        assert "wb" not in st._last_amps and "wb" not in st._kept
+
+    def test_a_kept_car_is_not_held_through_a_blind_cycle(self):
+        """The blind-cycle hold keeps a command SEM committed. A car kept
+        for one cycle has none."""
+        st, ad = self._self_started()
+        _step(st, ad, _offer(10), 60.0, power_w=_MIN_W)
+        view = _view(power_w=_MIN_W)
+        blind = ChargerView(
+            power=view.power, energy=view.energy, mode=view.mode,
+            config=view.config,
+            fleet=FleetContext(is_night=False, solar_w=0.0, min_solar_w=200.0,
+                               battery_soc=90.0, buffer_soc=70.0,
+                               inputs_degraded=True))
+        d = _idle(bridgeable=False)
+        out = st.filter(d, blind, ad, enable_delay_s=_ENABLE_S,
+                        disable_delay_s=_DISABLE_S, now_ts=70.0)
+        assert out is d, out.reason
 
     def test_the_same_offer_to_a_car_that_does_not_draw_waits(self):
         st, ad = self._self_started()
@@ -519,3 +578,24 @@ async def test_known_a_charge_decision_in_a_0_w_cycle_no_longer_saves_the_stop(
     wire = [(round(t - t0), w) for t, w in c.wire if t >= t0]
     assert [w for _, w in wire] == ["stop", "start 6 A"], wire
     assert wire[1][0] >= t_back + 60
+
+
+async def test_one_charge_decision_moves_a_pending_stop_as_it_did_before(monkeypatch):
+    """A cloud, the filter's stop, two more idle cycles, ONE charge
+    decision, idle again. On develop the charge cycle began the
+    reconciler's four idle cycles again: the stop left at 270 s, not at
+    230 s. The same here — not a new 180 s wait on top. The one charge
+    cycle reaches the box at the minimum (develop: at the offered 10 A)."""
+    c = _Wire(monkeypatch)
+    await c.run(_wire_charge(10), 600)
+    t0 = c.t
+    while True:
+        await c.cycle(_wire_idle())
+        if c.answers[-1].intent is ChargerIntent.IDLE:
+            break
+    for _ in range(2):
+        await c.cycle(_wire_idle())
+    await c.cycle(_wire_charge(10))
+    await c.run(_wire_idle(), 400)
+    wire = [(round(t - t0), w) for t, w in c.wire if t >= t0]
+    assert wire == [(230, "start 6 A"), (270, "stop")], wire
