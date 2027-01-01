@@ -487,9 +487,11 @@ async def _setup_words(hass: HomeAssistant) -> dict[str, str]:
 _OPTION_NOTE_EN = "not an option of this entity"
 
 
-async def _option_note(hass: HomeAssistant) -> str:
+async def _option_note(hass: HomeAssistant | None) -> str:
     """(#1572) The short mark on a saved value its entity no longer lists,
     in the user's language (selector options carry the translation)."""
+    if hass is None:
+        return _OPTION_NOTE_EN
     try:
         from homeassistant.helpers.translation import async_get_translations
         got = await async_get_translations(
@@ -2404,7 +2406,7 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
     ) -> ConfigFlowResult:
         """Add an additional EV charger (#112)."""
         errors: dict[str, str] = {}
-        note = await _option_note(self.hass)
+        note = await _option_note(getattr(self, "hass", None))
         _typed: dict[str, Any] = {}
 
         # (#1412) a value the phase switch number cannot take: ask again,
@@ -2536,11 +2538,11 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
                 vol.Optional(
                     "ev_charge_mode_start",
                     description={"suggested_value": suggestions.get("ev_charge_mode_start")},
-                ): _option_field(self.hass, suggestions.get("ev_charge_mode_entity"), suggestions.get("ev_charge_mode_start"), note),
+                ): _option_field(getattr(self, "hass", None), suggestions.get("ev_charge_mode_entity"), suggestions.get("ev_charge_mode_start"), note),
                 vol.Optional(
                     "ev_charge_mode_stop",
                     description={"suggested_value": suggestions.get("ev_charge_mode_stop")},
-                ): _option_field(self.hass, suggestions.get("ev_charge_mode_entity"), suggestions.get("ev_charge_mode_stop"), note),
+                ): _option_field(getattr(self, "hass", None), suggestions.get("ev_charge_mode_entity"), suggestions.get("ev_charge_mode_stop"), note),
                 # (#804 Phase A) The entity that PERFORMS a 1/3-phase switch
                 # when the hardware has one (go-e's psm select, KEBA
                 # X-series number, openWB switch). Named, never inferred
@@ -2574,11 +2576,11 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
                 vol.Optional(
                     "ev_phase_switch_value_1p",
                     description={"suggested_value": suggestions.get("ev_phase_switch_value_1p")},
-                ): _option_field(self.hass, suggestions.get("ev_phase_switch_entity"), suggestions.get("ev_phase_switch_value_1p"), note),
+                ): _option_field(getattr(self, "hass", None), suggestions.get("ev_phase_switch_entity"), suggestions.get("ev_phase_switch_value_1p"), note),
                 vol.Optional(
                     "ev_phase_switch_value_3p",
                     description={"suggested_value": suggestions.get("ev_phase_switch_value_3p")},
-                ): _option_field(self.hass, suggestions.get("ev_phase_switch_entity"), suggestions.get("ev_phase_switch_value_3p"), note),
+                ): _option_field(getattr(self, "hass", None), suggestions.get("ev_phase_switch_entity"), suggestions.get("ev_phase_switch_value_3p"), note),
                 # #604: ONE priority axis — the unified device-priority list
                 # (#576). Shed order under peak is the reverse list walk
                 # (#470: higher list number sheds first), so there is no
@@ -2677,7 +2679,7 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
     ) -> ConfigFlowResult:
         """Edit an existing EV charger's configuration (#130)."""
         errors: dict[str, str] = {}
-        note = await _option_note(self.hass)
+        note = await _option_note(getattr(self, "hass", None))
         charger_id = getattr(self, '_edit_charger_id', None)
         ev_chargers = list(self._data.get("ev_chargers", []))
         charger = next((c for c in ev_chargers if c.get("id") == charger_id), None)
@@ -2775,11 +2777,11 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
                 vol.Optional(
                     "ev_charge_mode_start",
                     description={"suggested_value": charger.get("ev_charge_mode_start")},
-                ): _option_field(self.hass, charger.get("ev_charge_mode_entity"), charger.get("ev_charge_mode_start"), note),
+                ): _option_field(getattr(self, "hass", None), charger.get("ev_charge_mode_entity"), charger.get("ev_charge_mode_start"), note),
                 vol.Optional(
                     "ev_charge_mode_stop",
                     description={"suggested_value": charger.get("ev_charge_mode_stop")},
-                ): _option_field(self.hass, charger.get("ev_charge_mode_entity"), charger.get("ev_charge_mode_stop"), note),
+                ): _option_field(getattr(self, "hass", None), charger.get("ev_charge_mode_entity"), charger.get("ev_charge_mode_stop"), note),
                 # (#804 Phase A) See async_step_ev_charger_add for the why.
                 vol.Optional(
                     "ev_phase_switch_entity",
@@ -2801,11 +2803,11 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
                 vol.Optional(
                     "ev_phase_switch_value_1p",
                     description={"suggested_value": charger.get("ev_phase_switch_value_1p")},
-                ): _option_field(self.hass, charger.get("ev_phase_switch_entity"), charger.get("ev_phase_switch_value_1p"), note),
+                ): _option_field(getattr(self, "hass", None), charger.get("ev_phase_switch_entity"), charger.get("ev_phase_switch_value_1p"), note),
                 vol.Optional(
                     "ev_phase_switch_value_3p",
                     description={"suggested_value": charger.get("ev_phase_switch_value_3p")},
-                ): _option_field(self.hass, charger.get("ev_phase_switch_entity"), charger.get("ev_phase_switch_value_3p"), note),
+                ): _option_field(getattr(self, "hass", None), charger.get("ev_phase_switch_entity"), charger.get("ev_phase_switch_value_3p"), note),
                 # #604: ONE priority axis — the unified device-priority list
                 # (#576). Lower number = charges first on surplus; shed
                 # order under peak is the reverse list walk (#470: higher
@@ -4036,7 +4038,7 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
         controller unregistered).
         """
         errors: dict[str, str] = {}
-        note = await _option_note(self.hass)
+        note = await _option_note(getattr(self, "hass", None))
 
         if user_input is not None:
             # #437: validate the two-path rule — if the user fills ONE
@@ -4110,19 +4112,19 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
                 vol.Optional(
                     "heat_pump_relay1_on_value",
                     description={"suggested_value": _opt("heat_pump_relay1_on_value")},
-                ): _option_field(self.hass, _opt("heat_pump_relay1_entity"), _opt("heat_pump_relay1_on_value"), note),
+                ): _option_field(getattr(self, "hass", None), _opt("heat_pump_relay1_entity"), _opt("heat_pump_relay1_on_value"), note),
                 vol.Optional(
                     "heat_pump_relay1_off_value",
                     description={"suggested_value": _opt("heat_pump_relay1_off_value")},
-                ): _option_field(self.hass, _opt("heat_pump_relay1_entity"), _opt("heat_pump_relay1_off_value"), note),
+                ): _option_field(getattr(self, "hass", None), _opt("heat_pump_relay1_entity"), _opt("heat_pump_relay1_off_value"), note),
                 vol.Optional(
                     "heat_pump_relay2_on_value",
                     description={"suggested_value": _opt("heat_pump_relay2_on_value")},
-                ): _option_field(self.hass, _opt("heat_pump_relay2_entity"), _opt("heat_pump_relay2_on_value"), note),
+                ): _option_field(getattr(self, "hass", None), _opt("heat_pump_relay2_entity"), _opt("heat_pump_relay2_on_value"), note),
                 vol.Optional(
                     "heat_pump_relay2_off_value",
                     description={"suggested_value": _opt("heat_pump_relay2_off_value")},
-                ): _option_field(self.hass, _opt("heat_pump_relay2_entity"), _opt("heat_pump_relay2_off_value"), note),
+                ): _option_field(getattr(self, "hass", None), _opt("heat_pump_relay2_entity"), _opt("heat_pump_relay2_off_value"), note),
                 vol.Optional(
                     "heat_pump_climate_entity",
                     description={"suggested_value": _opt("heat_pump_climate_entity")},
@@ -4243,7 +4245,7 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
     ) -> ConfigFlowResult:
         """Add or edit one ADDITIONAL heat pump (#685)."""
         errors: dict[str, str] = {}
-        note = await _option_note(self.hass)
+        note = await _option_note(getattr(self, "hass", None))
         pumps = _draft_list(self, "heat_pumps")
         editing = getattr(self, "_edit_hp_index", None)
         row = pumps[editing] if editing is not None and editing < len(pumps) else {}
@@ -4331,19 +4333,19 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
                 vol.Optional(
                     "heat_pump_relay1_on_value",
                     description={"suggested_value": _row("heat_pump_relay1_on_value")},
-                ): _option_field(self.hass, _row("heat_pump_relay1_entity"), _row("heat_pump_relay1_on_value"), note),
+                ): _option_field(getattr(self, "hass", None), _row("heat_pump_relay1_entity"), _row("heat_pump_relay1_on_value"), note),
                 vol.Optional(
                     "heat_pump_relay1_off_value",
                     description={"suggested_value": _row("heat_pump_relay1_off_value")},
-                ): _option_field(self.hass, _row("heat_pump_relay1_entity"), _row("heat_pump_relay1_off_value"), note),
+                ): _option_field(getattr(self, "hass", None), _row("heat_pump_relay1_entity"), _row("heat_pump_relay1_off_value"), note),
                 vol.Optional(
                     "heat_pump_relay2_on_value",
                     description={"suggested_value": _row("heat_pump_relay2_on_value")},
-                ): _option_field(self.hass, _row("heat_pump_relay2_entity"), _row("heat_pump_relay2_on_value"), note),
+                ): _option_field(getattr(self, "hass", None), _row("heat_pump_relay2_entity"), _row("heat_pump_relay2_on_value"), note),
                 vol.Optional(
                     "heat_pump_relay2_off_value",
                     description={"suggested_value": _row("heat_pump_relay2_off_value")},
-                ): _option_field(self.hass, _row("heat_pump_relay2_entity"), _row("heat_pump_relay2_off_value"), note),
+                ): _option_field(getattr(self, "hass", None), _row("heat_pump_relay2_entity"), _row("heat_pump_relay2_off_value"), note),
                 vol.Optional(
                     "heat_pump_climate_entity",
                     description={"suggested_value": _row("heat_pump_climate_entity")},
@@ -4574,7 +4576,7 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
         attached to the adapter at runtime, not serialised here.
         """
         errors: dict[str, str] = {}
-        note = await _option_note(self.hass)
+        note = await _option_note(getattr(self, "hass", None))
 
         if user_input is not None:
             # Keep only the Deye-owned keys so a generic/other platform
@@ -4695,24 +4697,18 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
             return _c(f"deye_program_{n}_{kind}", None)
 
         # (#1572) each mode name is picked from its select's own options
-        def _mode_options(
-            entity_key: str, names: tuple[tuple[str, str], ...],
-        ) -> dict[Any, Any]:
-            return {
-                vol.Optional(key, description={"suggested_value": _c(key, dflt)}):
-                    _option_field(self.hass, _c(entity_key, None), _c(key, dflt), note)
-                for key, dflt in names
-            }
+        _work_entity = _c("deye_work_mode_entity", None)
+        _system_entity = (
+            _c("deye_system_work_mode_entity", None)
+            or _suggest_select_with_options(self.hass, (
+                _c("deye_system_work_mode_selling_option", "Selling First"),
+                _c("deye_system_work_mode_zero_load_option", "Zero Export To Load"),
+                _c("deye_system_work_mode_zero_ct_option", "Zero Export To CT"),
+            )))
 
-        _work_mode_options = _mode_options("deye_work_mode_entity", (
-            ("deye_work_mode_load_first_option", "Load First"),
-            ("deye_work_mode_battery_first_option", "Battery First"),
-        ))
-        _system_mode_options = _mode_options("deye_system_work_mode_entity", (
-            ("deye_system_work_mode_selling_option", "Selling First"),
-            ("deye_system_work_mode_zero_load_option", "Zero Export To Load"),
-            ("deye_system_work_mode_zero_ct_option", "Zero Export To CT"),
-        ))
+        def _listed(entity: Any, described: dict[str, Any]) -> Any:
+            return _option_field(
+                getattr(self, "hass", None), entity, described["suggested_value"], note)
 
         return self.async_show_form(
             step_id="deye",
@@ -4793,11 +4789,18 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
                     ): selector.BooleanSelector(),
                     vol.Optional(
                         "deye_work_mode_entity",
-                        description={"suggested_value": _c("deye_work_mode_entity", None)},
+                        description={"suggested_value": _work_entity},
                     ): selector.EntitySelector(
                         selector.EntitySelectorConfig(domain="select")
                     ),
-                    **_work_mode_options,
+                    vol.Optional(
+                        "deye_work_mode_load_first_option",
+                        description=(_d := {"suggested_value": _c("deye_work_mode_load_first_option", "Load First")}),
+                    ): _listed(_work_entity, _d),
+                    vol.Optional(
+                        "deye_work_mode_battery_first_option",
+                        description=(_d := {"suggested_value": _c("deye_work_mode_battery_first_option", "Battery First")}),
+                    ): _listed(_work_entity, _d),
                     vol.Optional(
                         "deye_force_charge_work_mode",
                         default=_c("deye_force_charge_work_mode", "battery_first"),
@@ -4819,17 +4822,22 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
                     ): selector.BooleanSelector(),
                     vol.Optional(
                         "deye_system_work_mode_entity",
-                        description={"suggested_value": (
-                            _c("deye_system_work_mode_entity", None)
-                            or _suggest_select_with_options(self.hass, (
-                                _c("deye_system_work_mode_selling_option", "Selling First"),
-                                _c("deye_system_work_mode_zero_load_option", "Zero Export To Load"),
-                                _c("deye_system_work_mode_zero_ct_option", "Zero Export To CT"),
-                            )))},
+                        description={"suggested_value": _system_entity},
                     ): selector.EntitySelector(
                         selector.EntitySelectorConfig(domain="select")
                     ),
-                    **_system_mode_options,
+                    vol.Optional(
+                        "deye_system_work_mode_selling_option",
+                        description=(_d := {"suggested_value": _c("deye_system_work_mode_selling_option", "Selling First")}),
+                    ): _listed(_system_entity, _d),
+                    vol.Optional(
+                        "deye_system_work_mode_zero_load_option",
+                        description=(_d := {"suggested_value": _c("deye_system_work_mode_zero_load_option", "Zero Export To Load")}),
+                    ): _listed(_system_entity, _d),
+                    vol.Optional(
+                        "deye_system_work_mode_zero_ct_option",
+                        description=(_d := {"suggested_value": _c("deye_system_work_mode_zero_ct_option", "Zero Export To CT")}),
+                    ): _listed(_system_entity, _d),
                 }
                 | {
                     vol.Optional(
