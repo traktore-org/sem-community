@@ -66,3 +66,26 @@ test('pack size names which capacity the maths is actually using', () => {
     assert.equal(capacityConsequence({ measuredKwh: 15.0, nameplateKwh: 15.0, t }),
                  'capacity_matches_nameplate');
 });
+
+test('(#1569) a count the card did not get is the dash, not 0 days', () => {
+    const tt = (k) => `${k}:{days}/{needed}`;
+    for (const days of [undefined, null, '', 'x'])
+        assert.equal(trustConsequence({ available: undefined, trust: null, days, minDays: 7, t: tt }),
+                     'horizon_learning_effect:—/7', `days=${JSON.stringify(days)}`);
+    assert.equal(trustConsequence({ available: true, trust: null, days: 0, minDays: 7, t: tt }),
+                 'horizon_learning_effect:0/7', 'a real 0 stays 0');
+});
+
+test('(#1569) the insights card reads the required days by the name SEM publishes', async () => {
+    const { readFileSync } = await import('node:fs');
+    const card = readFileSync(new URL('../src/cards/sem-next-insights-card.js', import.meta.url), 'utf8');
+    const sensor = readFileSync(new URL('../../../sensor.py', import.meta.url), 'utf8');
+    for (const m of card.matchAll(/spend(?:\.|\[`)(forecast_[a-z0-9_${}]+)/g)) {
+        const name = m[1].replace('${n}', '1');
+        assert.ok(sensor.includes(`"${name}"`), `sensor.py publishes no ${name}`);
+    }
+    for (const m of card.matchAll(/\bta\.([a-z_]+)/g))
+        assert.ok(sensor.includes(`"${m[1]}"`), `sensor.py publishes no ${m[1]} on the trust sensor`);
+    assert.ok(card.includes('spend.forecast_days_required'));
+    assert.ok(card.includes('ta.days ??'), 'the horizon sensor first (a home without a battery)');
+});
