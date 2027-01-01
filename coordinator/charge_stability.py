@@ -366,6 +366,11 @@ class ChargeStability:
         # says idle, so the restart waits the enable delay in ANY mode —
         # the one stability rule for surplus and peak.
         self._peak_wait: set[str] = set()
+        # (#1596) Chargers whose running car was kept for a cycle by
+        # ``_not_steady`` without becoming this filter's session: the kept
+        # current is remembered so the way up is a ramp, and forgotten on
+        # the next idle decision.
+        self._kept: set[str] = set()
 
     # ------------------------------------------------------------------ #
     # Restart-safe timer persistence (#589)                               #
@@ -521,6 +526,7 @@ class ChargeStability:
         self._start_offer.pop(cid, None)
         self._latched.pop(cid, None)
         self._sem_session.discard(cid)
+        self._kept.discard(cid)
 
     def restart_condition_timers(self, cid: str) -> None:
         """(#1479) Start the surplus, deficit and start-grace timers again.
@@ -596,6 +602,7 @@ class ChargeStability:
         if self._last_amps.get(cid) != amps:
             self._last_change_ts[cid] = now
         self._last_amps[cid] = amps
+        self._kept.discard(cid)      # (#1596) the filter's own session now
         # #552 — every charge-commit flows through here (fresh start, start
         # kick, mid-session adjust, deficit hold), so this is the single
         # point where a session becomes SEM-owned.
@@ -779,7 +786,8 @@ class ChargeStability:
         # start/stop, honour whatever it decided.
         if view.fleet.inputs_degraded and charging and not night:
             held: float | None
-            held = self._last_amps.get(cid)
+            # (#1596) a car kept for one cycle is not a command to keep
+            held = None if cid in self._kept else self._last_amps.get(cid)
             if held is not None:
                 held = max(min_amps, min(max_amps, int(held)))
                 # (#905) never above a limit's cap — a blind cycle may keep
@@ -1268,20 +1276,38 @@ class ChargeStability:
           would have given, and they start it once the offer is steady;
         * the car draws: not a start, it runs. A wait would be an idle the
           reconciler writes as a stop, and a start a minute later — a
-          contactor cycle for a car that may stay on. It is kept, at the
-          current a start would give it (the minimum, or the floor this car
-          showed), as this filter's own session, so the "charge wanted"
-          path ramps it from there once the smoothed offer agrees.
+          contactor cycle for a car that may stay on. It is kept for THIS
+          cycle, at the current a start would give it (the minimum, or the
+          floor this car showed, never above a limit's cap).
+
+        The keep does NOT make the session this filter's own (#552): one
+        good reading must not turn a draw SEM should stop into a session it
+        holds for the stop delay, nor begin a pending stop's wait again.
+        The next idle decision passes as idle, as before. Only when the
+        smoothed offer agrees does the "charge wanted" path take the
+        session, and it ramps from the kept current (``_kept``).
         """
         if decision.intent not in _CHARGE_INTENTS:
+            if cid in self._kept:
+                # the keep was one cycle's word; nothing of it stays
+                self._kept.discard(cid)
+                self._last_amps.pop(cid, None)
+                self._last_change_ts.pop(cid, None)
             return decision
         if not drawing:
             return _wait_until_steady(decision)
         keep = max(min_amps,
                    min(max_amps, int(self._car_floor_a.get(cid, min_amps))))
-        self._stopped_at.pop(cid, None)     # the stop did not land: it runs
-        self._latched[cid] = now
-        self._commit_amps(cid, keep, now)
+        if (getattr(decision, "capped_by_limit", False)
+                and decision.intent is ChargerIntent.CHARGE_AT_AMPS):
+            # (#905) a limit's cap lands now, a learned floor or not
+            keep = max(min_amps, min(keep, int(decision.commanded_amps)))
+        if cid not in self._sem_session:
+            # where the way up begins once the offer is steady: the ramp
+            # starts here, not at the offered current
+            self._kept.add(cid)
+            self._last_amps[cid] = keep
+            self._last_change_ts[cid] = now
         return cast("ChargerDecision", rewrite(
             decision, intent=ChargerIntent.CHARGE_AT_AMPS, commanded_amps=keep,
             # CAUSE: the guards above — this cycle's decision is a charge
