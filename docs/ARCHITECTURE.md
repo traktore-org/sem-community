@@ -378,9 +378,9 @@ Two phase switches are at least 120 s apart, automatic ones 1800 s, after 300 s 
 - It ends at once on Off, a skip, another mode or target, full power, a reached target, no car, or a battery that feeds the car. A peak limit, the phase guard and a yield act as always.
 - A saved session without the wait's fields (an older SEM) is not held.
 
-**A start after idle cycles (#1596).** After idle cycles the median still reads "idle": for one cycle after two idle cycles, for two cycles after three or more. In those cycles the filter hands on a wait, not the returning charge decision. Then the 60 s start delay runs and the car starts at the minimum current. Before #1596 the decision went through as it came: a start at once, at the decided current. The timing test names it. Three cases stay outside the wait:
+**A start after idle cycles (#1596).** After idle cycles the median still reads "idle": for one cycle after two idle cycles, for two cycles after three or more. In those cycles the filter hands on a wait, not the returning charge decision. Then the 60 s start delay runs and the car starts at the minimum current. Before #1596 the decision went through as it came: a start at once, at the decided current. The timing test names it. Three cases are not a wait:
 
-- A car that draws is not started. Its charge decision passes as before, so a charge that returns before the stop is written (the fourth idle cycle) keeps the car running.
+- A car that draws is not started. It is kept at the minimum current as this filter's session and ramped from there, so a charge that returns before the stop is written (the fourth idle cycle) keeps the car running. Before #1596 it got the decided current at once.
 - A car that stopped drawing by itself while SEM's charge command stood was never stopped by SEM. A returning charge decision reaches it after the median alone (20 s), at the minimum current.
 - Known: a charge decision in a cycle where a running car reads 0 W is a wait. If SEM's stop was on its way, the next idle cycle with a draw opens the box at once (`test_1596`, "known").
 
