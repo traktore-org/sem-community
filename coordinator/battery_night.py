@@ -40,10 +40,12 @@ values out. No clock, no I/O, no Home Assistant.
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, replace
 from datetime import date
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
+from .charge_end import END_MARGIN, END_MIN_SOC, charge_end_level
 from .measured_capacity import MIN_SAMPLES, capacity_progress
 
 # A sampling hole longer than this is a gap: nothing is integrated
@@ -58,6 +60,107 @@ FULL_SOC = 99.0
 # Export above this counts as clipping while the pack is full — below it
 # is metering noise around zero.
 CLIP_EXPORT_W = 50.0
+
+#: (#1600) A pack at its own level that moves no more than this either way
+#: is not charging: the same watts Force charge's stall reads (#1164,
+#: ``decide_battery.MANUAL_CHARGE_STALL_W``).
+FULL_IDLE_W = 100.0
+
+#: (#1600) …for this long, as the stall waits (``MANUAL_CHARGE_STALL_S``):
+#: the grid meter and the battery sensor update at different speeds, so one
+#: sample of "idle while power goes out" is no proof.
+FULL_DWELL_S = 15 * 60.0
+
+
+def full_soc_of(end_soc: Any) -> float:
+    """(#1600) The level at which one pack may count as full.
+
+    ``end_soc`` is the pack's own end-of-charge level (the entity the user
+    picked, #1166), or ``None``. With a level: ``END_MARGIN`` under it, as
+    Force charge's stall counts, and never above ``FULL_SOC``. Without one,
+    or with a reading that is no level (``charge_end_level``): ``FULL_SOC``,
+    as before. Under ``FULL_SOC`` a pack is full only as ``at_own_full``
+    says."""
+    end = charge_end_level(end_soc)
+    if end is None:
+        return FULL_SOC
+    return min(FULL_SOC, end - END_MARGIN)
+
+
+def _levels(pack_levels: Any) -> List[Tuple[Optional[float], float]]:
+    """``(soc or None, full)`` pairs; anything else is dropped."""
+    out: List[Tuple[Optional[float], float]] = []
+    for item in pack_levels or ():
+        try:
+            soc, full = item
+            out.append((None if soc is None else float(soc), float(full)))
+        except (TypeError, ValueError):
+            continue
+    return out
+
+
+def _shown_levels(stored: Any) -> Dict[int, float]:
+    """(#1601) The stored levels the packs have shown they stop at. A store
+    from before, or a damaged entry: none (the room counts to 100 %)."""
+    out: Dict[int, float] = {}
+    if not isinstance(stored, dict):
+        return out
+    for key, value in stored.items():
+        try:
+            if isinstance(value, bool):
+                continue
+            i, full = int(key), float(value)
+        except (TypeError, ValueError):
+            continue
+        if (i >= 0 and math.isfinite(full)
+                and END_MIN_SOC - END_MARGIN <= full < FULL_SOC):
+            out[i] = full
+    return out
+
+
+def at_own_level(pack_levels: Any) -> bool:
+    """(#1600) Is every pack at or above its own full level, with at least
+    one of those levels under ``FULL_SOC``? ``pack_levels`` holds ``(soc,
+    full)`` per pack; a pack with no level read is not at it. Each pack on
+    its own: a pack above its low level must not hide one below its own."""
+    levels = _levels(pack_levels)
+    return (bool(levels) and any(full < FULL_SOC for _soc, full in levels)
+            and all(soc is not None and soc >= full for soc, full in levels))
+
+
+def past_own_level(pack_levels: Any) -> bool:
+    """(#1600) Has a pack gone more than ``END_MARGIN`` above its own end of
+    charge? Then that level is not where the pack stops: the role may hold
+    a level where only a GRID charge stops (a grid charge cutoff),
+    and the sun fills the pack past it."""
+    return any(soc is not None and full < FULL_SOC
+               and soc > full + 2 * END_MARGIN
+               for soc, full in _levels(pack_levels))
+
+
+def at_own_full(soc: Any, pack_levels: Any, *, moves_w: Any,
+                export_w: Any) -> bool:
+    """(#1600) Does this sample show the packs stopped at their own level?
+
+    A pack its inverter stops at 80 % never reached 99 %, so a day that
+    filled it ended "the promised refill never came". The level counts only
+    when the packs show they stopped there: the total ``soc`` is under
+    ``FULL_SOC`` (at 99 % the old rule speaks), every pack is at its own
+    level (``at_own_level``), no pack moves more than ``FULL_IDLE_W`` either
+    way (``moves_w``, the most any one pack moves; ``None``: unknown), and
+    more than ``CLIP_EXPORT_W`` goes to the grid. A pack that still takes
+    charge would take that power first; one that sends power out is not
+    idle (a sale, a pack covering the house). The tracker asks this for
+    ``FULL_DWELL_S`` before it believes it."""
+    try:
+        return (moves_w is not None and not isinstance(moves_w, bool)
+                and soc is not None and float(soc) < FULL_SOC
+                and at_own_level(pack_levels)
+                and abs(float(moves_w)) <= FULL_IDLE_W
+                and float(export_w or 0.0) > CLIP_EXPORT_W)
+    except (TypeError, ValueError):
+        return False
+
 
 # Reserve slack: SOC within this of the configured reserve counts as
 # having reached the floor (SOC sensors step in whole percent).
@@ -118,6 +221,17 @@ class Sample:
     soc_available: bool = True
     export_w: float = 0.0
     measured: bool = True
+    # (#1600) The most any one pack moves this cycle, either way, in W; None
+    # when one pack's power is no reading. The fleet's charge power cannot
+    # say it: it is 0 W for a discharging pack, and two packs can cancel out.
+    pack_moves_w: Optional[float] = None
+    # (#1600) ``(soc or None, full)`` for each pack: its level and the level
+    # it counts full at (``full_soc_of`` of its own end of charge).
+    pack_levels: Tuple[Tuple[Optional[float], float], ...] = ()
+    # (#1601) SEM itself forces the pack to charge or discharge this cycle.
+    # A Force charge ends at the same end-of-charge level, so a pack that
+    # stops there under it shows nothing about where the SUN stops it.
+    commanded: bool = False
 
 
 class BatteryNightTracker:
@@ -142,6 +256,11 @@ class BatteryNightTracker:
         self._sealed: List[Dict[str, Any]] = []
         #: (#1540) nights past ``max_nights`` that measured the battery's size
         self._capacity_nights: List[Dict[str, Any]] = []
+        #: (#1601) Per pack, by its place: the full level (``full_soc_of``)
+        #: the pack has shown it stops at (the packs sat there for
+        #: ``FULL_DWELL_S``, ``own_full_now``). Kept across nights and
+        #: restarts; a pack that goes past it loses it. ``shown_top`` reads it.
+        self._shown_full: Dict[int, float] = {}
         self._reset()
 
     def _reset(self) -> None:
@@ -184,7 +303,23 @@ class BatteryNightTracker:
         self._soc_seen = False
         self._temp_c: Optional[float] = None
         self._forecast_kwh: Optional[float] = None
+        # (#1599) Could the morning's forecast fill the pack? None: unknown.
+        self._refill_promised: Optional[bool] = None
         self._refill_full_at: Optional[float] = None
+        # (#1600) Full at the packs' own level: since when the samples show
+        # it, whether that has held ``FULL_DWELL_S`` (``own_full_now``), and
+        # the clipping seen while waiting. Not persisted: a restart waits
+        # again, the latched ``refill_full_at`` stays.
+        self._own_full_since: Optional[float] = None
+        self.own_full_now = False
+        self._own_clip_pending_s = 0.0
+        # (#1601) SEM forced the pack during this wait: it shows no level
+        self._own_commanded = False
+        # (#1600) What the own level gave, so it can be taken back when a
+        # pack goes past its level later that day (``past_own_level``).
+        self._full_by_own = False
+        self._own_clipped_s = 0.0
+        self._own_disproved = False
         self._clipped_s = 0.0
         self._night_grid_j = 0.0
         self._day_home_j = 0.0
@@ -206,12 +341,33 @@ class BatteryNightTracker:
         self._date = str(night_date)
         self._temp_c = outdoor_temp_c
 
-    def set_forecast_kwh(self, kwh: Optional[float]) -> None:
+    def set_forecast_kwh(self, kwh: Optional[float],
+                         refill_sun_kwh: Optional[float] = None) -> None:
         """The dampened forecast's promise for the refill day — first
         call wins; a later restatement is a different claim than the one
-        the morning should be judged against (#755 pillar 2's rule)."""
+        the morning should be judged against (#755 pillar 2's rule).
+
+        (#1599) ``refill_sun_kwh`` is the sun the rest of the day can put in
+        the pack: the dampened forecast left, less the house's expected draw
+        until sunset. The refill is promised only when it covers the room
+        the pack had at dawn. Before, any forecast was a promise, so a winter
+        day too dull to fill anything ended "the promised refill never came".
+        """
         if self._forecast_kwh is None and kwh is not None:
             self._forecast_kwh = float(kwh)
+            self._refill_promised = self._promise(refill_sun_kwh)
+
+    def _promise(self, refill_sun_kwh: Optional[float]) -> Optional[bool]:
+        """(#1599) Does this much sun fill the pack from its dawn level?
+        None when the sun, the pack's size or its dawn level is unknown."""
+        cap, soc = self.capacity_kwh, self._soc_morning
+        if refill_sun_kwh is None or cap is None or cap <= 0 or soc is None:
+            return None
+        # (#1600) Room to 99 % even for a pack with its own lower level: that
+        # level may stop only a grid charge, and a promise too easy to make
+        # would say "never came" about a pack still filling from the sun.
+        room = cap * max(0.0, FULL_SOC - float(soc)) / 100.0
+        return float(refill_sun_kwh) >= room
 
     def tick(self, now: float, in_night: bool, s: Sample) -> None:
         if self._phase == "idle":
@@ -221,6 +377,8 @@ class BatteryNightTracker:
             dt = max(0.0, now - self._last_ts)
         self._last_ts = now
 
+        # (#1600) This sample's watts: measured, held, or dark.
+        flows = "measured" if s.measured else "dark"
         if dt > MAX_SAMPLE_GAP_S:
             # A restart is a hole in the SAMPLING, not in the physics: the
             # pack's SOC kept counting the whole time, so ask the pack what
@@ -231,6 +389,7 @@ class BatteryNightTracker:
             dt = 0.0                    # never integrate across a hole
             self._last_good = None      # …and never hold across one
             self._unmeasured_streak_s = 0.0
+            self._own_full_off()        # (#1600) nor wait across one
         if not s.measured:
             if (self._last_good is not None
                     and self._unmeasured_streak_s + dt <= MAX_SAMPLE_GAP_S):
@@ -240,13 +399,17 @@ class BatteryNightTracker:
                 self._unmeasured_streak_s += dt
                 self._held_s += dt
                 s = replace(self._last_good, soc=s.soc,
-                            soc_available=s.soc_available, measured=False)
+                            soc_available=s.soc_available, measured=False,
+                            pack_levels=s.pack_levels, commanded=s.commanded)
+                flows = "held"
             else:
                 self._gap_s += dt
                 dt = 0.0
         else:
             self._unmeasured_streak_s = 0.0
             self._last_good = s
+        # (#1601) a pack past its level has not stopped there, night or day
+        self._drop_passed_levels(s.pack_levels)
 
         if self._phase == "night":
             if not in_night:
@@ -294,11 +457,115 @@ class BatteryNightTracker:
             return
         if dt > 0:
             self._day_home_j += s.home_w * dt
-        if s.soc_available and s.soc is not None and s.soc >= FULL_SOC:
+        # (#1600) full at 99 %, or at the packs' own level once they have
+        # shown for ``FULL_DWELL_S`` that they stopped there
+        self._own_full_step(now, dt, s, flows)
+        if s.soc_available and s.soc is not None and (
+                s.soc >= FULL_SOC or self.own_full_now):
+            by_own = s.soc < FULL_SOC
             if self._refill_full_at is None:
-                self._refill_full_at = now
+                since = self._own_full_since if by_own else None
+                self._refill_full_at = (now if since is None
+                                        else min(now, since))
+                self._full_by_own = by_own
             if dt > 0 and s.export_w > CLIP_EXPORT_W:
                 self._clipped_s += dt
+                if by_own:
+                    self._own_clipped_s += dt
+
+    def _own_full_off(self) -> None:
+        """(#1600) The packs are not (or no longer) full at their level."""
+        self._own_full_since = None
+        self.own_full_now = False
+        self._own_clip_pending_s = 0.0
+        self._own_commanded = False
+
+    def _own_full_step(self, now: float, dt: float, s: "Sample",
+                       flows: str) -> None:
+        """(#1600) One day sample of "stopped at their own level".
+
+        A measured sample that shows it (``at_own_full``) starts the wait or
+        keeps it; one that does not ends it. Held watts are no new proof
+        either way: the wait goes on, but they confirm nothing; dark watts
+        end it. The levels are the fresh readings', always. Once the wait has
+        lasted ``FULL_DWELL_S`` the packs are full from its start, and the
+        sun that went out meanwhile counts as clipped.
+
+        A pack that later goes past its own level (``past_own_level``) shows
+        the level is not where it stops: what the level gave today is taken
+        back (the time full, the clipping), and it gives nothing more until
+        the next record. 99 % still counts, as before."""
+        if self._own_disproved:
+            return
+        if past_own_level(s.pack_levels):
+            self._own_disproved = True
+            if self._full_by_own:
+                self._refill_full_at = None
+                self._full_by_own = False
+            self._clipped_s = max(0.0, self._clipped_s - self._own_clipped_s)
+            self._own_clipped_s = 0.0
+            self._own_full_off()
+            return
+        if not (s.soc_available and s.soc is not None
+                and float(s.soc) < FULL_SOC and at_own_level(s.pack_levels)):
+            self._own_full_off()
+            return
+        if s.commanded:
+            self._own_commanded = True
+        if flows == "held":
+            if (self._own_full_since is not None and not self.own_full_now
+                    and dt > 0 and s.export_w > CLIP_EXPORT_W):
+                self._own_clip_pending_s += dt
+            return
+        if flows != "measured" or not at_own_full(
+                s.soc, s.pack_levels, moves_w=s.pack_moves_w,
+                export_w=s.export_w):
+            self._own_full_off()
+            return
+        if self._own_full_since is None:
+            self._own_full_since = now
+            self._own_clip_pending_s = 0.0
+            return
+        if self.own_full_now:
+            return
+        if now - self._own_full_since >= FULL_DWELL_S:
+            # this tick's own time is counted by the caller
+            self.own_full_now = True
+            if not self._own_commanded:
+                self._remember_shown_levels(s.pack_levels)
+            self._clipped_s += self._own_clip_pending_s
+            self._own_clipped_s += self._own_clip_pending_s
+            self._own_clip_pending_s = 0.0
+        elif dt > 0:
+            self._own_clip_pending_s += dt
+
+    def _remember_shown_levels(self, pack_levels: Any) -> None:
+        """(#1601) The packs have shown they stop at their levels: each pack
+        with a level of its own keeps it. A pack with none keeps what it had
+        (a level that drops out for a cycle is no news)."""
+        for i, (_soc, full) in enumerate(_levels(pack_levels)):
+            if full < FULL_SOC:
+                self._shown_full[i] = full
+
+    def _drop_passed_levels(self, pack_levels: Any) -> None:
+        """(#1601) A pack more than ``END_MARGIN`` above its own end of charge
+        (``past_own_level``) does not stop there: it loses that level. Past
+        the level it showed counts too, while its level reads nothing."""
+        for i, (soc, full) in enumerate(_levels(pack_levels)):
+            shown = self._shown_full.get(i)
+            if past_own_level(((soc, full),)) or (
+                    shown is not None and past_own_level(((soc, shown),))):
+                self._shown_full.pop(i, None)
+
+    def shown_top(self, index: int, full: Any) -> bool:
+        """(#1601) Has the pack at ``index`` shown it stops at ``full`` (its
+        full level, ``full_soc_of`` of its end of charge)? A level it has
+        not shown, or one that changed since: no."""
+        try:
+            shown = self._shown_full.get(int(index))
+            return shown is not None and abs(shown - float(full)) < 0.01
+        except (TypeError, ValueError):
+            return False
 
     # ── reads ────────────────────────────────────────────────────
 
@@ -395,6 +662,11 @@ class BatteryNightTracker:
     def phase(self) -> str:
         return self._phase
 
+    @property
+    def forecast_kwh(self) -> Optional[float]:
+        """The day's captured forecast, None until the first capture."""
+        return self._forecast_kwh
+
     def current_record(self) -> Optional[Dict[str, Any]]:
         """The OPEN record once its night half is complete, else None.
 
@@ -402,10 +674,16 @@ class BatteryNightTracker:
         read sealed records alone would show last night's battery row in
         the evening. In the day phase the night half is already final —
         drained, refill-so-far and clipping-so-far all answer honestly.
+
+        (#1599) It says ``day_open``: what the day has NOT done yet is not
+        known until it ends. A refill that has not come by 08:52 may come by
+        noon, so the review must not call it missed from this record.
         """
         if self._phase != "day":
             return None
-        return self._record()
+        rec = self._record()
+        rec["day_open"] = True
+        return rec
 
 
     def _record(self) -> Dict[str, Any]:
@@ -445,6 +723,7 @@ class BatteryNightTracker:
             "refill_full_at": self._refill_full_at,
             "clipped_hours": round(self._clipped_s / 3600.0, 2),
             "forecast_kwh": self._forecast_kwh,
+            "refill_promised": self._refill_promised,
             "outdoor_temp_c": self._temp_c,
         }
 
@@ -503,8 +782,16 @@ class BatteryNightTracker:
             "soc_morning": self._soc_morning,
             "soc_seen": self._soc_seen, "temp_c": self._temp_c,
             "forecast_kwh": self._forecast_kwh,
+            "refill_promised": self._refill_promised,
             "refill_full_at": self._refill_full_at,
             "clipped_s": self._clipped_s,
+            # (#1600) what the packs' own level gave, so a restart can still
+            # take it back when a pack goes past that level later the day
+            "full_by_own": self._full_by_own,
+            "own_clipped_s": self._own_clipped_s,
+            "own_disproved": self._own_disproved,
+            # (#1601) the levels the packs have shown they stop at
+            "shown_full": {str(i): v for i, v in self._shown_full.items()},
             "night_grid_j": self._night_grid_j,
             "day_home_j": self._day_home_j,
             "held_s": self._held_s,
@@ -556,8 +843,21 @@ class BatteryNightTracker:
         self._soc_seen = bool(d.get("soc_seen", False))
         self._temp_c = d.get("temp_c")
         self._forecast_kwh = d.get("forecast_kwh")
+        # (#1599) A store from before has no promise: none is made for it.
+        promised = d.get("refill_promised")
+        self._refill_promised = promised if isinstance(promised, bool) else None
         self._refill_full_at = d.get("refill_full_at")
         self._clipped_s = float(d.get("clipped_s", 0.0) or 0.0)
+        # (#1600) A store from before has none: nothing came from a level.
+        self._full_by_own = d.get("full_by_own") is True
+        self._own_disproved = d.get("own_disproved") is True
+        self._shown_full = _shown_levels(d.get("shown_full"))
+        try:
+            own_clip = float(d.get("own_clipped_s", 0.0) or 0.0)
+        except (TypeError, ValueError):
+            own_clip = 0.0
+        self._own_clipped_s = (min(own_clip, self._clipped_s)
+                               if own_clip == own_clip and own_clip > 0 else 0.0)
         self._night_grid_j = float(d.get("night_grid_j", 0.0) or 0.0)
         self._day_home_j = float(d.get("day_home_j", 0.0) or 0.0)
         self._held_s = float(d.get("held_s", 0.0) or 0.0)

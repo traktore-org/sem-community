@@ -37,6 +37,7 @@ from typing import TYPE_CHECKING, Optional, Any, cast
 from collections.abc import Callable
 
 from . import reason_codes as RC
+from .charge_end import END_MARGIN, END_MIN_SOC, charge_end_level
 from .charger_types import BatteryDecision, BatteryIntent, assist_gate_open, rewrite
 from .peak_guard import cover_for_peak_w
 from .sink_verdicts import (
@@ -340,11 +341,12 @@ MANUAL_CHARGE_STALL_GAP_S = 180.0
 #: end-of-charge level of 80 %, say) never reached the 90 % above, so its
 #: Force charge never ended. When the user has picked that level for the
 #: pack, a stall counts from this many points under it…
-MANUAL_CHARGE_END_MARGIN = 2.0
+MANUAL_CHARGE_END_MARGIN = END_MARGIN
 #: (#1166) …unless the level is below this. No inverter offers an end of
 #: charge that low; such a reading is a wrong entity (a reserve, a floor),
 #: and trusting it would end the charge of a cold pack. 90 % stands then.
-MANUAL_CHARGE_END_MIN_SOC = 50.0
+#: (#1600) One check for every reader of the level: ``charge_end``.
+MANUAL_CHARGE_END_MIN_SOC = END_MIN_SOC
 
 
 def charge_stall_soc(end_soc: Any) -> float:
@@ -356,13 +358,8 @@ def charge_stall_soc(end_soc: Any) -> float:
     not a plausible end of charge: ``MANUAL_CHARGE_STALL_SOC``, exactly the
     rule before. A pack that refuses below its own level (cold, grid charging
     off on the inverter) still never ends the job."""
-    if end_soc is None or isinstance(end_soc, bool):
-        return MANUAL_CHARGE_STALL_SOC
-    try:
-        end = float(end_soc)
-    except (TypeError, ValueError):
-        return MANUAL_CHARGE_STALL_SOC
-    if not (MANUAL_CHARGE_END_MIN_SOC <= end <= 100.0):   # NaN fails too
+    end = charge_end_level(end_soc)
+    if end is None:
         return MANUAL_CHARGE_STALL_SOC
     return min(MANUAL_CHARGE_STALL_SOC, end - MANUAL_CHARGE_END_MARGIN)
 

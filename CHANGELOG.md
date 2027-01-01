@@ -14,6 +14,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 # [Unreleased]
 
 - ✨ **Settings that hold a select's option now show its own options as a list** (#1572). A saved value it lacks stays, marked.
+- 🐛 **"The promised refill never came" now waits for the day to end** (#1599). It also needs a forecast that fills the battery. Thanks to bjasiewicz.
+- 🐛 **A battery your inverter stops below 99 % now counts as full at its own limit** (#1600). Pick that end-of-charge level in Settings.
+- 🐛 **The plan counts room in the battery up to where your inverter stops it** (#1601). SEM waits until the battery has stopped there once.
+- 🐛 **A restart at night no longer charges the battery again** (#1575). SEM kept the night's start level and charge in memory only. Thanks to bjasiewicz.
 
 # [2.4.1-beta.1] — 31.12.2026
 

@@ -382,8 +382,11 @@ class TestMorningVerdictLine:
         from custom_components.solar_energy_management.coordinator.demand_review import (
             review_battery_night,
         )
-        v = review_battery_night(self._rec())
+        # (#1599) a promise is a forecast that could fill the pack, judged
+        # on a day that has ended — not any forecast at all
+        v = review_battery_night(self._rec(refill_promised=True))
         assert v["code"] == "batt_short"
+        assert review_battery_night(self._rec())["code"] == "batt_night"
 
     def test_untrainable_nights_stay_silent(self):
         from custom_components.solar_energy_management.coordinator.demand_review import (
