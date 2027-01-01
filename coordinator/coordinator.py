@@ -1149,6 +1149,29 @@ def night_tracker_size(coordinator: Any) -> Optional[float]:
         return None
 
 
+def _pack_moves_w(power: Any) -> Optional[float]:
+    """(#1600) The most any one pack moves this cycle, either way, in W; None
+    when one pack's power is no reading. Each pack on its own power (class
+    3): the fleet's charge power is 0 W for a discharging pack, and a pack
+    that charges beside one that discharges cancels out in the fleet sum."""
+    try:
+        units = getattr(power, "batteries", None)
+        if isinstance(units, dict) and units:
+            moves = []
+            for unit in units.values():
+                if getattr(unit, "power_read", False) is not True:
+                    return None
+                moves.append(abs(float(unit.power_w)))
+            return max(moves)
+        if (getattr(power, "battery_power_read", False) is not True
+                or getattr(power, "battery_power_unavailable", False)
+                or getattr(power, "battery_power", None) is None):
+            return None
+        return abs(float(power.battery_power))
+    except (TypeError, ValueError, AttributeError):
+        return None
+
+
 def _open_day_battery_row(tracker: Any) -> Optional[Dict[str, Any]]:
     """(#1599) The battery row the open day gives now, or None: it changes
     when the pack fills or clips by day, and the card must follow."""
@@ -12320,6 +12343,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
                     getattr(power, "grid_export_power", 0.0) or 0.0),
                 measured=not bool(
                     getattr(power, "battery_power_unavailable", False)),
+                pack_moves_w=_pack_moves_w(power),
             ),
         )
         if not in_night and tr.phase == "day" and tr.forecast_kwh is None:
@@ -12511,20 +12535,16 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
             )
 
         try:
-            # (#1600) A pack its inverter stops at 80 % is full there once it
-            # shows it stopped: the battery night's own check. Else 99.5 %.
-            from .battery_night import at_own_full
-            _full = SEMCoordinator._night_full_soc(self, power)
-            _own = at_own_full(
-                power.battery_soc, _full,
-                charge_w=getattr(power, "battery_charge_power", 0.0),
-                export_w=getattr(power, "grid_export_power", 0.0),
-                flows_read=not bool(
-                    getattr(power, "battery_power_unavailable", False)))
+            # (#1600) A pack its inverter stops at 80 % is full there once the
+            # battery night has seen it stopped there (``own_full_now``: one
+            # reader of the fact). Else 99.5 %, as before.
+            _night = getattr(self, "_battery_night", None)
+            _own = getattr(_night, "own_full_now", False) is True
             if power.battery_soc >= 99.5 or _own:
                 await self._notification_manager.notify_battery_full(
                     power.battery_soc,
-                    full_soc=min(99.5, _full) if _own else 99.5)
+                    full_soc=(min(99.5, float(_night.full_soc)) if _own  # type: ignore[union-attr]  # _own implies a tracker
+                              else 99.5))
 
             peak_pct = performance.current_vs_peak_percentage if hasattr(performance, 'current_vs_peak_percentage') else 0
             if peak_pct > 90:

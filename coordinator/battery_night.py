@@ -61,10 +61,15 @@ FULL_SOC = 99.0
 # is metering noise around zero.
 CLIP_EXPORT_W = 50.0
 
-#: (#1600) A pack at its own level that takes no more than this is not
-#: charging: the same watts Force charge's stall reads (#1164,
+#: (#1600) A pack at its own level that moves no more than this either way
+#: is not charging: the same watts Force charge's stall reads (#1164,
 #: ``decide_battery.MANUAL_CHARGE_STALL_W``).
 FULL_IDLE_W = 100.0
+
+#: (#1600) …for this long, as the stall waits (``MANUAL_CHARGE_STALL_S``):
+#: the grid meter and the battery sensor update at different speeds, so one
+#: sample of "idle while power goes out" is no proof.
+FULL_DWELL_S = 15 * 60.0
 
 
 def full_soc_of(end_soc: Any) -> float:
@@ -82,23 +87,26 @@ def full_soc_of(end_soc: Any) -> float:
     return min(FULL_SOC, end - END_MARGIN)
 
 
-def at_own_full(soc: Any, full_soc: float, *, charge_w: Any, export_w: Any,
-                flows_read: bool = True) -> bool:
-    """(#1600) Is the pack full at its own level, under ``FULL_SOC``?
+def at_own_full(soc: Any, full_soc: float, *, moves_w: Any,
+                export_w: Any) -> bool:
+    """(#1600) Does this sample show the pack stopped at its own level?
 
     A pack its inverter stops at 80 % never reached 99 %, so a day that
     filled it ended "the promised refill never came". But a level picked for
     the role may stop only a GRID charge (Huawei's grid charge cutoff): Force
     charge is right with it, and the sun still fills the pack past it. So
     the level counts only when the pack shows it stopped there: at or above
-    ``full_soc``, it takes at most ``FULL_IDLE_W`` while more than
-    ``CLIP_EXPORT_W`` goes to the grid (a pack that still takes charge would
-    take that power first). ``flows_read``: the watts are a reading."""
+    ``full_soc`` (under ``FULL_SOC``), no pack moves more than
+    ``FULL_IDLE_W`` either way (``moves_w``, the most any one pack moves;
+    ``None``: unknown), while more than ``CLIP_EXPORT_W`` goes to the grid.
+    A pack that still takes charge would take that power first; one that
+    sends power out is not idle (a sale, a pack covering the house). The
+    tracker asks this for ``FULL_DWELL_S`` before it believes it."""
     try:
-        return (flows_read is True
+        return (moves_w is not None and not isinstance(moves_w, bool)
                 and float(full_soc) < FULL_SOC
                 and soc is not None and float(soc) >= float(full_soc)
-                and float(charge_w or 0.0) <= FULL_IDLE_W
+                and abs(float(moves_w)) <= FULL_IDLE_W
                 and float(export_w or 0.0) > CLIP_EXPORT_W)
     except (TypeError, ValueError):
         return False
@@ -190,6 +198,10 @@ class Sample:
     soc_available: bool = True
     export_w: float = 0.0
     measured: bool = True
+    # (#1600) The most any one pack moves this cycle, either way, in W; None
+    # when one pack's power is no reading. The fleet's charge power cannot
+    # say it: it is 0 W for a discharging pack, and two packs can cancel out.
+    pack_moves_w: Optional[float] = None
 
 
 class BatteryNightTracker:
@@ -264,6 +276,13 @@ class BatteryNightTracker:
         # (#1599) Could the morning's forecast fill the pack? None: unknown.
         self._refill_promised: Optional[bool] = None
         self._refill_full_at: Optional[float] = None
+        # (#1600) Full at the packs' own level: since when the samples show
+        # it, whether that has held ``FULL_DWELL_S`` (``own_full_now``), and
+        # the clipping seen while waiting. Not persisted: a restart waits
+        # again, the latched ``refill_full_at`` stays.
+        self._own_full_since: Optional[float] = None
+        self.own_full_now = False
+        self._own_clip_pending_s = 0.0
         self._clipped_s = 0.0
         self._night_grid_j = 0.0
         self._day_home_j = 0.0
@@ -321,6 +340,8 @@ class BatteryNightTracker:
             dt = max(0.0, now - self._last_ts)
         self._last_ts = now
 
+        # (#1600) This sample's own watts, before any hold replaces them.
+        measured_now = bool(s.measured)
         if dt > MAX_SAMPLE_GAP_S:
             # A restart is a hole in the SAMPLING, not in the physics: the
             # pack's SOC kept counting the whole time, so ask the pack what
@@ -331,8 +352,7 @@ class BatteryNightTracker:
             dt = 0.0                    # never integrate across a hole
             self._last_good = None      # …and never hold across one
             self._unmeasured_streak_s = 0.0
-        # (#1600) Are this sample's watts a reading (held ones count)?
-        flows_read = True
+            self._own_full_off()        # (#1600) nor wait across one
         if not s.measured:
             if (self._last_good is not None
                     and self._unmeasured_streak_s + dt <= MAX_SAMPLE_GAP_S):
@@ -346,7 +366,6 @@ class BatteryNightTracker:
             else:
                 self._gap_s += dt
                 dt = 0.0
-                flows_read = False
         else:
             self._unmeasured_streak_s = 0.0
             self._last_good = s
@@ -397,16 +416,61 @@ class BatteryNightTracker:
             return
         if dt > 0:
             self._day_home_j += s.home_w * dt
-        # (#1600) full at 99 %, or at the packs' own level once they show
-        # they stopped there
+        # (#1600) full at 99 %, or at the packs' own level once they have
+        # shown for ``FULL_DWELL_S`` that they stopped there
+        self._own_full_step(now, dt, s, measured_now)
         if s.soc_available and s.soc is not None and (
-                s.soc >= FULL_SOC or at_own_full(
-                    s.soc, self.full_soc, charge_w=s.battery_charge_w,
-                    export_w=s.export_w, flows_read=flows_read)):
+                s.soc >= FULL_SOC or self.own_full_now):
             if self._refill_full_at is None:
-                self._refill_full_at = now
+                since = self._own_full_since if self.own_full_now else None
+                self._refill_full_at = (now if since is None
+                                        else min(now, since))
             if dt > 0 and s.export_w > CLIP_EXPORT_W:
                 self._clipped_s += dt
+
+    def _own_full_off(self) -> None:
+        """(#1600) The packs are not (or no longer) full at their level."""
+        self._own_full_since = None
+        self.own_full_now = False
+        self._own_clip_pending_s = 0.0
+
+    def _own_full_step(self, now: float, dt: float, s: "Sample",
+                       measured_now: bool) -> None:
+        """(#1600) One day sample of "stopped at their own level".
+
+        A measured sample that shows it (``at_own_full``) starts the wait or
+        keeps it; one that does not ends it. A sample whose watts are held or
+        dark is no new proof either way: the wait goes on, but it confirms
+        nothing. The level itself is the fresh SOC's, always. Once the wait
+        has lasted ``FULL_DWELL_S`` the packs are full from its start, and
+        the sun that went out meanwhile counts as clipped."""
+        if not (s.soc_available and s.soc is not None
+                and self.full_soc < FULL_SOC
+                and float(s.soc) >= self.full_soc):
+            self._own_full_off()
+            return
+        if not measured_now:
+            if (self._own_full_since is not None and not self.own_full_now
+                    and dt > 0 and s.export_w > CLIP_EXPORT_W):
+                self._own_clip_pending_s += dt
+            return
+        if not at_own_full(s.soc, self.full_soc, moves_w=s.pack_moves_w,
+                           export_w=s.export_w):
+            self._own_full_off()
+            return
+        if self._own_full_since is None:
+            self._own_full_since = now
+            self._own_clip_pending_s = 0.0
+            return
+        if self.own_full_now:
+            return
+        if now - self._own_full_since >= FULL_DWELL_S:
+            # this tick's own time is counted by the caller
+            self.own_full_now = True
+            self._clipped_s += self._own_clip_pending_s
+            self._own_clip_pending_s = 0.0
+        elif dt > 0:
+            self._own_clip_pending_s += dt
 
     # ── reads ────────────────────────────────────────────────────
 
