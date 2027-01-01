@@ -6,9 +6,11 @@ sunny day.
 93 % → 100 % at 01:32, with 17.5 kWh of sun forecast for the next day.
 
 With these settings no plan can start a charge at 93 %: 95 % − 93 % of
-14.25 kWh is 0.3 kWh, under Min deficit, unless the charge job is open. Only a
-restart (or a reload) in the night opens it: the scheduler kept the night's
-first level, its charge job and its verdict in memory only.
+14.25 kWh is 0.3 kWh, under Min deficit, unless the charge job is open (or the
+price is below 0; that charge is off in their settings, on a fixed two-rate
+tariff). Only a restart (or a reload) in the night opens the job: the
+scheduler kept the night's first level, its charge job and its verdict in
+memory only. The log was not seen, so the restart is inferred.
 
 - The first plan after a restart took the level the first charge had reached
   as the night's start and counted the whole need again (77 % → 95 %, then
@@ -180,13 +182,16 @@ class TestTheReportersNight:
         """A restart while the charge runs: it goes on, the last 0.2 kWh
         too, and the target stays the night's."""
         s1 = _scheduler()
-        first = _night(s1, _at(22), 55.0, BIG_NEED)
-        stash = serialize_battery_verdict(first)
+        _night(s1, _at(22), 55.0, BIG_NEED)
         _night(s1, _at(23), 75.0, BIG_NEED)
         saved = _stored(s1.night_state(_at(23, 5)))
-        s2, applied = _restarted(stash, saved, _at(23, 10))
+        # no stash: the job and the verdict come from the saved state alone
+        s2, applied = _restarted(None, saved, _at(23, 10))
         assert applied is True
+        assert s2._job_window == s2._window_start(_at(23, 10))
+        assert s2._job_target == pytest.approx(95.0)
         assert s2.decision.state == SchedulerState.SCHEDULED
+        assert s2.decision.target_soc == pytest.approx(95.0)
         d = _night(s2, _at(23, 15), 76.0, BIG_NEED)
         assert d.state == SchedulerState.SCHEDULED
         assert d.target_soc == pytest.approx(95.0)
@@ -308,14 +313,24 @@ class TestWhichStateCounts:
         assert s2.restore_night_state(saved, _at(23, 5)) is True
         assert s2._job_window is None
 
-    def test_a_broken_verdict_restores_no_charge(self):
+    @pytest.mark.parametrize("target", ["x", 250.0, -5.0, None, True])
+    def test_a_broken_verdict_restores_no_charge(self, target):
         s1 = _scheduler()
         _night(s1, _at(22), 55.0, BIG_NEED)
         saved = _stored(s1.night_state(_at(23)))
-        saved["verdict"] = {"state": "scheduled", "target_soc": "x"}
+        saved["verdict"]["target_soc"] = target
         s2 = _scheduler()
         assert s2.restore_night_state(saved, _at(23, 5)) is True
         assert not s2.decision.should_charge
+
+    def test_the_stash_refuses_a_target_past_full_too(self):
+        s1 = _scheduler()
+        payload = serialize_battery_verdict(_night(s1, _at(22), 55.0, BIG_NEED))
+        payload["target_soc"] = 250.0
+        s2 = _scheduler()
+        restore_battery_verdict(s2, payload)
+        assert not s2.decision.should_charge
+        assert s2._job_window is None
 
     def test_the_record_is_plain_json(self):
         s1, _ = _first_charge_done()
@@ -512,6 +527,12 @@ class TestTheWiring:
         calls = self._calls(SEMCoordinator._async_update_data)
         assert "_restore_scheduler_night" in calls
         assert calls["_restore_energy_plan"] < calls["_restore_scheduler_night"]
+        # and hands it the scheduler's own record, not another one
+        src = textwrap.dedent(inspect.getsource(SEMCoordinator._async_update_data))
+        args = [ast.unparse(n.args[0]) for n in ast.walk(ast.parse(src))
+                if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute)
+                and n.func.attr == "_restore_scheduler_night"]
+        assert args == ["self._storage.get_battery_scheduler_state()"]
 
     def test_the_cycle_saves_it_after_the_plan(self):
         calls = self._calls(battery_cycle.BatteryCycleMixin._run_battery_pipeline)

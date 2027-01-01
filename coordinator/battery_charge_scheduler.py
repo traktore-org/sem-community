@@ -1490,9 +1490,14 @@ def _verdict_from_payload(payload: Any) -> Optional[SchedulerDecision]:
         day_deadline = (
             datetime.fromisoformat(str(payload["day_deadline"]))
             if payload.get("day_deadline") else None)
+        # (#1575 r2 review) a target that is no level 0-100 % is a broken
+        # record: restored, it charged to full until the first plan
+        target = _level_or_none(payload.get("target_soc"))
+        if target is None:
+            return None
         return SchedulerDecision(
             state=SchedulerState.SCHEDULED,
-            target_soc=float(payload.get("target_soc", 0.0) or 0.0),
+            target_soc=target,
             deficit_kwh=float(payload.get("deficit_kwh", 0.0) or 0.0),
             charge_power_w=float(
                 payload.get("charge_power_w", 0.0) or 0.0),
