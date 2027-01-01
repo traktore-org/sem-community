@@ -207,6 +207,19 @@ class TestAfterAStop:
         d = _offer(10)
         assert _step(st, ad, d, t, power_w=_MIN_W) is d
 
+    @pytest.mark.parametrize("stop_with", [_idle, _paused])
+    def test_a_car_that_went_off_as_the_offer_came_waits(self, stop_with):
+        """The stop's own exit: the car drew for two cycles after the stop
+        and is off in the cycle the offer returns."""
+        st, ad = ChargeStability(), _Adapter()
+        t = self._stopped_session(st, ad, stop_with)
+        for _ in range(2):
+            _step(st, ad, stop_with(), t, power_w=_MIN_W)
+            t += _STEP_S
+        out = _step(st, ad, _offer(10), t, power_w=0.0)
+        assert out.intent is ChargerIntent.IDLE, out.reason
+        assert out.reason_code == RC.CHARGER_WAIT_STEADY
+
     @pytest.mark.parametrize("mode", ["solar_only", "always_max"])
     def test_after_a_peak_pause_the_restart_waits_in_every_cycle(self, mode):
         st, ad = ChargeStability(), _Adapter()
@@ -346,3 +359,112 @@ class TestWhatDidNotChange:
         assert all(o.intent is ChargerIntent.CHARGE_AT_AMPS for o in outs)
         back = _step(st, ad, _offer(8), t, power_w=_MIN_W)
         assert back.intent is ChargerIntent.CHARGE_AT_AMPS, back.reason
+
+
+# ── On the wire: no stop that was not written before ─────────────────
+
+from .test_1530_charger_timing_pin import (  # noqa: E402
+    CYCLE_S,
+    Chain,
+    _charge as _wire_charge,
+    _idle as _wire_idle,
+)
+from custom_components.solar_energy_management.coordinator.charger_reconciler import (  # noqa: E402
+    ActionKind,
+    ObservedState,
+    desired_from_decision,
+)
+from custom_components.solar_energy_management.devices.base import (  # noqa: E402
+    DeviceState,
+)
+
+
+class _Wire(Chain):
+    """The filter, the real reconciler and the device on one clock, with
+    two things the timing pin's chain leaves out: the adapter's last
+    command changes only when a command is really sent, and the car reads
+    0 W in the cycles named in ``quiet``."""
+
+    def __init__(self, monkeypatch):
+        super().__init__(monkeypatch)
+        self.quiet: set = set()
+        self.n = 0
+        self.answers: list = []
+
+    @property
+    def power_w(self) -> float:
+        if self.n in self.quiet:
+            return 0.0
+        return self.amps * 690.0 if self.relay and self.amps >= 6 else 0.0
+
+    async def cycle(self, decision) -> None:
+        d = self.st.filter(decision, self._view(), self.adapter, now_ts=self.t)
+        desired, amps = desired_from_decision(d)
+        observed = ObservedState(
+            charging=self.power_w > 500, setpoint_a=self.amps,
+            self_charging=False, power_w=self.power_w, enabled=None,
+            enable_controllable=True, contactor_surface=False, connected=True)
+        for a in self.rec.reconcile(desired, amps, observed, self.t,
+                                    safety_stop=False):
+            if a.kind in (ActionKind.START_AND_WRITE, ActionKind.WRITE_CURRENT):
+                await self.dev._set_current(a.amps)
+                if a.kind is ActionKind.START_AND_WRITE:
+                    self.relay = True
+                    self.wire.append((self.t, f"start {a.amps} A"))
+                self.adapter.last_intent = ChargerIntent.CHARGE_AT_AMPS
+            elif a.kind in (ActionKind.DISABLE, ActionKind.PARK_OFF):
+                self.wire.append((self.t, "stop"))
+                self.relay = False
+                self.dev._current_setpoint = 0
+                self.dev._last_write_at = 0.0
+                self.dev.state = DeviceState.IDLE
+                self.adapter.last_intent = ChargerIntent.IDLE
+        self.answers.append(d)
+        self.n += 1
+        self.t += CYCLE_S
+
+
+async def _cloud_then_back(monkeypatch, more_idle, quiet):
+    """A car charging at 10 A, a cloud until the filter answers idle,
+    ``more_idle`` further idle cycles, then the charge decision returns.
+    Returns the wire from the cloud's first cycle, in seconds."""
+    c = _Wire(monkeypatch)
+    await c.run(_wire_charge(10), 600)
+    t0 = c.t
+    while True:
+        await c.cycle(_wire_idle())
+        if c.answers[-1].intent is ChargerIntent.IDLE:
+            break
+    stop_n = c.n - 1
+    c.quiet = {"never": set(),
+               "when the charge returns": {stop_n + more_idle + 1},
+               "from the stop on": set(range(stop_n, stop_n + 400)),
+               }[quiet]
+    for _ in range(more_idle):
+        await c.cycle(_wire_idle())
+    t_back = c.t
+    await c.run(_wire_charge(10), 200)
+    return ([(round(t - t0), w) for t, w in c.wire if t >= t0],
+            round(t_back - t0))
+
+
+@pytest.mark.parametrize("more_idle", range(0, 8))
+@pytest.mark.parametrize("quiet", ["never", "when the charge returns",
+                                   "from the stop on"])
+async def test_the_wait_writes_no_stop_that_was_not_written_before(
+        monkeypatch, more_idle, quiet):
+    """The stops are the ones develop wrote (run side by side in review):
+    one, 230 s into the cloud, when the car still draws on the fourth idle
+    cycle. A car that reads 0 W gets none: the reconciler sends nothing to
+    a car that does not draw."""
+    wire, _back = await _cloud_then_back(monkeypatch, more_idle, quiet)
+    stops = [t for t, w in wire if w == "stop"]
+    stopped = quiet != "from the stop on" and more_idle >= 3
+    assert stops == ([230] if stopped else []), wire
+
+
+@pytest.mark.parametrize("more_idle", range(3, 8))
+async def test_after_a_stop_on_the_wire_the_restart_is_a_start(
+        monkeypatch, more_idle):
+    wire, back = await _cloud_then_back(monkeypatch, more_idle, "never")
+    assert wire == [(230, "stop"), (back + 80, "start 6 A")], wire
