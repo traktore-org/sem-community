@@ -468,3 +468,34 @@ async def test_after_a_stop_on_the_wire_the_restart_is_a_start(
         monkeypatch, more_idle):
     wire, back = await _cloud_then_back(monkeypatch, more_idle, "never")
     assert wire == [(230, "stop"), (back + 80, "start 6 A")], wire
+
+
+async def test_known_a_charge_decision_in_a_0_w_cycle_no_longer_saves_the_stop(
+        monkeypatch):
+    """Accepted, not wanted (review round 3). The filter has stopped, the
+    stop is not on the wire yet. One cycle reads 0 W and the decision in
+    exactly that cycle is a charge; then the car draws and the decisions
+    are idle again; then a steady offer returns. Develop handed that one
+    charge on, which began the stop's four idle cycles again: no stop,
+    the car kept. Now the 0 W cycle is a wait, the reconciler takes the
+    car as stopped, and the next idle cycle with a draw opens the box at
+    once. One stop and a start by the rules. An IDLE decision in the 0 W
+    cycle did the same on develop."""
+    c = _Wire(monkeypatch)
+    await c.run(_wire_charge(10), 600)
+    t0 = c.t
+    while True:
+        await c.cycle(_wire_idle())
+        if c.answers[-1].intent is ChargerIntent.IDLE:
+            break
+    for _ in range(2):
+        await c.cycle(_wire_idle())
+    c.quiet = {c.n}
+    await c.cycle(_wire_charge(10))
+    for _ in range(2):
+        await c.cycle(_wire_idle())
+    t_back = round(c.t - t0)
+    await c.run(_wire_charge(10), 200)
+    wire = [(round(t - t0), w) for t, w in c.wire if t >= t0]
+    assert [w for _, w in wire] == ["stop", "start 6 A"], wire
+    assert wire[1][0] >= t_back + 60
