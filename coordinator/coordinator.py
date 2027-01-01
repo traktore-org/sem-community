@@ -1149,6 +1149,29 @@ def night_tracker_size(coordinator: Any) -> Optional[float]:
         return None
 
 
+def _pack_moves_w(power: Any) -> Optional[float]:
+    """(#1600) The most any one pack moves this cycle, either way, in W; None
+    when one pack's power is no reading. Each pack on its own power (class
+    3): the fleet's charge power is 0 W for a discharging pack, and a pack
+    that charges beside one that discharges cancels out in the fleet sum."""
+    try:
+        units = getattr(power, "batteries", None)
+        if isinstance(units, dict) and units:
+            moves = []
+            for unit in units.values():
+                if getattr(unit, "power_read", False) is not True:
+                    return None
+                moves.append(abs(float(unit.power_w)))
+            return max(moves)
+        if (getattr(power, "battery_power_read", False) is not True
+                or getattr(power, "battery_power_unavailable", False)
+                or getattr(power, "battery_power", None) is None):
+            return None
+        return abs(float(power.battery_power))
+    except (TypeError, ValueError, AttributeError):
+        return None
+
+
 def _open_day_battery_row(tracker: Any) -> Optional[Dict[str, Any]]:
     """(#1599) The battery row the open day gives now, or None: it changes
     when the pack fills or clips by day, and the card must follow."""
@@ -9211,6 +9234,37 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
         except (TypeError, ValueError, AttributeError):
             return None
 
+    def _night_pack_levels(self, power: Any) -> tuple[Any, ...]:
+        """(#1600) Each pack's level and the level it counts full at, for the
+        battery night: ``((soc or None, full), ...)`` in battery order.
+
+        ``full`` is ``full_soc_of`` of the pack's own end-of-charge level
+        (``_charge_end_soc`` on its ``_per_battery_config``, the read Force
+        charge ends from). ``soc`` is None when it is no reading this cycle.
+        Each pack on its own level (class 3): a total would let a pack above
+        its low level hide one below its own. Any doubt gives ``()``, which
+        is no pack at its level: a check must not break the cycle it rides
+        on."""
+        from .battery_night import full_soc_of
+        try:
+            units = getattr(power, "batteries", None)
+            if isinstance(units, dict) and units:
+                count = len(units)
+                return tuple(
+                    ((float(u.soc_pct) if getattr(u, "soc_pct", None) is not None
+                      and getattr(u, "soc_read", None) is not False else None),
+                     full_soc_of(self._charge_end_soc(
+                         self._per_battery_config(i, count))))
+                    for i, u in enumerate(units.values()))
+            read = (getattr(power, "battery_soc_known", True) is not False
+                    and not getattr(power, "battery_soc_unavailable", False))  # DARK-SOC: record — a dark level is no pack at its level
+            soc = getattr(power, "battery_soc", None)
+            return (((float(soc) if read and soc is not None else None),
+                     full_soc_of(self._charge_end_soc(
+                         self._per_battery_config(0, 1)))),)
+        except Exception:  # noqa: BLE001 — no level read is the 99 % rule
+            return ()
+
     def _discharge_end_soc(self, cfg: dict[str, Any]) -> "float | None":
         """(#1358) See ``_discharge_end_reading``."""
         return _discharge_end_reading(self, cfg)
@@ -12289,6 +12343,11 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
                     getattr(power, "grid_export_power", 0.0) or 0.0),
                 measured=not bool(
                     getattr(power, "battery_power_unavailable", False)),
+                pack_moves_w=_pack_moves_w(power),
+                # (#1600) each pack's level against its own end of charge;
+                # asked of the class, and it never raises, so a stand-in
+                # without it gives no pack at its level (99 %, as before)
+                pack_levels=SEMCoordinator._night_pack_levels(self, power),
             ),
         )
         if not in_night and tr.phase == "day" and tr.forecast_kwh is None:
