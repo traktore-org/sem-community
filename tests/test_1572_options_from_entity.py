@@ -15,6 +15,7 @@ import pytest
 from custom_components.solar_energy_management.config_flow import (
     _listed_options,
     _option_field,
+    _option_text,
 )
 
 from .test_1523_options_pages_real import (  # noqa: F401 — fixtures
@@ -266,3 +267,66 @@ async def test_the_add_page_lists_the_selects_of_the_charger_it_found(dialog):
     assert stop[-1]["label"] == f"Off ({NOTE})"
     assert _values(result, "ev_phase_switch_value_1p") == ["1", "3"]
     assert _values(result, "ev_phase_switch_value_3p") == ["1", "3"]
+
+
+# ── review round 2 ───────────────────────────────────────────────────────
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("blank", [" ", "\t", "  "])
+async def test_a_value_of_only_spaces_is_not_marked_and_stays(dialog, blank):
+    """The card does the same: nothing to keep or mark, and a save without
+    a change leaves it as it was."""
+    hass, add = dialog
+    entry = await add(first={**WIRING, "ev_charge_mode_start": blank})
+    _wired(hass)
+    result = await _edit_page(hass, entry)
+    assert _values(result, "ev_charge_mode_start") == ["Eco", "Instant"]
+    result = await _send(hass, result)
+    await _save(hass, result)
+    (card,) = entry.options["ev_chargers"]
+    assert card["ev_charge_mode_start"] == blank
+
+
+def test_option_text_keeps_a_zero_unset_only_for_a_charger():
+    """A charger reads a stored 0 as "no value" and "0" as a value: the page
+    must not turn one into the other. A heat pump contact reads 0 as "0"."""
+    assert _option_text(None) is None
+    assert _option_text(None, zero_unset=True) is None
+    assert _option_text(2) == "2"
+    assert _option_text(0) == "0"
+    assert _option_text(0, zero_unset=True) is None
+    assert _option_text(False, zero_unset=True) is None
+    assert _option_text("0", zero_unset=True) == "0"
+    assert _option_text(3, zero_unset=True) == "3"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("key", ["ev_charge_mode_start", "ev_phase_switch_value_3p"])
+async def test_a_stored_zero_on_a_charger_is_still_no_value_after_a_save(dialog, key):
+    hass, add = dialog
+    entry = await add(first={**WIRING, key: 0})
+    _wired(hass, mode_options=("0", "1"), phase_options=("0", "1", "3"))
+    result = await _edit_page(hass, entry)
+    assert not _fields(result)[key].get("description", {}).get("suggested_value")
+    result = await _send(hass, result)
+    await _save(hass, result)
+    (card,) = entry.options["ev_chargers"]
+    assert not card.get(key), f"a stored 0 became {card.get(key)!r}: SEM would now use it"
+
+
+@pytest.mark.asyncio
+async def test_the_first_heat_pump_reads_each_contacts_own_select(dialog):
+    from .test_1523_options_pages_real import _open, _to
+
+    hass, add = dialog
+    entry = await add()
+    hass.states.async_set("select.hp_contact_1", "0", {"options": ["0", "1"]})
+    hass.states.async_set("select.hp_contact_2", "a", {"options": ["a", "b", "c"]})
+    hass.config_entries.async_update_entry(entry, options={
+        **entry.options, "heat_pump_relay1_entity": "select.hp_contact_1",
+        "heat_pump_relay2_entity": "select.hp_contact_2"})
+    result = await _to(hass, await _open(hass, entry), "heat_pump")
+    assert _values(result, "heat_pump_relay1_on_value") == ["0", "1"]
+    assert _values(result, "heat_pump_relay1_off_value") == ["0", "1"]
+    assert _values(result, "heat_pump_relay2_on_value") == ["a", "b", "c"]
+    assert _values(result, "heat_pump_relay2_off_value") == ["a", "b", "c"]

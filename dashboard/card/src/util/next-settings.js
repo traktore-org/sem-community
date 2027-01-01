@@ -669,10 +669,10 @@ function batteryWiring(o, cur, n = 0, states = null, t = (k) => k) {
     if (o.battery_strategy_control_entity) {
         const sel = o.battery_strategy_control_entity;
         items.push(
-            ['config_strategy_val_active', optionSlot(o, 'battery_strategy_active_value', sel, states, 'api', true)],
-            ['config_strategy_val_idle', optionSlot(o, 'battery_strategy_idle_value', sel, states, 'eco', true)],
-            ['config_strategy_val_selfc', optionSlot(o, 'battery_strategy_self_consume_value', sel, states, 'nom', true)],
-            ['config_strategy_val_off', optionSlot(o, 'battery_strategy_off_value', sel, states, 'idle', true)],
+            ['config_strategy_val_active', optionSlot(o, 'battery_strategy_active_value', sel, states, 'api', 'absent')],
+            ['config_strategy_val_idle', optionSlot(o, 'battery_strategy_idle_value', sel, states, 'eco', 'absent')],
+            ['config_strategy_val_selfc', optionSlot(o, 'battery_strategy_self_consume_value', sel, states, 'nom', 'absent')],
+            ['config_strategy_val_off', optionSlot(o, 'battery_strategy_off_value', sel, states, 'idle', 'absent')],
         );
     }
     items.push(
@@ -682,8 +682,8 @@ function batteryWiring(o, cur, n = 0, states = null, t = (k) => k) {
     if (o.battery_setpoint_model === 'direction_select') {
         items.push(
             e('battery_power_direction_entity'),
-            ['config_direction_val_discharge', optionSlot(o, 'battery_direction_discharge_value', o.battery_power_direction_entity, states, 'discharge', true)],
-            ['config_direction_val_charge', optionSlot(o, 'battery_direction_charge_value', o.battery_power_direction_entity, states, 'charge', true)],
+            ['config_direction_val_discharge', optionSlot(o, 'battery_direction_discharge_value', o.battery_power_direction_entity, states, 'discharge', 'default')],
+            ['config_direction_val_charge', optionSlot(o, 'battery_direction_charge_value', o.battery_power_direction_entity, states, 'charge', 'default')],
         );
     }
     if (o.battery_charge_platform === 'deye') {
@@ -787,7 +787,8 @@ export function optionChoices(listed, current, placeholder = '') {
     const out = [{ value: '', label: placeholder ? `- (${placeholder})` : '-' },
         ...listed.map((v) => ({ value: v, label: v }))];
     const cur = current == null ? '' : String(current);
-    if (cur !== '' && !listed.includes(cur)) out.push({ value: cur, label: cur, goneKey: 'config_option_gone' });
+    // blank or only spaces: nothing to keep or mark (the Configure pages agree)
+    if (cur.trim() !== '' && !listed.includes(cur)) out.push({ value: cur, label: cur, goneKey: 'config_option_gone' });
     return out;
 }
 
@@ -806,14 +807,21 @@ export function optionLabel(o, t) {
 /**
  * (#1572) A setting that holds one option of a select entity: a list of that
  * entity's own options, or the free text it was when the entity lists none.
- * emptyIsDefault: an empty value makes SEM use the placeholder, so the
- * empty entry names it. Otherwise the placeholder is only an example for
- * the text field, and the empty entry is a plain dash.
+ * What an empty value means differs by setting, and the list says it:
+ *   empty 'default': empty and never set both make SEM use the placeholder,
+ *                    so the empty entry names it;
+ *   empty 'absent':  only a setting never set uses the placeholder (the row
+ *                    then shows it); an empty one means SEM has no value;
+ *   otherwise:       the placeholder is only an example for the text field.
+ * In the last two the empty entry is a plain dash.
  */
-function optionSlot(opts, key, entityId, states, placeholder = '', emptyIsDefault = false) {
+function optionSlot(opts, key, entityId, states, placeholder = '', empty = '') {
     const listed = listedOptionsOf(states, entityId);
     if (!listed) return optTextPh(opts, key, placeholder);
-    return optSelect(opts, key, optionChoices(listed, opts ? opts[key] : '', emptyIsDefault ? placeholder : ''), '');
+    if (!opts) return null;
+    const stored = opts[key] == null ? (empty === 'absent' ? placeholder : '') : String(opts[key]);
+    return { option: key, kind: 'select', value: stored,
+        options: optionChoices(listed, stored, empty === 'default' ? placeholder : '') };
 }
 
 /** (#1572) The same for a value in one charger's entry. */

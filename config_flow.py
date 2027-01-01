@@ -502,10 +502,18 @@ async def _option_note(hass: HomeAssistant | None) -> str:
         return _OPTION_NOTE_EN
 
 
-def _option_text(value: Any) -> str | None:
+def _option_text(value: Any, *, zero_unset: bool = False) -> str | None:
     """(#1572) A stored option as the page can show it: a number stored for
-    a phase or contact value made the page refuse every save."""
-    return None if value is None else str(value)
+    a phase or contact value made the page refuse every save.
+
+    zero_unset: a charger reads a stored 0 or False as "no value" (and
+    "0" as text as a value), so the page leaves such a field empty. A heat
+    pump contact reads 0 as "0", so there it is shown."""
+    if value is None:
+        return None
+    if zero_unset and not isinstance(value, str) and not value:
+        return None
+    return str(value)
 
 
 def _listed_options(hass: HomeAssistant | None, entity_id: Any) -> list[str]:
@@ -2544,11 +2552,11 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
                 ),
                 vol.Optional(
                     "ev_charge_mode_start",
-                    description={"suggested_value": _option_text(suggestions.get("ev_charge_mode_start"))},
+                    description={"suggested_value": _option_text(suggestions.get("ev_charge_mode_start"), zero_unset=True)},
                 ): _option_field(getattr(self, "hass", None), suggestions.get("ev_charge_mode_entity"), suggestions.get("ev_charge_mode_start"), note),
                 vol.Optional(
                     "ev_charge_mode_stop",
-                    description={"suggested_value": _option_text(suggestions.get("ev_charge_mode_stop"))},
+                    description={"suggested_value": _option_text(suggestions.get("ev_charge_mode_stop"), zero_unset=True)},
                 ): _option_field(getattr(self, "hass", None), suggestions.get("ev_charge_mode_entity"), suggestions.get("ev_charge_mode_stop"), note),
                 # (#804 Phase A) The entity that PERFORMS a 1/3-phase switch
                 # when the hardware has one (go-e's psm select, KEBA
@@ -2582,11 +2590,11 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
                 ): selector.BooleanSelector(),
                 vol.Optional(
                     "ev_phase_switch_value_1p",
-                    description={"suggested_value": _option_text(suggestions.get("ev_phase_switch_value_1p"))},
+                    description={"suggested_value": _option_text(suggestions.get("ev_phase_switch_value_1p"), zero_unset=True)},
                 ): _option_field(getattr(self, "hass", None), suggestions.get("ev_phase_switch_entity"), suggestions.get("ev_phase_switch_value_1p"), note),
                 vol.Optional(
                     "ev_phase_switch_value_3p",
-                    description={"suggested_value": _option_text(suggestions.get("ev_phase_switch_value_3p"))},
+                    description={"suggested_value": _option_text(suggestions.get("ev_phase_switch_value_3p"), zero_unset=True)},
                 ): _option_field(getattr(self, "hass", None), suggestions.get("ev_phase_switch_entity"), suggestions.get("ev_phase_switch_value_3p"), note),
                 # #604: ONE priority axis — the unified device-priority list
                 # (#576). Shed order under peak is the reverse list walk
@@ -2783,11 +2791,11 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
                 ),
                 vol.Optional(
                     "ev_charge_mode_start",
-                    description={"suggested_value": _option_text(charger.get("ev_charge_mode_start"))},
+                    description={"suggested_value": _option_text(charger.get("ev_charge_mode_start"), zero_unset=True)},
                 ): _option_field(getattr(self, "hass", None), charger.get("ev_charge_mode_entity"), charger.get("ev_charge_mode_start"), note),
                 vol.Optional(
                     "ev_charge_mode_stop",
-                    description={"suggested_value": _option_text(charger.get("ev_charge_mode_stop"))},
+                    description={"suggested_value": _option_text(charger.get("ev_charge_mode_stop"), zero_unset=True)},
                 ): _option_field(getattr(self, "hass", None), charger.get("ev_charge_mode_entity"), charger.get("ev_charge_mode_stop"), note),
                 # (#804 Phase A) See async_step_ev_charger_add for the why.
                 vol.Optional(
@@ -2809,11 +2817,11 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
                 ): selector.BooleanSelector(),
                 vol.Optional(
                     "ev_phase_switch_value_1p",
-                    description={"suggested_value": _option_text(charger.get("ev_phase_switch_value_1p"))},
+                    description={"suggested_value": _option_text(charger.get("ev_phase_switch_value_1p"), zero_unset=True)},
                 ): _option_field(getattr(self, "hass", None), charger.get("ev_phase_switch_entity"), charger.get("ev_phase_switch_value_1p"), note),
                 vol.Optional(
                     "ev_phase_switch_value_3p",
-                    description={"suggested_value": _option_text(charger.get("ev_phase_switch_value_3p"))},
+                    description={"suggested_value": _option_text(charger.get("ev_phase_switch_value_3p"), zero_unset=True)},
                 ): _option_field(getattr(self, "hass", None), charger.get("ev_phase_switch_entity"), charger.get("ev_phase_switch_value_3p"), note),
                 # #604: ONE priority axis — the unified device-priority list
                 # (#576). Lower number = charges first on surplus; shed

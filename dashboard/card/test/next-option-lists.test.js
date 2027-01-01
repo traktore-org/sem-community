@@ -122,13 +122,14 @@ test('the dropdown shows the mark too, not only the closed row', () => {
 });
 
 test('the empty entry names a value only where empty means that value', () => {
-    // battery: an empty strategy value makes SEM use its own name for it
-    let st = { 'select.mode': sel(['api', 'eco']) };
-    let s = pick(slots({ battery_strategy_control_entity: 'select.mode' }, st), 'battery_strategy_idle_value');
-    assert.equal(selectChoices(s, t)[0].label, '- (eco)');
-    st = { 'select.dir': sel(['charge', 'discharge']) };
-    s = pick(slots({ battery_setpoint_model: 'direction_select', battery_power_direction_entity: 'select.dir' }, st), 'battery_direction_charge_value');
-    assert.equal(selectChoices(s, t)[0].label, '- (charge)');
+    // a direction value: empty and never set both make SEM use its own word
+    let st = { 'select.dir': sel(['charge', 'discharge']) };
+    const dir = { battery_setpoint_model: 'direction_select', battery_power_direction_entity: 'select.dir' };
+    for (const [key, word] of [['battery_direction_charge_value', 'charge'], ['battery_direction_discharge_value', 'discharge']]) {
+        const s = pick(slots(dir, st), key);
+        assert.equal(selectChoices(s, t)[0].label, `- (${word})`, key);
+        assert.equal(s.value, '', key);
+    }
     // charger: empty means SEM writes no mode; "On / 2" was only an example
     st = { 'select.mode': sel(['Eco', 'Instant']), 'select.ph': sel(['1', '3']) };
     const list = slots({ ev_chargers: [{ id: 'wb2', ev_charge_mode_entity: 'select.mode', ev_phase_switch_entity: 'select.ph' }] }, st);
@@ -136,12 +137,62 @@ test('the empty entry names a value only where empty means that value', () => {
     assert.equal(selectChoices(pick(list, 'ev_phase_switch_value_1p'), t)[0].label, '-');
     // heat pump: an empty contact value is no default either
     st = { 'select.sg': sel(['0', '1', '2']) };
-    s = pick(slots({ heat_pump_enabled: true, heat_pump_relay1_entity: 'select.sg' }, st), 'heat_pump_relay1_on_value');
+    const s = pick(slots({ heat_pump_enabled: true, heat_pump_relay1_entity: 'select.sg' }, st), 'heat_pump_relay1_on_value');
     assert.equal(selectChoices(s, t)[0].label, '-');
     // the text fallback keeps the example as its hint
-    s = pick(slots({ ev_chargers: [{ id: 'wb2', ev_charge_mode_entity: 'select.none' }] }, {}), 'ev_charge_mode_start');
-    assert.equal(s.kind, 'text');
-    assert.equal(s.placeholder, 'On / 2');
+    const txt = pick(slots({ ev_chargers: [{ id: 'wb2', ev_charge_mode_entity: 'select.none' }] }, {}), 'ev_charge_mode_start');
+    assert.equal(txt.kind, 'text');
+    assert.equal(txt.placeholder, 'On / 2');
+});
+
+// ── review round 2 ──────────────────────────────────────────────────────
+
+const STRATEGY = [['battery_strategy_active_value', 'api'], ['battery_strategy_idle_value', 'eco'],
+    ['battery_strategy_self_consume_value', 'nom'], ['battery_strategy_off_value', 'idle']];
+
+test('a strategy value never set shows the name SEM uses; an empty one is no value', () => {
+    // SEM reads a strategy value never set as its own name, and an EMPTY one as
+    // "no value" (it then sends nothing). The list must not call the two the same.
+    const st = { 'select.mode': sel(['api', 'eco', 'nom', 'idle']) };
+    for (const [key, word] of STRATEGY) {
+        let s = pick(slots({ battery_strategy_control_entity: 'select.mode' }, st), key);
+        assert.equal(s.value, word, `${key}: never set reads as SEM's own name`);
+        assert.equal(selectChoices(s, t)[0].label, '-', `${key}: the empty entry promises no name`);
+        assert.equal(slotText(s, t), word, key);
+        s = pick(slots({ battery_strategy_control_entity: 'select.mode', [key]: '' }, st), key);
+        assert.equal(s.value, '', `${key}: an empty value stays empty`);
+    }
+});
+
+test('a strategy value never set whose name the select lacks is marked', () => {
+    const st = { 'select.mode': sel(['Auto', 'Manual']) };
+    const s = pick(slots({ battery_strategy_control_entity: 'select.mode' }, st), 'battery_strategy_idle_value');
+    assert.deepEqual(s.options.map((x) => x.value), ['', 'Auto', 'Manual', 'eco']);
+    assert.equal(slotText(s, t), 'eco (not an option of this entity)');
+});
+
+test('a value of only spaces is not marked, as on the Configure pages', () => {
+    for (const blank of [' ', '\t', '  ']) {
+        assert.deepEqual(optionChoices(['Eco'], blank).map((o) => o.value), ['', 'Eco'], JSON.stringify(blank));
+    }
+});
+
+const { mount } = await import('./card-harness.js');
+
+test('the System card dialog gets the marked list, and an unchanged OK stages nothing', () => {
+    const el = mount('sem-next-system-card', {});
+    const st = { 'select.mode': sel(['api', 'eco']) };
+    const slot = pick(slots({ battery_strategy_control_entity: 'select.mode', battery_strategy_off_value: 'Idle' }, st), 'battery_strategy_off_value');
+    const spec = el._editSpec(slot, 'Off value', slot.value);
+    assert.equal(spec.kind, 'select');
+    assert.deepEqual(spec.options.map((o) => o.value), ['', 'api', 'eco', 'Idle']);
+    assert.equal(spec.options[3].label, 'Idle (config_option_gone)', 'the harness gives the key as the text');
+    assert.equal(spec.options[1].label, 'api');
+    el._pending = {};
+    spec.onCommit('Idle');
+    assert.deepEqual(el._pending, {}, 'the stored value again: nothing to save');
+    spec.onCommit('eco');
+    assert.equal(Object.values(el._pending)[0].value, 'eco');
 });
 
 test('a value with spaces around it is not the option without them', () => {
