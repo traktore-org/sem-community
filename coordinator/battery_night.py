@@ -40,11 +40,12 @@ values out. No clock, no I/O, no Home Assistant.
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, replace
 from datetime import date
 from typing import Any, Dict, List, Optional, Tuple
 
-from .charge_end import END_MARGIN, charge_end_level
+from .charge_end import END_MARGIN, END_MIN_SOC, charge_end_level
 from .measured_capacity import MIN_SAMPLES, capacity_progress
 
 # A sampling hole longer than this is a gap: nothing is integrated
@@ -95,6 +96,25 @@ def _levels(pack_levels: Any) -> List[Tuple[Optional[float], float]]:
             out.append((None if soc is None else float(soc), float(full)))
         except (TypeError, ValueError):
             continue
+    return out
+
+
+def _shown_levels(stored: Any) -> Dict[int, float]:
+    """(#1601) The stored levels the packs have shown they stop at. A store
+    from before, or a damaged entry: none (the room counts to 100 %)."""
+    out: Dict[int, float] = {}
+    if not isinstance(stored, dict):
+        return out
+    for key, value in stored.items():
+        try:
+            if isinstance(value, bool):
+                continue
+            i, full = int(key), float(value)
+        except (TypeError, ValueError):
+            continue
+        if (i >= 0 and math.isfinite(full)
+                and END_MIN_SOC - END_MARGIN <= full < FULL_SOC):
+            out[i] = full
     return out
 
 
@@ -232,6 +252,11 @@ class BatteryNightTracker:
         self._sealed: List[Dict[str, Any]] = []
         #: (#1540) nights past ``max_nights`` that measured the battery's size
         self._capacity_nights: List[Dict[str, Any]] = []
+        #: (#1601) Per pack, by its place: the full level (``full_soc_of``)
+        #: the pack has shown it stops at (the packs sat there for
+        #: ``FULL_DWELL_S``, ``own_full_now``). Kept across nights and
+        #: restarts; a pack that goes past it loses it. ``shown_top`` reads it.
+        self._shown_full: Dict[int, float] = {}
         self._reset()
 
     def _reset(self) -> None:
@@ -377,6 +402,8 @@ class BatteryNightTracker:
         else:
             self._unmeasured_streak_s = 0.0
             self._last_good = s
+        # (#1601) a pack past its level has not stopped there, night or day
+        self._drop_passed_levels(s.pack_levels)
 
         if self._phase == "night":
             if not in_night:
@@ -495,11 +522,37 @@ class BatteryNightTracker:
         if now - self._own_full_since >= FULL_DWELL_S:
             # this tick's own time is counted by the caller
             self.own_full_now = True
+            self._remember_shown_levels(s.pack_levels)
             self._clipped_s += self._own_clip_pending_s
             self._own_clipped_s += self._own_clip_pending_s
             self._own_clip_pending_s = 0.0
         elif dt > 0:
             self._own_clip_pending_s += dt
+
+    def _remember_shown_levels(self, pack_levels: Any) -> None:
+        """(#1601) The packs have shown they stop at their levels: each pack
+        with a level of its own keeps it. A pack with none keeps what it had
+        (a level that drops out for a cycle is no news)."""
+        for i, (_soc, full) in enumerate(_levels(pack_levels)):
+            if full < FULL_SOC:
+                self._shown_full[i] = full
+
+    def _drop_passed_levels(self, pack_levels: Any) -> None:
+        """(#1601) A pack more than ``END_MARGIN`` above its own end of charge
+        (``past_own_level``) does not stop there: it loses that level."""
+        for i, (soc, full) in enumerate(_levels(pack_levels)):
+            if past_own_level(((soc, full),)):
+                self._shown_full.pop(i, None)
+
+    def shown_top(self, index: int, full: Any) -> bool:
+        """(#1601) Has the pack at ``index`` shown it stops at ``full`` (its
+        full level, ``full_soc_of`` of its end of charge)? A level it has
+        not shown, or one that changed since: no."""
+        try:
+            shown = self._shown_full.get(int(index))
+            return shown is not None and abs(shown - float(full)) < 0.01
+        except (TypeError, ValueError):
+            return False
 
     # ── reads ────────────────────────────────────────────────────
 
@@ -724,6 +777,8 @@ class BatteryNightTracker:
             "full_by_own": self._full_by_own,
             "own_clipped_s": self._own_clipped_s,
             "own_disproved": self._own_disproved,
+            # (#1601) the levels the packs have shown they stop at
+            "shown_full": {str(i): v for i, v in self._shown_full.items()},
             "night_grid_j": self._night_grid_j,
             "day_home_j": self._day_home_j,
             "held_s": self._held_s,
@@ -783,6 +838,7 @@ class BatteryNightTracker:
         # (#1600) A store from before has none: nothing came from a level.
         self._full_by_own = d.get("full_by_own") is True
         self._own_disproved = d.get("own_disproved") is True
+        self._shown_full = _shown_levels(d.get("shown_full"))
         try:
             own_clip = float(d.get("own_clipped_s", 0.0) or 0.0)
         except (TypeError, ValueError):

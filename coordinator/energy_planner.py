@@ -26,6 +26,7 @@ from datetime import datetime, timedelta
 from typing import Any, Optional, cast
 from collections.abc import Callable, Collection
 
+from .charge_end import top_pct_or_full
 from .dear_hold import sun_fits_pack
 from .price_view import day_has_cheaper, price_no_dearer
 from .thin_sun import (blended_price, pack_out_of_the_way, thin_sun_pays,
@@ -182,6 +183,8 @@ class LedgerSlot:
                                     # instantaneous bottleneck, not an average)
     batt_in_kwh: float = 0.0        # pre-charge raising the trajectory (G4 hook)
     cap_kwh: float = 0.0            # (#1377) pack capacity; 0 = unknown, no cap
+    # (#1601) the level, in % of cap_kwh, up to which the pack takes sun
+    sun_top_pct: float = 100.0
     grid_committed_w: float = 0.0   # grid power already allocated here — a
                                     # re-walk must NOT resurrect spent headroom
     # explicit per-slot cap override (compat path); None = derive from peak
@@ -232,7 +235,8 @@ def build_night_ledger(slots: list[Any], *, soc_kwh: float, floor_kwh: float, ma
                        peak_limit_w: float, capacity_kwh: float = 0.0,
                        house_sink_enabled: bool = False, peak_hold: dict[str, Any] | None = None,
                        keep_for_dear: float | None = None,
-                       save_for_dear: Any = None) -> list[Any]:
+                       save_for_dear: Any = None,
+                       sun_top_pct: float = 100.0) -> list[Any]:
     """Walk the night once: home draws the battery down to the sunrise floor
     (bounded by discharge power), the remainder lands on the meter, and the
     grid headroom per slot follows. ``_walk`` re-runs whenever packing
@@ -253,6 +257,10 @@ def build_night_ledger(slots: list[Any], *, soc_kwh: float, floor_kwh: float, ma
     level the walk reached (``sun_fits_pack``). A pack too full feeds the
     house until it has the room, then waits.
 
+    (#1601) ``sun_top_pct``: the level, in % of ``capacity_kwh``, up to
+    which the packs take sun (``coordinator._sun_top_of``, the value the
+    live hold reads). The room for that sun counts up to it, not to 100 %.
+
     (#1506) ``save_for_dear``: the cycle's ``SaveForDear`` when the house
     sink saves a pack that is too small for the dearest hours, else
     ``None``. Each slot asks the live rule (``SaveForDear.saves``) with its
@@ -265,9 +273,11 @@ def build_night_ledger(slots: list[Any], *, soc_kwh: float, floor_kwh: float, ma
     (``import_peak``): a held slot keeps the pack like the house sink."""
     from .sink_verdicts import (house_keeps_pack, keeps_for_dear_hour,
                                 peak_hold_keeps)
+    top_pct = top_pct_or_full(sun_top_pct)
     ledger = sorted(slots, key=lambda s: s.start)
     for s in ledger:
         s.cap_kwh = float(capacity_kwh or 0.0)
+        s.sun_top_pct = top_pct
         cheap = (s.import_cheap if s.cap_override_w is not None
                  else s.level_cheap)
         s.pack_kept = house_keeps_pack(house_sink_enabled, cheap) or bool(
@@ -324,9 +334,12 @@ def _walk(ledger: list[Any], soc_kwh: float, floor_kwh: float, max_discharge_w: 
         _sun = getattr(s, "dear_sun_kwh", None)
         if _sun is not None:
             _cap = float(getattr(s, "cap_kwh", 0.0) or 0.0)
-            # no capacity, no room to read: not kept, as live
+            # no capacity, no room to read: not kept, as live. (#1601) The
+            # room counts up to where the packs stop, as live counts it.
+            _top = _cap * top_pct_or_full(
+                getattr(s, "sun_top_pct", 100.0)) / 100.0
             s.pack_kept = _cap > 0 and sun_fits_pack(
-                _sun, _cap - soc, _cap) is True
+                _sun, _top - soc, _cap) is True
         # Home draws battery first — energy above the floor, power-bounded.
         home_kwh = s.home_w * h / 1000.0
         avail = max(0.0, soc - floor_kwh)

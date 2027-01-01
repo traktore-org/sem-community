@@ -833,6 +833,8 @@ class SolarOnlyMode(ModeStrategy):
             f.battery_charge_w, f.battery_soc,
             f.battery_capacity_kwh, f.forecast_remaining_kwh,
             battery_commanded=bool(getattr(f, "battery_commanded", False)),
+            # (#1601) the need counts up to where the packs stop
+            top_pct=getattr(f, "battery_sun_top_pct", 100.0),
         )
         surplus_w = bare_surplus_w + redirect_w
 

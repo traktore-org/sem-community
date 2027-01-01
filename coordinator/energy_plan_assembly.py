@@ -644,7 +644,9 @@ class EnergyPlanAssemblyMixin(_TypedHost):
                     # is the night AFTER the coming one, so its own sun
                     keep_for_dear=_c._dear_hold_of(self).later_sun_kwh,
                     # (#1506) …and a pack saved for the dearest hours
-                    save_for_dear=_c._plan_save_for_dear(self))
+                    save_for_dear=_c._plan_save_for_dear(self),
+                    # (#1601) the room for that sun, up to where the packs stop
+                    sun_top_pct=_c._sun_top_of(self))
                 plan2 = pack_night(
                     demands2, ledger2, floor_kwh=_floor2,
                     max_discharge_w=_md_w, peak_limit_w=_peak_w)
@@ -1793,7 +1795,10 @@ class EnergyPlanAssemblyMixin(_TypedHost):
                 keep_for_dear=_c._dear_hold_of(self).night_sun_kwh,
                 # (#1506) a pack too small for the dearest hours waits in
                 # the hours the live rule saves it in
-                save_for_dear=_c._plan_save_for_dear(self))
+                save_for_dear=_c._plan_save_for_dear(self),
+                # (#1601) the room for that sun counts up to where the packs
+                # stop, as the live hold counts it
+                sun_top_pct=_c._sun_top_of(self))
             # ── Arbitrage advice (#638, the last string) ────────────────
             # The advisor reads the SAME walked ledger the pack consumes
             # — prices on both horizons, the home's hour-by-hour grid

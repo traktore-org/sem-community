@@ -1054,6 +1054,8 @@ class FleetContext:
     buffer_soc: float = 70.0
     priority_soc: float = 30.0
     battery_capacity_kwh: float = 15.0
+    #: (#1601) the level, in %, up to which the packs take sun
+    battery_sun_top_pct: float = 100.0
 
     battery_assist_max_power_w: float = 4500.0
     """User-configured discharge cap when the battery assists the EV
@@ -1193,6 +1195,9 @@ class FleetCycleState:
     battery_spendable_kwh: float = 0.0
     #: (#878) rides beside the budget it bounds
     dynamic_floor_pct: "Optional[float]" = None
+    #: (#1601) the level, in %, up to which the packs take sun
+    #: (``coordinator._sun_top_of``); 100 is the room counted before
+    battery_sun_top_pct: float = 100.0
     tariff_level: "Optional[str]" = None
     #: (#1417) charger id → its own tariff's level; a charger not here reads
     #: ``tariff_level`` (the house), exactly as before.
