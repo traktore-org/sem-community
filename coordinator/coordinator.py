@@ -9381,9 +9381,15 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
             if isinstance(units, dict) and len(units) > 1:
                 count = len(units)
                 # each pack's own size, as the total level weighs them
-                # (``_soc_by_size``); a size it does not give is unknown
+                # (``_soc_by_size``); a size it does not give is unknown. A
+                # pack whose level is not read is out of the total level:
+                # 100 % for it, so it hides no room in the others
                 return fleet_top_pct([
-                    (_top(i, count), getattr(u, "capacity_kwh", None))
+                    ((_top(i, count)
+                      if getattr(u, "soc_pct", None) is not None
+                      and getattr(u, "soc_read", None) is not False
+                      else 100.0),
+                     getattr(u, "capacity_kwh", None))
                     for i, u in enumerate(units.values())])
             return fleet_top_pct([(_top(0, 1), 1.0)])
         except Exception:  # noqa: BLE001 — no level read is room to 100 %
@@ -14498,8 +14504,6 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
             dynamic_floor_pct=(
                 (getattr(self, "_planning_evidence", None) or {})
                 .get("battery_dynamic_floor_pct")),
-            # (#1601) the level up to which the packs take sun
-            battery_sun_top_pct=_sun_top_of(self),
             battery_priority=battery_priority,
             battery_commanded=self._battery_commanded(),
             curtailment_grant_w=self._absorb_grant_w(power),

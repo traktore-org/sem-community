@@ -270,9 +270,6 @@ def build_charger_view(
         buffer_soc=float(config.get("battery_buffer_soc", 70)),
         priority_soc=float(config.get("battery_priority_soc", 30)),
         battery_capacity_kwh=float(saved_home_size(config, 15)),
-        # (#1601) the battery's need for sun counts up to where it stops
-        battery_sun_top_pct=float(
-            getattr(fleet_state, "battery_sun_top_pct", 100.0) or 100.0),
         battery_assist_max_power_w=float(config.get(
             "battery_assist_max_power",
             config.get("super_charger_power", 4500),

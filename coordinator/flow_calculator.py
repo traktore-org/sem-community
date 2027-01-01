@@ -282,13 +282,8 @@ def battery_redirect_w(
     battery_capacity_kwh: float,
     forecast_remaining_kwh: float,
     battery_commanded: bool = False,
-    top_pct: float = 100.0,
 ) -> float:
     """How much battery charge power can be redirected to EV.
-
-    (#1601) ``top_pct``: the level up to which the packs take sun
-    (``coordinator._sun_top_of``). The battery's need counts up to it, not
-    to 100 %: a pack its inverter stops at 80 % needs nothing past it.
 
     Forecast-aware: if the remaining solar today can still refill the
     battery, divert some of the current battery_charge_w to the EV
@@ -320,14 +315,7 @@ def battery_redirect_w(
     if battery_capacity_kwh <= 0:
         return 0
 
-    from .charge_end import top_pct_or_full
-    top = top_pct_or_full(top_pct)
-    if battery_soc >= top:
-        # (#1601) a pack still taking charge at the level it was seen to
-        # stop at says that is not its top: count to 100 %, so the car does
-        # not take the charge that would show the pack going past it
-        top = 100.0
-    battery_need_kwh = max(0, (top - battery_soc) / 100 * battery_capacity_kwh)
+    battery_need_kwh = max(0, (100 - battery_soc) / 100 * battery_capacity_kwh)
 
     if forecast_remaining_kwh > 0:
         # Forecast available: redirect proportional to excess forecast
@@ -891,8 +879,7 @@ class FlowCalculator:
     def _calculate_battery_redirect(self, battery_charge_w: float,
                                      battery_soc: float,
                                      battery_capacity_kwh: float,
-                                     forecast_remaining_kwh: float,
-                                     top_pct: float = 100.0) -> float:
+                                     forecast_remaining_kwh: float) -> float:
         """Thin wrapper kept for method-call call sites.
 
         Delegates to the module-level free function so the strategy
@@ -902,7 +889,6 @@ class FlowCalculator:
         return battery_redirect_w(
             battery_charge_w, battery_soc,
             battery_capacity_kwh, forecast_remaining_kwh,
-            top_pct=top_pct,
         )
 
     # ``calculate_available_power`` removed in Phase D.2 (#282). Zero
@@ -929,8 +915,6 @@ class FlowCalculator:
         battery_soc: float = 0.0,
         battery_capacity_kwh: float = 15.0,
         forecast_remaining_kwh: float = 0.0,
-        #: (#1601) the level up to which the packs take sun
-        battery_top_pct: float = 100.0,
         battery_auto_start_soc: float = 90.0,
         battery_buffer_soc: float = 70.0,
         #: (#878) None = no budget computed -> buffer alone. Never 0.0.
@@ -1059,7 +1043,6 @@ class FlowCalculator:
             redirect = self._calculate_battery_redirect(
                 power.battery_charge_power, battery_soc,
                 battery_capacity_kwh, forecast_remaining_kwh,
-                top_pct=battery_top_pct,
             )
             net_w = raw_surplus + redirect
             return EVBudget(
@@ -1086,7 +1069,6 @@ class FlowCalculator:
             redirect = self._calculate_battery_redirect(
                 power.battery_charge_power, battery_soc,
                 battery_capacity_kwh, forecast_remaining_kwh,
-                top_pct=battery_top_pct,
             )
             assist = self._calculate_battery_assist_w(
                 power, battery_soc,
@@ -1118,7 +1100,6 @@ class FlowCalculator:
             redirect = self._calculate_battery_redirect(
                 power.battery_charge_power, battery_soc,
                 battery_capacity_kwh, forecast_remaining_kwh,
-                top_pct=battery_top_pct,
             )
             surplus_plus_redirect = raw_surplus + redirect
             net_w = max(min_power_floor_w, surplus_plus_redirect)

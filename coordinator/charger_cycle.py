@@ -440,8 +440,6 @@ class ChargerCycleMixin(_TypedHost):
             battery_soc=power.battery_soc,
             battery_capacity_kwh=battery_capacity,
             forecast_remaining_kwh=forecast_remaining,
-            # (#1601) the battery's need for sun counts up to where it stops
-            battery_top_pct=_c._sun_top_of(self),
             battery_auto_start_soc=self.config.get("battery_auto_start_soc", 90),
             battery_buffer_soc=self.config.get("battery_buffer_soc", 70),
             battery_assist_max_power_w=self.config.get(

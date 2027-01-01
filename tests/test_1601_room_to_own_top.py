@@ -6,8 +6,9 @@ the dear hour (``room = cap * (100 - soc)``) and in the refill budget
 (``dawn_headroom_kwh``). On a two-rate tariff the hold kept the pack through
 cheap hours because the sun "fit"; the pack was full at 80 %, so that sun
 was exported. The same room to 100 % sat in the peak hold's "does the sun
-refill the pack", the morning window's refill check, the card's "full at"
-time and the car's share of the pack's charge.
+refill the pack", the morning window's refill check and the card's "full
+at" time. The car's share of the pack's charge keeps 100 % on purpose: it
+takes charge away from the pack, so a wrong top would never be dropped.
 
 Now all of them read one value, the level up to which the packs take sun
 (``coordinator._sun_top_of``). The level is the pack's own end-of-charge
@@ -22,6 +23,7 @@ from __future__ import annotations
 
 import ast
 import asyncio
+import inspect
 import json
 import pathlib
 from types import SimpleNamespace
@@ -369,6 +371,19 @@ class TestTheCoordinatorsTop:
         top = SEMCoordinator._sun_top_pct(h, _packs(10.0, 5.0), tr)
         assert top == pytest.approx((1000.0 + 450.0) / 15.0)
 
+    def test_a_pack_whose_level_is_not_read_counts_100(self):
+        """It is out of the total level, so its low top must not take the
+        room of the pack that is read."""
+        h, tr = _coord({"number.a": "80", "number.b": "90"},
+                       {_LIST_KEY: ["number.a", "number.b"]},
+                       shown={(0, FULL), (1, 88.0)})
+        power = _packs(10.0, 10.0)
+        power.batteries["b1"].soc_read = False
+        assert SEMCoordinator._sun_top_pct(h, power, tr) == pytest.approx(95.0)
+        power.batteries["b1"].soc_read = True
+        power.batteries["b1"].soc_pct = None
+        assert SEMCoordinator._sun_top_pct(h, power, tr) == pytest.approx(95.0)
+
     def test_sizes_the_packs_do_not_give_take_the_highest_top(self):
         """A size SEM only guesses is no weight: the total level is then a
         plain average, and a doubt never counts less room than before."""
@@ -625,72 +640,12 @@ class TestTheOtherReaders:
         assert _kwh_until_full("x", 10.0, 80.0) is None
         assert _kwh_until_full(70.0, 0.0, 80.0) is None
 
-    def test_the_cars_share_of_the_packs_charge(self):
-        """10 kWh at 75 %, 5 kWh of sun left, 2 kW into the pack: it needs
-        2.5 kWh to 100 % (half the charge may go to the car), 0.5 to 80 %
-        (nine tenths)."""
+    def test_the_cars_share_still_counts_to_100(self):
+        """Left as it was on purpose: the car's share is the one reader that
+        takes charge away from the pack. A wrong top there would keep the
+        pack from ever going past it, so it would never be dropped."""
         assert battery_redirect_w(2000.0, 75.0, 10.0, 5.0) == pytest.approx(1000.0)
-        assert battery_redirect_w(2000.0, 75.0, 10.0, 5.0,
-                                  top_pct=80.0) == pytest.approx(1800.0)
-
-    def test_a_pack_still_charging_at_its_top_keeps_its_charge(self):
-        """At 81 % and still taking 2 kW, the 80 % top is in doubt: the
-        need counts to 100 % again (1.9 kWh), so the car does not take the
-        charge that would show the pack going past its level."""
-        assert battery_redirect_w(2000.0, 81.0, 10.0, 5.0,
-                                  top_pct=80.0) == pytest.approx(
-            battery_redirect_w(2000.0, 81.0, 10.0, 5.0))
-        assert battery_redirect_w(2000.0, 81.0, 10.0, 5.0,
-                                  top_pct=80.0) == pytest.approx(1240.0)
-        # no forecast: the 80 % rule as before
-        assert battery_redirect_w(2000.0, 75.0, 10.0, 0.0, top_pct=70.0) == 0
-        assert battery_redirect_w(2000.0, 85.0, 10.0, 0.0,
-                                  top_pct=70.0) == 2000.0
-
-    def test_the_budget_paths_carry_the_top(self):
-        from custom_components.solar_energy_management.coordinator.build_view import (
-            build_charger_view,
-        )
-        from custom_components.solar_energy_management.coordinator.charger_types import (
-            FleetCycleState,
-        )
-        from custom_components.solar_energy_management.coordinator.flow_calculator import (
-            EVBudgetStrategy, FlowCalculator,
-        )
-        calc = FlowCalculator.__new__(FlowCalculator)
-        low = calc.calculate_canonical_ev_budget(
-            _budget_power(), strategy=EVBudgetStrategy.SOLAR_ONLY,
-            battery_soc=75.0, battery_capacity_kwh=10.0,
-            forecast_remaining_kwh=5.0, battery_top_pct=80.0)
-        old = calc.calculate_canonical_ev_budget(
-            _budget_power(), strategy=EVBudgetStrategy.SOLAR_ONLY,
-            battery_soc=75.0, battery_capacity_kwh=10.0,
-            forecast_remaining_kwh=5.0)
-        assert low.battery_redirect == pytest.approx(1800.0)
-        assert old.battery_redirect == pytest.approx(1000.0)
-        state = FleetCycleState(power=_budget_power(), config={},
-                                battery_sun_top_pct=80.0)
-        assert _fleet_of(build_charger_view, state).battery_sun_top_pct == 80.0
-        state = FleetCycleState(power=_budget_power(), config={})
-        assert _fleet_of(build_charger_view, state).battery_sun_top_pct == 100.0
-
-
-def _budget_power():
-    from custom_components.solar_energy_management.coordinator.types import (
-        PowerReadings,
-    )
-    p = PowerReadings()
-    p.solar_power = 3000.0
-    p.home_consumption_power = 500.0
-    p.battery_power = 2000.0
-    p.battery_charge_power = 2000.0
-    p.grid_export_power = 500.0
-    return p
-
-
-def _fleet_of(build_charger_view, state):
-    return build_charger_view(state, charger_id="c1", charger_cfg={},
-                              mode="solar_only", daily_ev_kwh=0.0).fleet
+        assert "top_pct" not in inspect.signature(battery_redirect_w).parameters
 
 
 # ── 5. The guard: no reader of the room for the sun is left out ────────────
@@ -720,23 +675,8 @@ class TestNoReaderLeftOut:
         calls = _calls("coordinator/analytics_cycle.py", "dawn_headroom_kwh")
         assert calls and all("top_pct" in _kwargs(c) for c in calls)
 
-    def test_the_cars_budget_reads_the_top(self):
-        calls = _calls("coordinator/charger_cycle.py",
-                       "calculate_canonical_ev_budget")
-        assert calls and all("battery_top_pct" in _kwargs(c) for c in calls)
-        calls = _calls("coordinator/decide.py", "_redirect")
-        assert calls and all("top_pct" in _kwargs(c) for c in calls)
-        calls = [c for c in _calls("coordinator/flow_calculator.py",
-                                   "_calculate_battery_redirect")]
-        assert len(calls) == 3
-        assert all("top_pct" in _kwargs(c) for c in calls)
-
     def test_the_walk_never_counts_room_to_the_capacity_again(self):
         """The bug's own line: ``sun_fits_pack(_sun, _cap - soc, _cap)``."""
         for call in _calls("coordinator/energy_planner.py", "sun_fits_pack"):
             room = ast.unparse(call.args[1])
             assert room != "_cap - soc", room
-
-    def test_the_cycle_state_carries_the_top(self):
-        calls = _calls("coordinator/coordinator.py", "FleetCycleState")
-        assert calls and all("battery_sun_top_pct" in _kwargs(c) for c in calls)
