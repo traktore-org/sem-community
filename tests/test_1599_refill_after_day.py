@@ -33,7 +33,8 @@ from custom_components.solar_energy_management.coordinator.battery_night import 
     BatteryNightTracker, Sample,
 )
 from custom_components.solar_energy_management.coordinator.demand_review import (
-    CODE_BATT_NIGHT, CODE_BATT_REFILLED, CODE_BATT_SHORT, review_battery_night,
+    CODE_BATT_CLIPPED, CODE_BATT_NIGHT, CODE_BATT_REFILLED, CODE_BATT_SHORT,
+    review_battery_night,
 )
 
 
@@ -221,7 +222,8 @@ class TestThePromiseSurvivesARestart:
 # The coordinator: what the card gets, cycle by cycle.
 # ---------------------------------------------------------------------------
 
-def _coordinator(night, sun_left=20.0, house_w=500.0):
+def _coordinator(night, sun_left=20.0, house_w=500.0, config=None,
+                 sunrise_h=-1.0, sunset_h=7.0, store=None):
     from custom_components.solar_energy_management.coordinator.coordinator import (
         SEMCoordinator,
     )
@@ -237,14 +239,20 @@ def _coordinator(night, sun_left=20.0, house_w=500.0):
                  "_refresh_demand_review", "_refill_sun_kwh",
                  "_house_kwh_between"):
         setattr(h, name, getattr(SEMCoordinator, name).__get__(h))
-    h.config = {"battery_reserve_soc": 10, "battery_capacity_kwh": 10.0}
+    h.config = {"battery_reserve_soc": 10, "battery_capacity_kwh": 10.0,
+                **(config or {})}
     h.setup_presence = {Module.BATTERY: Presence.PRESENT}
     h.time_manager = SimpleNamespace(
         is_night_mode=lambda: night["on"],
         get_night_window=lambda: ("22:00", "06:00"))
     now = dt_util.now()
-    h._pacing_day_start = lambda: now - timedelta(hours=1)
-    h._pacing_horizon_end = lambda: now + timedelta(hours=7)
+    h.frame_reads = 0
+
+    def _sunrise():
+        h.frame_reads += 1
+        return now + timedelta(hours=sunrise_h)
+    h._pacing_day_start = _sunrise
+    h._pacing_horizon_end = lambda: now + timedelta(hours=sunset_h)
     h._day_home_w_at = lambda _start: (lambda _t: house_w)
     h._forecast_reader = SimpleNamespace(forecast_data=SimpleNamespace(
         available=True, forecast_today_kwh=sun_left + 1.0,
@@ -252,13 +260,13 @@ def _coordinator(night, sun_left=20.0, house_w=500.0):
     h._forecast_tracker = SimpleNamespace(apply_dampening=lambda k: k * 0.5)
     h._demand_outcomes = DemandOutcomeRecorder()
     h._storage = MagicMock()
-    h._storage.get_battery_night_state.return_value = {}
+    h._storage.get_battery_night_state.return_value = store or {}
     h._storage.async_save_energy_throttled = AsyncMock()
 
-    def cycle(s):
+    def cycle(s, export=0.0):
         power = SimpleNamespace(
             battery_soc=s, battery_soc_unavailable=False, battery_power=None,
-            grid_export_power=0.0, battery_power_unavailable=False,
+            grid_export_power=export, battery_power_unavailable=False,
             home_consumption_power=500.0, battery_charge_power=0.0)
         flows = SimpleNamespace(battery_to_home=1000.0, battery_to_ev=0.0,
                                 battery_to_grid=0.0, grid_to_home=0.0)
@@ -318,9 +326,90 @@ class TestTheCardFollowsTheDay:
         night["on"] = True
         assert cycle(70.0)["code"] == CODE_BATT_NIGHT
 
+    def test_the_cars_daily_claim_comes_off_the_sun(self):
+        """The same day with a car that wants 8 kWh: 10 − 3.5 − 8 leaves
+        nothing for the pack, so the sun was never promised to it."""
+        night = {"on": True}
+        h, cycle = _coordinator(night, config={
+            "ev_chargers": [{"id": "c1", "daily_ev_target": 8.0}]})
+        cycle(40.0)
+        h._battery_night._drain_j = 10.0 * 3.6e6
+        night["on"] = False
+        cycle(40.0)
+        assert h._battery_night.current_record()["refill_promised"] is False
+
+    def test_the_house_before_sunrise_draws_from_the_pack(self):
+        """Dawn two hours before sunrise: the house's 1 kWh in those hours
+        comes from the pack, so the sun must fill that too. 10 − 4.5 is
+        short of 5.9; counted from sunrise (10 − 3.5) it was not."""
+        night = {"on": True}
+        h, cycle = _coordinator(night, sunrise_h=2.0, sunset_h=9.0)
+        cycle(40.0)
+        h._battery_night._drain_j = 10.0 * 3.6e6
+        night["on"] = False
+        cycle(40.0)
+        assert h._battery_night.current_record()["refill_promised"] is False
+
+    def test_the_sun_figure_is_worked_out_once_a_day(self):
+        night = {"on": True}
+        h, cycle = _coordinator(night)
+        cycle(40.0)
+        night["on"] = False
+        cycle(40.0)
+        reads = h.frame_reads
+        assert reads == 1
+        for _ in range(5):
+            cycle(50.0)
+        assert h.frame_reads == reads
+
+    def test_clipping_numbers_follow_by_day(self, monkeypatch):
+        """Full and exporting for 2.5 h: the row's hours follow, not only
+        its code (which turns "clipped" at 0.5 h)."""
+        import time as _time
+        clock = {"t": 1_767_200_000.0}
+        monkeypatch.setattr(_time, "time", lambda: clock["t"])
+        night = {"on": True}
+        h, cycle = _coordinator(night)
+        cycle(40.0)
+        h._battery_night._drain_j = 10.0 * 3.6e6
+        night["on"] = False
+        clock["t"] += 60.0
+        cycle(40.0)
+        rows = []
+        for _ in range(150):
+            clock["t"] += 60.0
+            rows.append(cycle(99.5, export=2000.0))
+        assert rows[0]["code"] == CODE_BATT_REFILLED
+        assert rows[-1]["code"] == CODE_BATT_CLIPPED
+        assert rows[-1]["clipped_h"] == pytest.approx(2.5, abs=0.05)
+
+    def test_a_restart_by_day_shows_the_row_at_once(self):
+        """The boot's review runs before the tracker is restored: the first
+        cycle after it must bring the battery row back."""
+        tr, _ = _reporter_night()
+        tr.set_forecast_kwh(20.0, refill_sun_kwh=12.0)
+        night = {"on": False}
+        h, cycle = _coordinator(night, store=tr.to_dict())
+        h._refresh_demand_review()              # the boot's refresh
+        assert "battery" not in (h._demand_review or {})
+        row = cycle(45.0)
+        assert row is not None and row["code"] == CODE_BATT_NIGHT, row
+
+    def test_a_restart_by_night_shows_the_sealed_row_at_once(self):
+        tr, t = _reporter_night()
+        tr.set_forecast_kwh(20.0, refill_sun_kwh=12.0)
+        tr.tick(t + 60.0, False, _s(soc=60.0))
+        tr.tick(t + 120.0, True, _s(soc=60.0))  # sealed
+        tr.start("2027-01-01", outdoor_temp_c=None)
+        night = {"on": True}
+        h, cycle = _coordinator(night, store=tr.to_dict())
+        h._refresh_demand_review()
+        row = cycle(55.0)
+        assert row is not None and row["code"] == CODE_BATT_SHORT, row
+
     def test_refill_sun_after_sunset_is_what_is_left(self):
         """A capture after sunset (a forecast that came late) has no house
-        share left to take, and no sun either."""
+        share left to take, no sun either, and never tomorrow's."""
         from custom_components.solar_energy_management.coordinator.coordinator import (
             SEMCoordinator,
         )
@@ -332,7 +421,8 @@ class TestTheCardFollowsTheDay:
             _forecast_tracker=SimpleNamespace(apply_dampening=lambda k: k),
         )
         h._house_kwh_between = SEMCoordinator._house_kwh_between.__get__(h)
-        fc = SimpleNamespace(forecast_remaining_today_kwh=0.0)
+        fc = SimpleNamespace(forecast_remaining_today_kwh=0.0,
+                             forecast_tomorrow_kwh=30.0)
         assert SEMCoordinator._refill_sun_kwh(h, fc) == pytest.approx(0.0)
 
     def test_no_sun_frame_gives_no_figure(self):

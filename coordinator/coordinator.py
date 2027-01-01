@@ -1149,15 +1149,14 @@ def night_tracker_size(coordinator: Any) -> Optional[float]:
         return None
 
 
-def _open_day_battery_code(tracker: Any) -> Optional[str]:
+def _open_day_battery_row(tracker: Any) -> Optional[Dict[str, Any]]:
     """(#1599) The battery row the open day gives now, or None: it changes
     when the pack fills or clips by day, and the card must follow."""
     from .demand_review import review_battery_night
     try:
-        row = review_battery_night(tracker.current_record())
+        return review_battery_night(tracker.current_record())
     except Exception:  # noqa: BLE001 — a verdict never costs a cycle
         return None
-    return None if row is None else row.get("code")
 
 
 def battery_unseen(coordinator: Any) -> bool:
@@ -10206,21 +10205,24 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
     def _refill_sun_kwh(self, fc: Any) -> Optional[float]:
         """(#1599) The sun the rest of today can put in the pack: the
         forecast left today, dampened as the battery night's forecast is,
-        less the house's expected draw until sunset (``_house_kwh_between``,
-        the profile ``_coming_sun_net_kwh`` reads). Today only: after sunset
-        nothing is left, never tomorrow's. None: no sun frame, or the
-        estimate failed — no promise is made on it."""
+        less the house's expected draw from now until sunset
+        (``_house_kwh_between``, the profile ``_coming_sun_net_kwh`` reads)
+        and less the cars' daily claim (``committed_ev_demand_kwh``, as
+        ``estimate_refill`` counts it). The house's draw before sunrise comes
+        from the pack, so it counts as room the sun must fill too. Today
+        only, never tomorrow's. None: no sun frame, or the estimate failed —
+        no promise is made on it."""
         try:
+            from .refill_estimate import committed_ev_demand_kwh
             sunrise = self._pacing_day_start()
             sunset = self._pacing_horizon_end()
             if sunrise is None or sunset is None or sunset <= sunrise:
                 return None
             left = float(self._forecast_tracker.apply_dampening(float(
                 getattr(fc, "forecast_remaining_today_kwh", 0.0) or 0.0)))
-            now = dt_util.now()
-            if now >= sunset:
-                return left
-            return left - self._house_kwh_between(max(now, sunrise), sunset)
+            cars = committed_ev_demand_kwh(getattr(self, "config", None) or {})
+            return (left - self._house_kwh_between(dt_util.now(), sunset)
+                    - cars)
         except Exception:  # noqa: BLE001 — an estimate that fails promises nothing
             return None
 
@@ -12206,6 +12208,9 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
         if battery_unseen(self):
             return
         tr = getattr(self, "_battery_night", None)
+        # (#1599) Built in this call: the boot's review ran before the tracker
+        # existed, so it has no battery row yet. Refresh once it is restored.
+        built = tr is None
         if tr is None:
             tr = self._battery_night = BatteryNightTracker(
                 # (#1362) the fleet's reserve: the packs' own when they have one
@@ -12247,7 +12252,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
             except Exception:  # noqa: BLE001
                 pass
         phase_before = tr.phase
-        row_before = _open_day_battery_code(tr)
+        row_before = _open_day_battery_row(tr)
         # (#1518) asked when it is used: the size in force now, not the one
         # at the first night of this run
         tr.capacity_kwh = night_tracker_size(self)
@@ -12286,7 +12291,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
                     getattr(power, "battery_power_unavailable", False)),
             ),
         )
-        if not in_night and tr.phase == "day":
+        if not in_night and tr.phase == "day" and tr.forecast_kwh is None:
             # The refill day's promise — dampened, first call wins. After
             # the tick, because the night→day flip happens inside it.
             try:
@@ -12330,7 +12335,8 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
         # (#1599) …and when the open day's row changes: the pack filled or
         # clipped by day. Read at the flip only, the morning row stood until
         # the evening and "full again by" never showed while it was true.
-        if flipped or _open_day_battery_code(tr) != row_before:
+        # And once after a restart, when the tracker is first restored.
+        if flipped or built or _open_day_battery_row(tr) != row_before:
             try:
                 self._refresh_demand_review()
             except Exception:  # noqa: BLE001 — a verdict never costs a cycle

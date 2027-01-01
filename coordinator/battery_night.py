@@ -415,6 +415,11 @@ class BatteryNightTracker:
     def phase(self) -> str:
         return self._phase
 
+    @property
+    def forecast_kwh(self) -> Optional[float]:
+        """The day's captured forecast, None until the first capture."""
+        return self._forecast_kwh
+
     def current_record(self) -> Optional[Dict[str, Any]]:
         """The OPEN record once its night half is complete, else None.
 
