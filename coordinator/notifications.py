@@ -853,8 +853,9 @@ class NotificationManager:
         """Send notification when battery reaches full.
 
         (#1600) ``full_soc`` is where the packs count as full: 99.5 %, or
-        the packs' own end-of-charge level when the user picked it. The
-        notice re-arms 4.5 points under it (95 % for 99.5 %, as before)."""
+        the packs' own level (``battery_night.at_own_full``). A call under
+        it by 4.5 points or more re-arms the notice (95 % for 99.5 %, as
+        before); the coordinator calls only once the packs are full."""
         if soc < full_soc - 4.5:
             self._notified_flags.discard("battery_full")
             return

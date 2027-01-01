@@ -45,7 +45,7 @@ from dataclasses import dataclass, replace
 from datetime import date
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
-from .charge_end import charge_end_level
+from .charge_end import END_MARGIN, charge_end_level
 from .measured_capacity import MIN_SAMPLES, capacity_progress
 
 # A sampling hole longer than this is a gap: nothing is integrated
@@ -57,20 +57,51 @@ MAX_SAMPLE_GAP_S = 300.0
 # practical purpose, full and clipping.
 FULL_SOC = 99.0
 
+# Export above this counts as clipping while the pack is full — below it
+# is metering noise around zero.
+CLIP_EXPORT_W = 50.0
+
+#: (#1600) A pack at its own level that takes no more than this is not
+#: charging: the same watts Force charge's stall reads (#1164,
+#: ``decide_battery.MANUAL_CHARGE_STALL_W``).
+FULL_IDLE_W = 100.0
+
 
 def full_soc_of(end_soc: Any) -> float:
-    """(#1600) The level at which one pack counts as full.
+    """(#1600) The level at which one pack may count as full.
 
     ``end_soc`` is the pack's own end-of-charge level (the entity the user
-    picked, #1166), or ``None``. A pack its inverter stops at 80 % never
-    reached 99 %, so a day that filled it still ended "the promised refill
-    never came". With a level: as far under it as ``FULL_SOC`` sits under
-    100 %, and never above ``FULL_SOC``. Without one, or with a reading that
-    is no level (``charge_end_level``): ``FULL_SOC``, as before."""
+    picked, #1166), or ``None``. With a level: ``END_MARGIN`` under it, as
+    Force charge's stall counts, and never above ``FULL_SOC``. Without one,
+    or with a reading that is no level (``charge_end_level``): ``FULL_SOC``,
+    as before. Under ``FULL_SOC`` the pack is full only as ``at_own_full``
+    says."""
     end = charge_end_level(end_soc)
     if end is None:
         return FULL_SOC
-    return min(FULL_SOC, end - (100.0 - FULL_SOC))
+    return min(FULL_SOC, end - END_MARGIN)
+
+
+def at_own_full(soc: Any, full_soc: float, *, charge_w: Any, export_w: Any,
+                flows_read: bool = True) -> bool:
+    """(#1600) Is the pack full at its own level, under ``FULL_SOC``?
+
+    A pack its inverter stops at 80 % never reached 99 %, so a day that
+    filled it ended "the promised refill never came". But a level picked for
+    the role may stop only a GRID charge (Huawei's grid charge cutoff): Force
+    charge is right with it, and the sun still fills the pack past it. So
+    the level counts only when the pack shows it stopped there: at or above
+    ``full_soc``, it takes at most ``FULL_IDLE_W`` while more than
+    ``CLIP_EXPORT_W`` goes to the grid (a pack that still takes charge would
+    take that power first). ``flows_read``: the watts are a reading."""
+    try:
+        return (flows_read is True
+                and float(full_soc) < FULL_SOC
+                and soc is not None and float(soc) >= float(full_soc)
+                and float(charge_w or 0.0) <= FULL_IDLE_W
+                and float(export_w or 0.0) > CLIP_EXPORT_W)
+    except (TypeError, ValueError):
+        return False
 
 
 def fleet_full_soc(packs: Sequence[Tuple[Any, float]]) -> float:
@@ -99,9 +130,6 @@ def _size_of(size: Any) -> float:
         return 0.0
     return kwh if math.isfinite(kwh) else 0.0
 
-# Export above this counts as clipping while the pack is full — below it
-# is metering noise around zero.
-CLIP_EXPORT_W = 50.0
 
 # Reserve slack: SOC within this of the configured reserve counts as
 # having reached the floor (SOC sensors step in whole percent).
@@ -183,10 +211,10 @@ class BatteryNightTracker:
         # #778 envelope is built from.
         self.capacity_kwh = (None if capacity_kwh is None
                              else float(capacity_kwh))
-        #: (#1600) The total level at which the packs count as full: each
-        #: pack's own end of charge when the user picked it, else
-        #: ``FULL_SOC``. Asked when used, like the size: the coordinator
-        #: sets it before each tick (``fleet_full_soc``).
+        #: (#1600) The total level at which the packs may count as full
+        #: (``at_own_full``): each pack's own end of charge when the user
+        #: picked it, else ``FULL_SOC``. Asked when used, like the size: the
+        #: coordinator sets it before each tick (``fleet_full_soc``).
         self.full_soc = FULL_SOC
         self._sealed: List[Dict[str, Any]] = []
         #: (#1540) nights past ``max_nights`` that measured the battery's size
@@ -279,7 +307,10 @@ class BatteryNightTracker:
         cap, soc = self.capacity_kwh, self._soc_morning
         if refill_sun_kwh is None or cap is None or cap <= 0 or soc is None:
             return None
-        room = cap * max(0.0, self.full_soc - float(soc)) / 100.0
+        # (#1600) Room to 99 % even for a pack with its own lower level: that
+        # level may stop only a grid charge, and a promise too easy to make
+        # would say "never came" about a pack still filling from the sun.
+        room = cap * max(0.0, FULL_SOC - float(soc)) / 100.0
         return float(refill_sun_kwh) >= room
 
     def tick(self, now: float, in_night: bool, s: Sample) -> None:
@@ -300,6 +331,8 @@ class BatteryNightTracker:
             dt = 0.0                    # never integrate across a hole
             self._last_good = None      # …and never hold across one
             self._unmeasured_streak_s = 0.0
+        # (#1600) Are this sample's watts a reading (held ones count)?
+        flows_read = True
         if not s.measured:
             if (self._last_good is not None
                     and self._unmeasured_streak_s + dt <= MAX_SAMPLE_GAP_S):
@@ -313,6 +346,7 @@ class BatteryNightTracker:
             else:
                 self._gap_s += dt
                 dt = 0.0
+                flows_read = False
         else:
             self._unmeasured_streak_s = 0.0
             self._last_good = s
@@ -363,8 +397,12 @@ class BatteryNightTracker:
             return
         if dt > 0:
             self._day_home_j += s.home_w * dt
-        # (#1600) full at the packs' own level, not always 99 %
-        if s.soc_available and s.soc is not None and s.soc >= self.full_soc:
+        # (#1600) full at 99 %, or at the packs' own level once they show
+        # they stopped there
+        if s.soc_available and s.soc is not None and (
+                s.soc >= FULL_SOC or at_own_full(
+                    s.soc, self.full_soc, charge_w=s.battery_charge_w,
+                    export_w=s.export_w, flows_read=flows_read)):
             if self._refill_full_at is None:
                 self._refill_full_at = now
             if dt > 0 and s.export_w > CLIP_EXPORT_W:

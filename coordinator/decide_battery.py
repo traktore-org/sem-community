@@ -37,7 +37,7 @@ from typing import TYPE_CHECKING, Optional, Any, cast
 from collections.abc import Callable
 
 from . import reason_codes as RC
-from .charge_end import END_MIN_SOC, charge_end_level
+from .charge_end import END_MARGIN, END_MIN_SOC, charge_end_level
 from .charger_types import BatteryDecision, BatteryIntent, assist_gate_open, rewrite
 from .peak_guard import cover_for_peak_w
 from .sink_verdicts import (
@@ -341,7 +341,7 @@ MANUAL_CHARGE_STALL_GAP_S = 180.0
 #: end-of-charge level of 80 %, say) never reached the 90 % above, so its
 #: Force charge never ended. When the user has picked that level for the
 #: pack, a stall counts from this many points under it…
-MANUAL_CHARGE_END_MARGIN = 2.0
+MANUAL_CHARGE_END_MARGIN = END_MARGIN
 #: (#1166) …unless the level is below this. No inverter offers an end of
 #: charge that low; such a reading is a wrong entity (a reserve, a floor),
 #: and trusting it would end the charge of a cold pack. 90 % stands then.

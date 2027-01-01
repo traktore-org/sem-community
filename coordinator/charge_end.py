@@ -2,9 +2,10 @@
 
 The user may pick the entity that holds the level where the inverter stops
 charging the pack (one per battery; the coordinator's ``_charge_end_soc``
-reads it). SEM only reads it. Force charge ends from it (#1166), and the battery night counts
-the pack full at it (#1600). Both ask here whether a reading is a level at
-all, so the two can never disagree on which readings count.
+reads it). SEM only reads it. Force charge ends from it (#1166), and the
+battery night counts the pack full at it (#1600). Both ask here whether a
+reading is a level at all, and how far under it a stopped pack reads, so
+the two never disagree.
 
 Pure: no Home Assistant import.
 """
@@ -16,6 +17,10 @@ from typing import Any, Optional
 #: No inverter offers an end of charge below this. Such a reading is a wrong
 #: entity (a reserve, a floor), and it is not used.
 END_MIN_SOC = 50.0
+
+#: A pack its inverter stops at its level reads up to this many points under
+#: it (whole-percent sensors, a BMS that stops a little early).
+END_MARGIN = 2.0
 
 
 def charge_end_level(end_soc: Any) -> Optional[float]:

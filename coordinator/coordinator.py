@@ -12511,14 +12511,20 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
             )
 
         try:
-            # (#1600) A pack its inverter stops at 80 % is full there: the
-            # same level the battery night counts full at. No level: 99.5 %.
-            from .battery_night import FULL_SOC as _NIGHT_FULL
+            # (#1600) A pack its inverter stops at 80 % is full there once it
+            # shows it stopped: the battery night's own check. Else 99.5 %.
+            from .battery_night import at_own_full
             _full = SEMCoordinator._night_full_soc(self, power)
-            _notice_at = 99.5 if _full >= _NIGHT_FULL else _full
-            if power.battery_soc >= _notice_at:
+            _own = at_own_full(
+                power.battery_soc, _full,
+                charge_w=getattr(power, "battery_charge_power", 0.0),
+                export_w=getattr(power, "grid_export_power", 0.0),
+                flows_read=not bool(
+                    getattr(power, "battery_power_unavailable", False)))
+            if power.battery_soc >= 99.5 or _own:
                 await self._notification_manager.notify_battery_full(
-                    power.battery_soc, full_soc=_notice_at)
+                    power.battery_soc,
+                    full_soc=min(99.5, _full) if _own else 99.5)
 
             peak_pct = performance.current_vs_peak_percentage if hasattr(performance, 'current_vs_peak_percentage') else 0
             if peak_pct > 90:
