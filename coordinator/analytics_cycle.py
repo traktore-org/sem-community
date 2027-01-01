@@ -1327,7 +1327,11 @@ class AnalyticsCycleMixin(_TypedHost):
             """Round for publication, preserving an honest None."""
             return None if value is None else round(float(value), digits)
 
-        from .measured_capacity import measured_capacity, capacity_progress
+        from .measured_capacity import (
+            budget_size,
+            capacity_progress,
+            measured_capacity,
+        )
 
         tracker = getattr(self, "_battery_night", None)
         cap = None
@@ -1390,7 +1394,8 @@ class AnalyticsCycleMixin(_TypedHost):
         except (AttributeError, TypeError):
             sealed = []
 
-        usable_kwh = cap.usable_kwh if cap is not None else _c._f_or_none(nameplate)
+        # (#1578) never above the saved size: see budget_size
+        usable_kwh = budget_size(cap, nameplate)
         need_kwh = expected_overnight_need(sealed)
         # (#925 audit, then SEEN on .175 07.09) `battery_soc` is 0.0 by
         # dataclass default and never None — the twin flag is the only way

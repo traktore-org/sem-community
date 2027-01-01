@@ -70,6 +70,10 @@ FULL_IDLE_W = 100.0
 #: catch up with the power sensor, either way: the gap limit above.
 MOVING_GRACE_S = MAX_SAMPLE_GAP_S
 
+#: (#1578) …and after that, until the level's first step, at most this long:
+#: a level that reaches SEM later still brings the run's own fall.
+LATE_STEP_S = 3 * MAX_SAMPLE_GAP_S
+
 #: (#1600) …for this long, as the stall waits (``MANUAL_CHARGE_STALL_S``):
 #: the grid meter and the battery sensor update at different speeds, so one
 #: sample of "idle while power goes out" is no proof.
@@ -309,7 +313,9 @@ class BatteryNightTracker:
         #: when the pack last moved, and the level fall seen at rest since
         #: (time, points) within ``MOVING_GRACE_S``: the two sensors may lag
         self._moving_at: Optional[float] = None
-        self._rest_fall: List[Tuple[float, float]] = []
+        self._rest_fall: List[Tuple[float, float, float, float]] = []
+        #: after a run, still waiting for the level's first step
+        self._late_open = False
         #: since the last level reading: moving / rest / mixed, and the
         #: energy out and in of its moving cycles (a restart starts anew)
         self._span_kind: Optional[str] = None
@@ -520,10 +526,12 @@ class BatteryNightTracker:
         a run is compared across, so a dropout never takes a step alone.
 
         The level sensor and the power sensor may not update together. So
-        the level keeps counting for ``MOVING_GRACE_S`` after the pack stops,
-        and a fall seen in the ``MOVING_GRACE_S`` at rest before it moves
-        joins it. Both add a little rest, which reads the pack small, never
-        big.
+        rest stretches keep joining the run for ``MOVING_GRACE_S`` after the
+        pack stops, and after that until the first level step, up to
+        ``LATE_STEP_S``; rest stretches in the ``MOVING_GRACE_S`` before it
+        moves join it too. A stretch joins with its energy, so a pack that
+        feeds the house under ``FULL_IDLE_W`` reads right; only the pack's
+        own use at rest reads it a little small, never big.
         """
         if dt <= 0 or flows != "measured":
             kind = "mixed"
@@ -534,15 +542,14 @@ class BatteryNightTracker:
                      + s.battery_to_grid_w)
             discharge_w = (out_w if s.battery_discharge_w is None
                            else s.battery_discharge_w)
-            if max(discharge_w, s.battery_charge_w) > FULL_IDLE_W:
-                kind = "moving"
-                self._span_out_j += out_w * dt
-                self._span_in_j += s.battery_charge_w * dt
-            else:
-                kind = "rest"
+            kind = ("moving" if max(discharge_w, s.battery_charge_w)
+                    > FULL_IDLE_W else "rest")
+            self._span_out_j += out_w * dt
+            self._span_in_j += s.battery_charge_w * dt
         was = self._span_kind
         self._span_kind = kind if was in (None, kind) else "mixed"
-        if not s.soc_available or s.soc is None:
+        if (not s.soc_available or s.soc is None
+                or not math.isfinite(float(s.soc))):
             return
         soc = float(s.soc)
         last, self._last_soc = self._last_soc, soc
@@ -552,23 +559,35 @@ class BatteryNightTracker:
             return
         fall = last - soc
         if kind == "moving":
-            self._moving_soc += fall + sum(
-                f for t, f in self._rest_fall if now - t <= MOVING_GRACE_S)
+            before = [r for r in self._rest_fall
+                      if now - r[0] <= MOVING_GRACE_S]
             self._rest_fall = []
-            self._moving_out_j += out_j
-            self._moving_in_j += in_j
+            self._moving_join(fall + sum(r[1] for r in before),
+                              out_j + sum(r[2] for r in before),
+                              in_j + sum(r[3] for r in before))
             self._moving_at = now
-        elif kind == "rest" and (self._moving_at is not None
-                                 and now - self._moving_at <= MOVING_GRACE_S):
-            self._moving_soc += fall
-        elif kind == "rest":
-            self._moving_at = None
-            if fall:
-                self._rest_fall = [(t, f) for t, f in self._rest_fall
-                                   if now - t <= MOVING_GRACE_S]
-                self._rest_fall.append((now, fall))
-        else:
+            self._late_open = True
+            return
+        if kind != "rest":
             self._rest_fall = []
+            return
+        age = None if self._moving_at is None else now - self._moving_at
+        if age is not None and (age <= MOVING_GRACE_S or (
+                self._late_open and age <= LATE_STEP_S)):
+            self._moving_join(fall, out_j, in_j)
+            if age > MOVING_GRACE_S and fall:
+                self._late_open = False
+            return
+        self._moving_at = None
+        self._rest_fall = [r for r in self._rest_fall
+                           if now - r[0] <= MOVING_GRACE_S]
+        self._rest_fall.append((now, fall, out_j, in_j))
+
+    def _moving_join(self, fall: float, out_j: float, in_j: float) -> None:
+        """(#1578) A stretch's level fall and energy join the size's count."""
+        self._moving_soc += fall
+        self._moving_out_j += out_j
+        self._moving_in_j += in_j
 
     def _own_full_off(self) -> None:
         """(#1600) The packs are not (or no longer) full at their level."""

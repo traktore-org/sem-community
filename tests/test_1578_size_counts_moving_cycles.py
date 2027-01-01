@@ -135,7 +135,7 @@ class TestRestDoesNotShrinkThePack:
     def test_the_record_says_what_it_counted(self):
         rec = _nights(13.0, n=1, active_h=2.5)[0]
         assert rec["moving_out_kwh"] == pytest.approx(0.7 * 2.5, rel=0.01)
-        assert rec["moving_in_kwh"] == 0.0           # +15 W at rest left out
+        assert rec["moving_in_kwh"] < 0.01           # +15 W at rest left out
         assert rec["charge_kwh"] > 0.15              # the old sum kept it
         span = rec["soc_start"] - rec["soc_morning"]
         assert 0 < rec["moving_soc_pct"] < span - 3.0
@@ -242,7 +242,7 @@ class TestCyclesLeftOut:
 
 
 def _profile_night(tr, day, watts, hours, *, soc_lag_s=0.0, power_lag_s=0.0,
-                   soc=90.0):
+                   soc=90.0, soc_every_s=None):
     """A night from ``watts(h)`` (W to the house, < 0 = charge). The level
     and the power may each reach SEM late, by their own lag."""
     pack = Pack(soc)
@@ -260,6 +260,9 @@ def _profile_night(tr, day, watts, hours, *, soc_lag_s=0.0, power_lag_s=0.0,
         socs.append(pack.soc)
         pw.append(w)
         level = socs[max(0, len(socs) - 1 - int(soc_lag_s / STEP_S))]
+        if soc_every_s:                      # the value shown stays put
+            every = int(soc_every_s / STEP_S)
+            level = socs[(len(socs) - 1) // every * every]
         seen = pw[max(0, len(pw) - 1 - int(power_lag_s / STEP_S))]
         tr.tick(t, True, Sample(
             battery_to_home_w=max(seen, 0.0),
@@ -296,6 +299,90 @@ class TestSensorsThatLag:
         assert m is not None
         assert m.usable_kwh <= DELIVERED_PER_100 * 1.04, m
         assert m.usable_kwh >= DELIVERED_PER_100 * 0.85, m
+
+
+    @pytest.mark.parametrize("lag_s", [360.0, 420.0])
+    def test_a_level_later_than_five_minutes(self, lag_s):
+        """Second review: the run's own fall arrived after the window."""
+        tr = BatteryNightTracker(reserve_soc=10.0, capacity_kwh=PACK_KWH)
+        recs = [_profile_night(tr, d, _bursts(5, 15, 1500.0), 10.0,
+                               soc_lag_s=lag_s)
+                for d in range(1, MIN_SAMPLES + 1)]
+        m = measured_capacity(recs)
+        assert m is not None
+        assert m.usable_kwh <= DELIVERED_PER_100 * 1.06, m
+
+    def test_a_level_refreshed_every_fifteen_minutes(self):
+        """A cloud level: the same value until it jumps, 900 s apart."""
+        tr = BatteryNightTracker(reserve_soc=10.0, capacity_kwh=PACK_KWH)
+        recs = [_profile_night(tr, d, _bursts(5, 15, 1500.0), 10.0,
+                               soc_every_s=900.0)
+                for d in range(1, MIN_SAMPLES + 1)]
+        m = measured_capacity(recs)
+        assert m is None or m.usable_kwh <= DELIVERED_PER_100 * 1.06, m
+
+
+class TestTheBudgetNeverSpendsAboveTheSavedSize:
+    """Later still (10 minutes, in short bursts) the level can read the pack
+    big. The budget then keeps the saved size: this reader is there to find
+    a pack that gives less, never to spend more."""
+
+    def test_a_late_level_reads_big_but_the_budget_keeps_the_saved_size(self):
+        from custom_components.solar_energy_management.coordinator.measured_capacity import (  # noqa: E501
+            budget_size,
+        )
+        tr = BatteryNightTracker(reserve_soc=10.0, capacity_kwh=PACK_KWH)
+        recs = [_profile_night(tr, d, _bursts(5, 15, 1500.0), 10.0,
+                               soc_lag_s=600.0)
+                for d in range(1, MIN_SAMPLES + 1)]
+        m = measured_capacity(recs)
+        assert m is not None and m.usable_kwh > PACK_KWH     # the limit
+        assert budget_size(m, PACK_KWH) == PACK_KWH
+
+    @pytest.mark.parametrize("saved,measured,want", [
+        (10.0, 5.05, 5.05), (10.0, 8.8, 8.8), (10.0, 12.0, 10.0),
+        (None, 8.8, 8.8), (0.0, 8.8, 8.8), ("x", 8.8, 8.8),
+        (10.0, None, 10.0), (None, None, None), (float("nan"), None, None),
+    ])
+    def test_budget_size(self, saved, measured, want):
+        from custom_components.solar_energy_management.coordinator.measured_capacity import (  # noqa: E501
+            MeasuredCapacity,
+            budget_size,
+        )
+        cap = None if measured is None else MeasuredCapacity(
+            kwh_per_pct=measured / 100.0, usable_kwh=measured, samples=5,
+            reason="")
+        assert budget_size(cap, saved) == want
+
+    def test_the_budget_reads_it(self):
+        import ast
+        import pathlib
+
+        src = (pathlib.Path(__file__).resolve().parents[1]
+               / "coordinator" / "analytics_cycle.py").read_text()
+        tree = ast.parse(src)
+        sets = [n for n in ast.walk(tree) if isinstance(n, ast.Assign)
+                and any(getattr(t, "id", None) == "usable_kwh"
+                        for t in n.targets)]
+        assert len(sets) == 1
+        call = sets[0].value
+        assert isinstance(call, ast.Call) and call.func.id == "budget_size"
+
+
+class TestLoadNearTheLine:
+    def test_a_house_at_90_to_110_watts_reads_right(self):
+        """Second review: rest cycles that feed the house joined a run with
+        their fall but not their energy, and read a pack half its size."""
+        def watts(h):
+            if h < 2.0:
+                return 700.0
+            return 110.0 if int(h * 30) % 2 else 90.0     # 2 min each
+        tr = BatteryNightTracker(reserve_soc=10.0, capacity_kwh=PACK_KWH)
+        recs = [_profile_night(tr, d, watts, 14.0)
+                for d in range(1, MIN_SAMPLES + 1)]
+        m = measured_capacity(recs)
+        assert m is not None
+        assert m.usable_kwh == pytest.approx(DELIVERED_PER_100, rel=0.06), m
 
 
 class TestChargeAtNight:
