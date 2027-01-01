@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 # [Unreleased]
 
 - 🐛 **The forecast card shows its real day count while the battery learns** (#1569). It showed 0 of 7 days. Thanks to bjasiewicz.
+- 🐛 **A car starts only after the start delay, at its lowest current** (#1596). A running car is kept at its lowest current, then ramped up.
 
 # [2.4.1-beta.2] — 01.01.2027
 

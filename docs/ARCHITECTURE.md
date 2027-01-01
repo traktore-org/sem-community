@@ -359,7 +359,7 @@ The total from "the decision changes" to "the write leaves", at a 10 s cycle. `t
 
 | Case | Sun modes | Other modes | A relay adds |
 |---|---|---|---|
-| Start | 60 s, at the minimum current; at once after two or more idle cycles (see below) | at once | not before 300 s after SEM opened it (overlaps, not added) |
+| Start | 60 s, at the minimum current; after idle cycles the median comes first: 70 s after two, 80 s after three or more (see below) | at once | not before 300 s after SEM opened it (overlaps, not added) |
 | Stop | 230 s for a passing cloud (20 s median + 180 s + 30 s); 100 s with the sun gone (20 s + 50 s + 30 s) | 30 s | not before 120 s after SEM closed it (overlaps) |
 | Stop, a demand (`DISABLE`, a safety stop) | at once | at once | nothing |
 | Step up | first 2 A after 20 s, then 2 A every 30 s | at once | nothing |
@@ -378,7 +378,11 @@ Two phase switches are at least 120 s apart, automatic ones 1800 s, after 300 s 
 - It ends at once on Off, a skip, another mode or target, full power, a reached target, no car, or a battery that feeds the car. A peak limit, the phase guard and a yield act as always.
 - A saved session without the wait's fields (an older SEM) is not held.
 
-**Known, not changed:** after two or more idle cycles the median still reads "idle". The filter then passes a returning charge decision through, so the 60 s start delay is skipped and the car starts at the decided current. The timing test names it.
+**A start after idle cycles (#1596).** After idle cycles the median still reads "idle": for one cycle after two idle cycles, for two cycles after three or more. In those cycles the filter hands on a wait, not the returning charge decision. Then the 60 s start delay runs and the car starts at the minimum current. Before #1596 the decision went through as it came: a start at once, at the decided current. The timing test names it. Three cases are not a wait:
+
+- A car that draws is not started. It is kept for that cycle at the minimum current (or the floor it showed, never above a limit's cap), so a charge that returns before the stop is written (the fourth idle cycle) keeps the car running. The keep does not make the session this filter's own: the next idle decision passes as idle. Once the median agrees, the current ramps up from the kept one (2 A a step: 16 A again after about 150 s). By night the plan's current goes out as decided. Before #1596 the car got the decided current at once.
+- A car that stopped drawing by itself while SEM's charge command stood was never stopped by SEM. A returning charge decision reaches it after the median alone (20 s), at the minimum current.
+- Known: a charge decision in a cycle where a running car reads 0 W is a wait. If SEM's stop was on its way, the next idle cycle with a draw opens the box at once (`test_1596`, "known").
 
 ### Why a command changed: one record (#1530)
 
