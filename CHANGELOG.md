@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 # [Unreleased]
 
+- 🐛 **The diagnostics file now carries the battery's night plan** (#1575). It shows the target, the reason, the start level and whether a charge is open.
 - 🐛 **The forecast card shows its real day count while the battery learns** (#1569). It showed 0 of 7 days. Thanks to bjasiewicz.
 - 🐛 **A car starts only after the start delay, at its lowest current** (#1596). A running car is kept at its lowest current, then ramped up.
 - ✨ **A car at the peak limit pauses once the 15 minutes have no room left** (#1568). A load switching on and off delayed the pause.
