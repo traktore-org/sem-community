@@ -91,6 +91,18 @@ def test_sixteen_settings_are_gone_and_none_is_named_twice():
     assert set(gone) == set(CHANGED)
 
 
+def test_the_tools_read_none_of_them():
+    """The score's stand-in for the load manager read a stored peak margin
+    the live one no longer reads (#1614 met #1528)."""
+    files = sorted((_ROOT / "tools").rglob("*.py"))
+    assert files
+    for path in files:
+        text = path.read_text()
+        for key in removed_settings():
+            assert f'"{key}"' not in text and f"'{key}'" not in text, (
+                path.name, key)
+
+
 def test_the_user_doc_lists_each_one_with_the_value_sem_uses():
     page = (_ROOT / "docs" / "TROUBLESHOOTING.md").read_text(encoding="utf-8")
     section = page.split("**Removed in 2.5.**")[1].split("**Removed in 2.4.**")[0]
