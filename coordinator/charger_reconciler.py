@@ -503,6 +503,15 @@ class ChargerReconciler:
         # brand's stop count, class 112). See the reset in ``reconcile``.
         # Set only by a stop SEM sends (not in observer mode or a yield).
         self._blind_stop_sent: bool = False
+        # (#1612) SEM opened a session at the box (a START left) and no stop
+        # has left since, nor has the car gone. ``_charging_intent_active``
+        # is SEM's WISH and drops on any idle cycle; an idle for a car that
+        # draws nothing sends the box nothing, so the session SEM opened is
+        # still open there. A charge wanted again is then no new START: a
+        # full car whose short draws flipped the decision got one START per
+        # draw (PROD 02.01.2027, KEBA: 9 in 23 min). False at boot: SEM
+        # has opened nothing yet, so the first charge starts as before.
+        self._box_session_open: bool = False
 
     def snapshot_war(self, now: float) -> dict[str, Any]:
         """(#763 beta.7) The war state for the diagnostics download.
@@ -797,6 +806,25 @@ class ChargerReconciler:
                   safety_stop: bool = False,
                   sending: bool = True,
                   guard_lower: bool = False) -> List[Action]:
+        """The decision table (:meth:`_reconcile`), and (#1612) what its
+        answer does to the session SEM holds open at the box: a stop that
+        leaves, or the car leaving, closes it."""
+        actions = self._reconcile(desired, amps, observed, now,
+                                  safety_stop=safety_stop, sending=sending,
+                                  guard_lower=guard_lower)
+        if not observed.connected:
+            self._box_session_open = False
+        elif self._sending and any(
+                a.kind in (ActionKind.DISABLE, ActionKind.PARK_OFF)
+                for a in actions):
+            self._box_session_open = False
+        return actions
+
+    def _reconcile(self, desired: DesiredState, amps: int,
+                   observed: ObservedState, now: float, *,
+                   safety_stop: bool = False,
+                   sending: bool = True,
+                   guard_lower: bool = False) -> List[Action]:
         """Pure decision table (spec rows 1-8, first match wins).
 
         ``safety_stop`` (#940) — this cycle's stop is a SAFETY stop (a peak
@@ -1200,6 +1228,12 @@ class ChargerReconciler:
         elif observed.resume_pressable and self._resume_press_due(now):
             enable_actions.append(Action(ActionKind.ENABLE))
 
+        if not self._charging_intent_active and self._box_session_open:
+            # (#1612) Back to charge after an idle that sent the box nothing:
+            # the session SEM opened is still open there, its charging
+            # failsafe still armed (only a stop re-arms it as the dead-man
+            # OFF). Not a new session — rows 6-8 write what differs.
+            self._charging_intent_active = True
         if not self._charging_intent_active:
             # Row 5 — TRANSITION into charging: open a session, arm the
             # failsafe, write. Gated on the desired transition (not on
@@ -1210,6 +1244,8 @@ class ChargerReconciler:
             # failsafe fed) — no re-arm spam needed.
             self._charging_intent_active = True
             self._last_write_at = now
+            if self._sending:                      # (#1612) only a sent start
+                self._box_session_open = True
             return self._stamp_close(
                 enable_actions + [Action(ActionKind.START_AND_WRITE, amps)], now)
         if amps and observed.setpoint_a != amps:

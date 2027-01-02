@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 # [Unreleased]
 
+- 🐛 **A full car no longer gets a start command with each short draw** (#1612). A grid charge by day no longer says "Solar charging started".
 - 🐛 **The morning plan now charges a car whose weekday departure is after Charge by** (#1609). It placed nothing until a restart.
 - 🐛 **A go-e on the MQTT integration now starts and stops** (#1610). Home Assistant refused its setting. Removing SEM leaves it on neutral. Thanks to luebbe.
 - 🐛 **The diagnostics file now carries the battery's night plan** (#1575). It shows the target, the reason, the start level and whether a charge is open.

@@ -480,6 +480,7 @@ class _Wire(Chain):
         self.quiet: set = set()
         self.n = 0
         self.answers: list = []
+        self.writes: list = []       # (#1612) current writes, beside starts
 
     @property
     def power_w(self) -> float:
@@ -501,6 +502,8 @@ class _Wire(Chain):
                 if a.kind is ActionKind.START_AND_WRITE:
                     self.relay = True
                     self.wire.append((self.t, f"start {a.amps} A"))
+                else:
+                    self.writes.append((self.t, a.amps))
                 self.adapter.last_intent = ChargerIntent.CHARGE_AT_AMPS
             elif a.kind in (ActionKind.DISABLE, ActionKind.PARK_OFF):
                 self.wire.append((self.t, "stop"))
@@ -596,7 +599,9 @@ async def test_one_charge_decision_moves_a_pending_stop_as_it_did_before(monkeyp
     decision, idle again. On develop the charge cycle began the
     reconciler's four idle cycles again: the stop left at 270 s, not at
     230 s. The same here — not a new 180 s wait on top. The one charge
-    cycle reaches the box at the minimum (develop: at the offered 10 A)."""
+    cycle reaches the box at the minimum (develop: at the offered 10 A).
+    (#1612) As a current write, not a START: no stop had left, so the
+    session SEM opened was still open at the box."""
     c = _Wire(monkeypatch)
     await c.run(_wire_charge(10), 600)
     t0 = c.t
@@ -609,4 +614,6 @@ async def test_one_charge_decision_moves_a_pending_stop_as_it_did_before(monkeyp
     await c.cycle(_wire_charge(10))
     await c.run(_wire_idle(), 400)
     wire = [(round(t - t0), w) for t, w in c.wire if t >= t0]
-    assert wire == [(230, "start 6 A"), (270, "stop")], wire
+    assert wire == [(270, "stop")], wire
+    writes = [(round(t - t0), a) for t, a in c.writes if t >= t0]
+    assert (230, 6) in writes, writes

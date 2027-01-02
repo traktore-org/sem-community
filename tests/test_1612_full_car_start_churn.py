@@ -70,9 +70,10 @@ class _Keba:
         return power.power_w > 500.0
 
 
-def _view(power_w: float, *, night: bool = False, solar_w: float = 0.0):
+def _view(power_w: float, *, night: bool = False, solar_w: float = 0.0,
+          connected: bool = True):
     return ChargerView(
-        power=ChargerPower(charger_id=CID, power_w=power_w, connected=True,
+        power=ChargerPower(charger_id=CID, power_w=power_w, connected=connected,
                            charging=power_w > 500.0),
         energy=ChargerEnergy(charger_id=CID),
         mode="min_plus_solar",
@@ -115,16 +116,22 @@ class _Loop:
         self.outs: list[ChargerDecision] = []
         self.starts: list[float] = []
 
-    def cycle(self, decision: ChargerDecision, power_w: float, **view_kw):
+    def cycle(self, decision: ChargerDecision, power_w: float, *,
+              connected: bool = True, sending: bool = True, **view_kw):
         self.t += STEP
-        out = self.st.filter(decision, _view(power_w, **view_kw), self.box,
+        out = self.st.filter(decision,
+                             _view(power_w, connected=connected, **view_kw),
+                             self.box,
                              enable_delay_s=60.0, disable_delay_s=180.0,
                              now_ts=self.t)
         desired, amps = desired_from_decision(out)
         observed = ObservedState(
             charging=power_w > 500.0, setpoint_a=self.setpoint,
-            self_charging=False, power_w=power_w)
-        for action in self.rec.reconcile(desired, amps, observed, self.t):
+            self_charging=False, power_w=power_w, connected=connected)
+        for action in self.rec.reconcile(desired, amps, observed, self.t,
+                                         sending=sending):
+            if not sending:
+                continue
             if action.kind is ActionKind.START_AND_WRITE:
                 self.starts.append(self.t)
             if action.kind in (ActionKind.START_AND_WRITE,
@@ -209,6 +216,77 @@ class TestThePeakPauseHoldsNoEndedSession:
         out = loop.cycle(_peak_pause(), 120.0)
         assert out.intent is ChargerIntent.CHARGE_AT_AMPS, out.reason
         assert "before stop" in out.reason, out.reason
+
+
+def _pulsing_full_car(loop: _Loop, minutes: int = 23, *, pulse_s=10,
+                      gap_s=170, **kw) -> None:
+    """A full car: 150 W, a short draw now and then; the meter lags one
+    cycle, so the cycle after each draw is a peak pause."""
+    prev = 150.0
+    for n in range(int(minutes * 60 / STEP)):
+        t = n * STEP
+        w = 1690.0 if t > 0 and t % (pulse_s + gap_s) < pulse_s else 150.0
+        d = _peak_pause() if (prev > 500.0 and w < 500.0) else _grid_charge()
+        loop.cycle(d, w, **kw)
+        prev = w
+
+
+@pytest.mark.unit
+class TestAnIdleThatSentNothingEndsNoSession:
+
+    @pytest.mark.parametrize("pulse_s,gap_s", [(10, 170), (10, 110), (40, 90),
+                                               (10, 60), (20, 200)])
+    def test_a_pulsing_full_car_gets_one_start(self, pulse_s, gap_s):
+        """On develop each short draw after an idle was a new START (8 to
+        31 in these 23 minutes). The box was never told to stop, so the
+        session SEM opened was still open: one START, then writes."""
+        loop = _Loop()
+        _pulsing_full_car(loop, pulse_s=pulse_s, gap_s=gap_s)
+        assert len(loop.starts) == 1, loop.starts
+
+    def test_a_stop_that_left_starts_again(self):
+        """Twin: a car that draws is stopped (the stop leaves the box); the
+        next charge is a new session and STARTs, as before."""
+        loop = _Loop()
+        loop.cycle(_grid_charge(), 150.0)
+        for _ in range(6):
+            loop.cycle(_grid_charge(), 4000.0)
+        assert len(loop.starts) == 1
+        idle = ChargerDecision(
+            charger_id=CID, mode="min_plus_solar", intent=ChargerIntent.DISABLE,
+            reason="off", reason_code=RC.CHARGER_OFF)
+        for _ in range(3):
+            loop.cycle(idle, 4000.0)
+        assert loop.box.last_intent is ChargerIntent.IDLE    # the stop left
+        loop.cycle(_grid_charge(), 150.0)
+        assert len(loop.starts) == 2, loop.starts
+
+    def test_a_car_that_left_starts_again(self):
+        loop = _Loop()
+        loop.cycle(_grid_charge(), 150.0)
+        assert len(loop.starts) == 1
+        no_car = ChargerDecision(
+            charger_id=CID, mode="min_plus_solar", intent=ChargerIntent.IDLE,
+            reason="no car plugged in", reason_code=RC.CHARGER_NO_CAR)
+        loop.cycle(no_car, 0.0, connected=False)
+        loop.cycle(_grid_charge(), 150.0)
+        assert len(loop.starts) == 2, loop.starts
+
+    def test_a_start_that_never_left_opens_nothing(self):
+        """Twin (#1305): under observer mode the START is withheld, so no
+        session is open at the box and the would-start repeats as before."""
+        loop = _Loop()
+        rec = loop.rec
+        desired, amps = desired_from_decision(_grid_charge())
+        obs = ObservedState(charging=False, setpoint_a=0, self_charging=False,
+                            power_w=150.0)
+        first = rec.reconcile(desired, amps, obs, 10.0, sending=False)
+        assert any(a.kind is ActionKind.START_AND_WRITE for a in first)
+        assert getattr(rec, "_box_session_open", False) is False
+        rec.reconcile(*desired_from_decision(_peak_pause()), obs, 20.0,
+                      sending=False)
+        again = rec.reconcile(desired, amps, obs, 30.0, sending=False)
+        assert any(a.kind is ActionKind.START_AND_WRITE for a in again)
 
 
 @pytest.mark.unit
