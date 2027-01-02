@@ -6853,6 +6853,12 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
                         # from — not the fleet budget current.
                         from .charger_types import commanded_power_w as _offer_w
                         pcc.offered_amps = int(decision.commanded_amps or 0)
+                        # (#1612) "Solar" on the notice only when the sun
+                        # pays: asked of decide's own reason (why SEM
+                        # charges), not the stability layer's (how — a ramp,
+                        # a start ladder), which names no source.
+                        from .decide import SUN_PAID_CODES as _SUN_CODES
+                        pcc.offered_sun = str(_decide_code or "") in _SUN_CODES
                         pcc.offered_w = float(_offer_w(
                             decision,
                             # the phases it charges on now (#804), else rated
@@ -12636,6 +12642,8 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
         fall back to the fleet-level call — identical behaviour to
         v1.6.8.
         """
+        from .decide import SUN_PAID_CODES as _SUN_PAID_CODES   # (#1612)
+
         def _clamp_state(text: str, limit: int = 255) -> str:
             """State values only — attributes are unlimited and keep the
             full reason."""
@@ -12666,6 +12674,11 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
                 charging_context.charging_strategy),
             "charging_strategy_reason": charging_context.charging_strategy_reason,
             "charging_strategy_reason_code": getattr(charging_context, "charging_strategy_reason_code", ""),
+            # (#1612) the fleet notice: "Solar" only when the primary's own
+            # reason says the sun pays (a charger's own notice sets its own)
+            "sun_pays": str(getattr(charging_context,
+                                    "charging_strategy_reason_code", "")
+                            or "") in _SUN_PAID_CODES,
             "charging_strategy_reason_params": getattr(charging_context, "charging_strategy_reason_params", None) or {},
             "canonical_strategy": charging_context.canonical_strategy,
             "discharge_limit": discharge_limit,
@@ -12696,12 +12709,14 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
                 if not charger_state(cid, power, self.config, "connected"):
                     continue
                 offer = offers.get(cid)
-                amps, watts = (offer if isinstance(offer, tuple)
-                               and len(offer) == 2 else (0, 0.0))
+                amps, watts, sun = (
+                    (tuple(offer) + (False,))[:3]
+                    if isinstance(offer, tuple) and len(offer) in (2, 3)
+                    else (0, 0.0, False))
                 await self._notification_manager.notify_state_change(
                     eff_state,
                     {**common_data, "calculated_current": amps,
-                     "available_power": watts},
+                     "available_power": watts, "sun_pays": bool(sun)},
                     charger_id=cid, charger_name=name,
                 )
         else:

@@ -125,6 +125,19 @@ SOLAR_STATE_BY_INTENT: Dict[ChargerIntent, str] = {
 }
 
 
+#: (#1612) The reasons that say the sun pays for a sized charge. Only these
+#: get the "Solar" words on the charger notice; any other sized charge by day
+#: (the "no cheaper hour" grid charge, a minimum from grid or battery, a
+#: departure floor, a ramp) gets words that name no source.
+SUN_PAID_CODES: frozenset[str] = frozenset({RC.CHARGER_SUN,
+                                            RC.CHARGER_SUN_BATTERY})
+
+
+def sun_pays(decision: Any) -> bool:
+    """(#1612) Does this decision's own reason say the sun pays for it?"""
+    return str(getattr(decision, "reason_code", "") or "") in SUN_PAID_CODES
+
+
 def solar_state_from_decision(intent: Any, *, soc_ceiling_reached: bool) -> str:
     """The charger's day state, said from what the decision does.
 

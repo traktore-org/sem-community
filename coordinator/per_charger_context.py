@@ -202,6 +202,10 @@ class PerChargerContext:
     offered_w: Optional[float] = None
     """(#1404) The watts that decision commands (``commanded_power_w``)."""
 
+    offered_sun: bool = False
+    """(#1612) Whether that decision's own reason says the sun pays for it
+    (``decide.sun_pays``). Only then does the notice say "Solar"."""
+
     charger_name: Optional[str] = None
     """Display name for the charger; persisted alongside
     ``effective_state``. Falls back to ``cid`` if the config omits
@@ -386,7 +390,8 @@ class PerChargerContext:
                 if isinstance(offers, dict):
                     if self.offered_amps is not None:
                         offers[self.cid] = (
-                            int(self.offered_amps), float(self.offered_w or 0.0))
+                            int(self.offered_amps), float(self.offered_w or 0.0),
+                            bool(self.offered_sun))
                     else:
                         offers.pop(self.cid, None)
         finally:
