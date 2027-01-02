@@ -329,9 +329,10 @@ class TestEveryLeftOutLoadIsNamed:
         # (#1053) the EV rows are built in demand_labels.ev_not_scheduled
         labels = (root / "coordinator" / "demand_labels.py").read_text()
         codes |= set(re.findall(
-            r'\("([a-z_]+)", (?:mode_opted_out|disconnected|car_full)\)',
+            r'\("([a-z_]+)", (?:mode_opted_out|disconnected|car_full'
+            r'|car_declined)\)',
             labels))
-        assert {"mode", "disconnected", "car_full"} <= codes, (
+        assert {"mode", "disconnected", "car_full", "car_declined"} <= codes, (
             "the EV whys moved — this pin is reading the wrong lines")
         assert {"load_mode", "no_runtime_need", "stop_condition", "day_only",
                 "no_rated_power"} <= codes, (

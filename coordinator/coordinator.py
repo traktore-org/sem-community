@@ -11953,15 +11953,19 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
         from .ev_availability import plan_connectivity
         return plan_connectivity(cid, charger_cfg, self.config, power)
 
-    def _plan_car_full(self, cid: str, power: PowerReadings | None) -> bool | None:
-        """(#756) THE plan layer's answer to "is this car full?".
+    def _plan_car_left_out(self, cid: str, power: PowerReadings | None) -> str | None:
+        """(#756, #1611) THE plan layer's answer to "does this car sit the
+        night out, and why?".
 
-        Tri-state, same contract as ``_plan_ev_connected``: ``True`` (skip
-        the demand) or ``None`` (nothing to ask → plan it). One accessor,
-        so the demand collector and the demand signature cannot answer
-        differently — answering differently is exactly what flipped the
-        night on N2: the signature restamped because the car had "filled
-        up", and the collector then built the new plan without it.
+        ``"car_full"`` / ``"car_declined"`` (skip the demand, with the word
+        the card shows) or ``None`` (nothing to ask → plan it). One
+        accessor, so the demand collector, the demand signature and the
+        provisional asks cannot answer differently — answering differently
+        is exactly what flipped the night on N2: the signature restamped
+        because the car had "filled up", and the collector then built the
+        new plan without it. It was ``_plan_car_full`` and answered a bare
+        yes for a refused start too; the card then said "car is already
+        full" on a car that had never charged (#1611).
 
         Two readings, one question: the taper detector's anchor and THIS
         charger's draw (``_charger_power_w``, the canonical per-charger
@@ -11982,7 +11986,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
         restamp the night on every blink. A kWh target — the calendar
         counter #756 was built for — still asks the anchor.
         """
-        from .ev_availability import plan_car_fullness
+        from .ev_availability import plan_car_left_out_why
         from ..consts.ev_charge_modes import charger_target_type
         try:
             config = getattr(self, "config", None) or {}
@@ -12004,8 +12008,8 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
                 drawing_w = None
         adapter = (getattr(self, "_charger_adapters", None) or {}).get(cid)
         handshake_w = float(getattr(adapter, "handshake_power_w", 500.0) or 500.0)
-        return plan_car_fullness(detector, drawing_w=drawing_w,
-                                 handshake_w=handshake_w)
+        return plan_car_left_out_why(detector, drawing_w=drawing_w,
+                                     handshake_w=handshake_w)
 
     def _refresh_shed_signal(self) -> ShedSignal:
         """(#1021) Read the operator's relay and hand it to the load walk.

@@ -22,7 +22,7 @@ from custom_components.solar_energy_management.coordinator.ev_taper_detector imp
     EVTaperDetector,
 )
 from custom_components.solar_energy_management.coordinator.ev_availability import (
-    plan_car_fullness,
+    plan_car_left_out_why,
 )
 
 from .test_638_shadow_mode import (  # noqa: F401 — fixtures come along
@@ -66,20 +66,20 @@ class TestPlanCarFullness:
     full (skip), None = nothing to ask (plan it)."""
 
     def test_a_still_full_detector_answers_full(self) -> None:
-        assert plan_car_fullness(_detector(True, 0.0)) is True
+        assert plan_car_left_out_why(_detector(True, 0.0)) == "car_full"
 
     def test_a_car_that_drew_since_answers_not_full(self) -> None:
-        assert plan_car_fullness(_detector(True, 4.0)) is None
+        assert plan_car_left_out_why(_detector(True, 4.0)) is None
 
     def test_no_detector_is_unknown_not_full(self) -> None:
-        assert plan_car_fullness(None) is None
+        assert plan_car_left_out_why(None) is None
 
     def test_a_broken_detector_is_unknown(self) -> None:
         class _Boom:
             @property
             def still_full(self):
                 raise RuntimeError("no state")
-        assert plan_car_fullness(_Boom()) is None
+        assert plan_car_left_out_why(_Boom()) is None
 
 
 class TestTheMeterOutranksTheAnchor:
@@ -103,30 +103,30 @@ class TestTheMeterOutranksTheAnchor:
     """
 
     def test_a_car_drawing_kilowatts_is_not_full(self) -> None:
-        assert plan_car_fullness(_detector(True, 0.0), drawing_w=3900.0) is None
+        assert plan_car_left_out_why(_detector(True, 0.0), drawing_w=3900.0) is None
 
     def test_a_trickle_below_the_handshake_still_reads_full(self) -> None:
-        assert plan_car_fullness(_detector(True, 0.0), drawing_w=120.0) is True
+        assert plan_car_left_out_why(_detector(True, 0.0), drawing_w=120.0) == "car_full"
 
     def test_no_meter_reading_leaves_the_anchor_alone(self) -> None:
-        assert plan_car_fullness(_detector(True, 0.0), drawing_w=None) is True
+        assert plan_car_left_out_why(_detector(True, 0.0), drawing_w=None) == "car_full"
 
     def test_a_settled_cable_is_not_a_contradiction(self) -> None:
-        assert plan_car_fullness(_detector(True, 0.0), drawing_w=0.0) is True
+        assert plan_car_left_out_why(_detector(True, 0.0), drawing_w=0.0) == "car_full"
 
     def test_the_threshold_is_the_adapters_own(self) -> None:
         """A charger whose adapter declares a lower handshake gets that
         one — the accessor must not hardcode the generic 500 W."""
-        assert plan_car_fullness(
+        assert plan_car_left_out_why(
             _detector(True, 0.0), drawing_w=200.0, handshake_w=110.0) is None
 
     def test_an_unreadable_meter_is_not_an_argument(self) -> None:
         """Only a NUMBER may contradict the anchor. Junk on the wire must
         not silently un-full a car (that would re-open #756 by accident)."""
-        assert plan_car_fullness(_detector(True, 0.0), drawing_w="junk") is True
+        assert plan_car_left_out_why(_detector(True, 0.0), drawing_w="junk") == "car_full"
 
     def test_a_drawing_car_that_was_never_full_is_still_unknown(self) -> None:
-        assert plan_car_fullness(_detector(False, 0.0), drawing_w=3900.0) is None
+        assert plan_car_left_out_why(_detector(False, 0.0), drawing_w=3900.0) is None
 
 
 class TestTheOneFullnessAccessor:
@@ -151,14 +151,14 @@ class TestTheOneFullnessAccessor:
             SEMCoordinator,
         )
         c = self._coord(True)
-        assert SEMCoordinator._plan_car_full(c, "keba", self._power(0.0)) is True
+        assert SEMCoordinator._plan_car_left_out(c, "keba", self._power(0.0)) == "car_full"
 
     def test_an_anchored_car_that_is_drawing_is_not(self) -> None:
         from custom_components.solar_energy_management.coordinator.coordinator import (
             SEMCoordinator,
         )
         c = self._coord(True)
-        assert SEMCoordinator._plan_car_full(c, "keba", self._power(3900.0)) is None
+        assert SEMCoordinator._plan_car_left_out(c, "keba", self._power(3900.0)) is None
 
     def test_the_charger_s_own_adapter_sets_the_threshold(self) -> None:
         from custom_components.solar_energy_management.coordinator.coordinator import (
@@ -166,14 +166,14 @@ class TestTheOneFullnessAccessor:
         )
         c = self._coord(True)
         c._charger_adapters = {"keba": SimpleNamespace(handshake_power_w=110.0)}
-        assert SEMCoordinator._plan_car_full(c, "keba", self._power(200.0)) is None
+        assert SEMCoordinator._plan_car_left_out(c, "keba", self._power(200.0)) is None
 
     def test_no_power_reading_at_all_is_survivable(self) -> None:
         from custom_components.solar_energy_management.coordinator.coordinator import (
             SEMCoordinator,
         )
         c = self._coord(True)
-        assert SEMCoordinator._plan_car_full(c, "keba", None) is True
+        assert SEMCoordinator._plan_car_left_out(c, "keba", None) == "car_full"
 
 
 class TestEagerPerChargerRestore:

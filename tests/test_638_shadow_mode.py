@@ -154,8 +154,8 @@ def _fake_self(devices=()):
     fake._charger_power_w = (
         lambda cid, power, ev_dev=None: SEMCoordinator._charger_power_w(
             fake, cid, power, ev_dev))
-    fake._plan_car_full = (
-        lambda cid, power: SEMCoordinator._plan_car_full(fake, cid, power))
+    fake._plan_car_left_out = (
+        lambda cid, power: SEMCoordinator._plan_car_left_out(fake, cid, power))
     # (16.08) The arbitrage VALVE, bound for the same reason: the plan
     # publishes whether arbitrage can act at all, and the double must not
     # answer that differently from production. The fake carries no scheduler
