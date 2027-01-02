@@ -1696,7 +1696,8 @@ class EVControlMixin(_TypedHost):
             PHASE_BELIEF_UNPLUG_S, PHASE_LEG_FLOW_W, PHASE_VALUES_STRIKES,
             active_phases, entity_bounds, estimate_active_phases,
             phase_switch_command, resolve_switch_values,
-            switch_values_problem, validate_phase_switch_entity,
+            select_values_problem, switch_values_problem,
+            validate_phase_switch_entity,
         )
 
         _, valid = validate_phase_switch_entity(
@@ -1713,6 +1714,12 @@ class EVControlMixin(_TypedHost):
                    if entity and not by_current else None)
         _misfit = (switch_values_problem(entity, v1, v3, _bounds)
                    if _bounds else None)
+        # (#1610) a select: both values must be options it lists, judged as
+        # a pair, or a switch down lands and the switch back is refused
+        _sel_asked, _sel_misfit = (
+            select_values_problem(self.hass, entity, v1, v3)
+            if entity and not by_current else (False, None))
+        _misfit = _misfit or _sel_misfit
         _strikes = _phase_state(self, "_phase_values_strikes")
         _strikes[cid] = (_strikes.get(cid, 0) + 1) if _misfit else 0
         values_problem = (
@@ -1722,9 +1729,10 @@ class EVControlMixin(_TypedHost):
         # None: could not ask, or not steady yet.
         _phase_state(self, "_phase_values_ok")[cid] = (
             False if values_problem
-            else True if (_bounds and not _misfit) else None)
+            else True if ((_bounds or _sel_asked) and not _misfit) else None)
         ready = by_current or (
-            bool(valid) and values_ready and not values_problem)
+            bool(valid) and values_ready and not values_problem
+            and not _sel_misfit)    # (#1610) a listed pair is no placeholder
         # (#1412) What the view was built on this cycle, then this cycle's
         # answer for the next: a charger whose switch is not there cannot
         # switch, and reads its configured phases.

@@ -93,8 +93,11 @@ def _labels(hass: Any, entity_id: str, options: List[str]) -> Dict[str, List[str
 
 def option_codes(platform: Any, keys: Iterable[Any],
                  options: Iterable[Any]) -> Dict[str, List[str]]:
-    """(#1610) Option → the device codes that name it, for an entity of
-    ``platform`` whose translation key or unique id carries ``keys``.
+    """(#1610) Option → the names the table gives it — its device code and
+    every spelling the integration used — for an entity of ``platform``
+    whose translation key or unique id carries ``keys``. So a saved number
+    and a spelling saved before the integration renamed its options both
+    reach the option listed now.
 
     Only options the select lists, and only when the keys name ONE entry
     of ``consts/select_codes.py``; anything else is "no codes"."""
@@ -110,7 +113,7 @@ def option_codes(platform: Any, keys: Iterable[Any],
     for code, spellings in table[found.pop()].items():
         hits = [o for o in listed if o in spellings]
         if len(hits) == 1:
-            out.setdefault(hits[0], []).append(code)
+            out.setdefault(hits[0], []).extend((code, *spellings))
     return out
 
 
@@ -140,6 +143,26 @@ def _codes(hass: Any, entity_id: str, options: List[str]) -> Dict[str, List[str]
                             entry_keys(entry), options)
     except Exception:  # noqa: BLE001 — a probe, never fatal
         return {}
+
+
+def hand_back_code(hass: Any, entity_id: Any) -> Optional[str]:
+    """(#1610) The code a charger's select is handed back on, when
+    ``consts/select_codes.HAND_BACK_CODES`` names one for this entity by its
+    registry entry (platform, then exactly one key); else None and the
+    caller keeps its own option. A probe: any failure is None."""
+    if not entity_id:
+        return None
+    try:
+        from homeassistant.helpers import entity_registry as er
+        from ..consts.select_codes import HAND_BACK_CODES
+        entry = er.async_get(hass).async_get(str(entity_id))
+        table = HAND_BACK_CODES.get(str(getattr(entry, "platform", "") or ""))
+        if entry is None or not table:
+            return None
+        found = set(entry_keys(entry)) & set(table)
+        return table[found.pop()] if len(found) == 1 else None
+    except Exception:  # noqa: BLE001 — a probe, never fatal
+        return None
 
 
 def listed_option(hass: Any, entity_id: Any, wanted: Any) -> Any:

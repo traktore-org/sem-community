@@ -24,7 +24,7 @@ from collections.abc import Callable, Coroutine, Collection
 
 from ..consts.devices import DEFAULT_LOAD_PHASE, names_a_reboot
 from ..utils.log_gate import log_on_change
-from ..utils.select_option import listed_option
+from ..utils.select_option import hand_back_code, listed_option
 from ..utils.switch_sense import reads_running, switch_service
 
 if TYPE_CHECKING:
@@ -4852,10 +4852,15 @@ class CurrentControlDevice(ControllableDevice):
                 await _bounded(self.send(domain, service, data))
                 did.append(cast(str, self.start_service))
             elif mechanism == SESSION_START_CHARGE_MODE:
+                # (#1610) a force-state select goes back to its neutral code
+                # (the box's own logic), not to the start option: that one
+                # forces a charge on the next car, with SEM gone
+                option = (hand_back_code(self.hass, self.charge_mode_entity)
+                          or self.charge_mode_start)
                 await _bounded(self.send("select", "select_option", {
                     "entity_id": self.charge_mode_entity,
-                    "option": self.charge_mode_start}))
-                did.append(f"{self.charge_mode_entity}={self.charge_mode_start}")
+                    "option": option}))
+                did.append(f"{self.charge_mode_entity}={option}")
             elif mechanism == SESSION_START_STOP_ENTITY:
                 domain = self.start_stop_entity.split(".")[0]  # type: ignore[union-attr]  # a None raises and is caught below
                 if self._start_switch_reads_running():

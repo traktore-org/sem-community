@@ -6434,8 +6434,14 @@ select write, so observer mode records the option it would really send. Ohme det
 migration. (#1610) A device code is one more name for an option: `consts/select_codes.py` lists,
 per integration and entity key (translation key or unique id, never the entity id), the ONE option
 each code is, in every spelling that integration used — never by position. `listed_option` reads it
-beside the labels, so the start, stop, hand-back, the #1474 stop read-back and the `psm` phase
-switch all map a saved "2"; go-e MQTT detection saves the listed option when the registry knows it.
+beside the labels, so the start, stop, the #1474 stop read-back and the `psm` phase switch all map
+a saved "2", and a spelling saved before an integration renamed its options maps too; go-e MQTT
+detection saves the listed option when the registry knows it. Two writes that were always refused
+would now LAND, so both were changed in the same branch: the hand-back (`release_to_user`) writes a
+force-state select's neutral code (`HAND_BACK_CODES`, go-e 0) instead of the start option, which
+would force a charge on the next car with SEM gone; and a select phase switch is judged as a PAIR
+(`ev_phases.select_values_problem`) — one value listed and one not would switch down and never back,
+so no switch is sent and the phase-values Repair names the value.
 **Guard:** `tests/test_1039_listed_option.py` — a fake HA whose selects refuse unlisted options,
 for Ohme (start, stop, hand-back, observer, through the reconciler), the direction and strategy
 selects, SG-Ready, the phase switch and the card's check; real HA labels from core's GoodWe
@@ -6470,8 +6476,8 @@ fail but did not land. (6) Older and separate: both charger builders (`__init__`
 `_retry_ev_device_setup`) skip a charger with no current control and no charger service, and a
 stock Ohme has only the mode select — so SEM builds no device for it and #1039's write is reached
 only on an Ohme the user gave a current entity or service. Supporting a start/stop-only charger is
-a feature. (7) Once it is built: the hand-back (`release_to_user`) writes the START mode, which for
-Ohme is `max_charge` — a full-power charge over the user's `smart_charge` — and with no current
+a feature. (7) Once it is built: the hand-back (`release_to_user`) writes the START mode (a go-e force
+state now goes to neutral, #1610), which for Ohme is `max_charge` — a full-power charge over the user's `smart_charge` — and with no current
 entity an IDLE decision after a restart cannot stop a box left in `max_charge`.
 Refs #1039 #1032 #955 #1038 #1610.
 
