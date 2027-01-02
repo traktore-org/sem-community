@@ -339,7 +339,8 @@ def _plugged_never_draws():
 def _ladder_to_giveup(st, adapter, t0, *, first=False, budget_w=4140.0):
     """One full start → escalate → give-up round, faithful to the live loop
     (``last_intent`` stays CHARGE_AT_AMPS across a give-up — the #610
-    harness's own lesson)."""
+    harness's own lesson; since #1612 each round still opens with the
+    start gate, because the filter's own last answer was an idle)."""
     view = _plugged_never_draws()
 
     def _f(now):
@@ -348,13 +349,15 @@ def _ladder_to_giveup(st, adapter, t0, *, first=False, budget_w=4140.0):
 
     if first:
         adapter.last_intent = None
-        _f(t0)
-        d = _f(t0 + 60.0)
-        assert d.intent is ChargerIntent.CHARGE_AT_AMPS
-        adapter.last_intent = ChargerIntent.CHARGE_AT_AMPS
-        t = t0 + 60.0
-    else:
-        t = t0
+    d = _f(t0)
+    if "start backoff" in d.reason:
+        return d, t0
+    d = _f(t0 + 60.0)
+    if "start backoff" in d.reason:
+        return d, t0 + 60.0
+    assert d.intent is ChargerIntent.CHARGE_AT_AMPS, d.reason
+    adapter.last_intent = ChargerIntent.CHARGE_AT_AMPS
+    t = t0 + 60.0
     for _ in range(1, 5):
         t += START_KICK_GRACE_S + 1
         d = _f(t)

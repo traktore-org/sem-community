@@ -542,11 +542,21 @@ class NotificationManager:
         _t: Callable[..., str]
         _t = lambda key, default, **kw: get_text(self.hass, key, default, **kw)
 
-        if state == ChargingState.SOLAR_CHARGING_ACTIVE:
+        if state == ChargingState.SOLAR_CHARGING_ACTIVE and data.get("sun_pays"):
             messages["charger"] = _t("notif_charger_solar",
                 "Solar: {current}A", current=calculated_current)
             messages["mobile"] = _t("notif_solar_started",
                 "Solar charging started: {current}A ({power:.0f}W)",
+                current=calculated_current, power=available_power)
+
+        elif state == ChargingState.SOLAR_CHARGING_ACTIVE:
+            # (#1612) A sized charge by day the sun does not pay for: the
+            # "no cheaper hour" grid charge, a minimum, a floor. The state is
+            # the same; the words name no source (the #1403 rule).
+            messages["charger"] = _t("notif_charger_charging",
+                "Charging: {current}A", current=calculated_current)
+            messages["mobile"] = _t("notif_charging_started",
+                "Charging started: {current}A ({power:.0f}W)",
                 current=calculated_current, power=available_power)
 
         elif state == ChargingState.SOLAR_SUPER_CHARGING:
