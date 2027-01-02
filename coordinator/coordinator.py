@@ -8271,9 +8271,10 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
                                         _ev_deadline_dt, _night_start,
                                         _night_end_dt,
                                         bool(_pcfg.get("finish_by_departure")),
-                                        # (#1609) a kWh day's roll
+                                        # (#1609) a kWh day's roll, the
+                                        # first after this window opens
                                         need_end=kwh_day_end(
-                                            _pcfg, _now, self.config))
+                                            _pcfg, _night_start, self.config))
                                     from .day_ledger import tariff_edges
                                     _afford = affordable_start(
                                         _night_start, _w_end,

@@ -242,8 +242,36 @@ class TestThePassingDepartureReplans:
         c, clock = self._coord(monkeypatch, _at(2, 7, 0, 5))
         terms = [t for t in c._energy_plan_demand_signature(_power())
                  if isinstance(t, tuple) and t and t[0] == "ev_departure"]
+        # a % car: no day end
         assert terms == [("ev_departure", "ev_charger",
-                          _at(2, 7, 14).isoformat())]
+                          _at(2, 7, 14).isoformat() + "|")]
+
+    def test_a_kwh_cars_term_moves_at_its_roll(self, monkeypatch):
+        """Summer: night end 05:30, Monday 06:00, the day rolling at 07:00.
+        The departure (Tuesday 06:13) does not move at 07:00, but the end of
+        the need does (Monday 07:00 → Tuesday 07:00): the plan made at 06:00
+        with its end at 07:00 would stand with no block for tonight."""
+        from .test_1509_car_level_replans import _power
+        c, clock = self._coord(monkeypatch, _at(4, 6, 59))
+        cfg = c.config["ev_chargers"][0]
+        cfg.update({"ev_target_type": "kwh", "daily_ev_target": 20.0,
+                    "ev_departure_by_weekday": {"mon": "06:00",
+                                                "tue": "06:13"}})
+
+        def term():
+            (t,) = [t for t in c._energy_plan_demand_signature(_power())
+                    if isinstance(t, tuple) and t and t[0] == "ev_departure"]
+            return t
+
+        before = term()
+        assert before[2] == _at(5, 6, 13).isoformat() + "|" + _at(4, 7, 0).isoformat()
+        clock["now"] = _at(4, 7, 0, 5)
+        after = term()
+        assert after[2] == _at(5, 6, 13).isoformat() + "|" + _at(5, 7, 0).isoformat()
+        from custom_components.solar_energy_management.coordinator.coordinator import (
+            demand_signature_changed,
+        )
+        assert demand_signature_changed((before,), (after,)) is True
 
     def test_a_charger_in_off_has_no_term(self, monkeypatch):
         from .test_1509_car_level_replans import _power
@@ -288,11 +316,14 @@ class TestTheCompare:
 
 def test_the_signature_and_the_collector_share_one_reader():
     from custom_components.solar_energy_management.coordinator.energy_plan_assembly import (
-        EnergyPlanAssemblyMixin as M, plan_ev_departure,
+        EnergyPlanAssemblyMixin as M, plan_ev_ends,
     )
-    assert calls(M._shadow_energy_plan, "plan_ev_departure")
-    assert calls(M._energy_plan_demand_signature, "plan_ev_departure")
-    assert calls(plan_ev_departure, "departure_for")
+    assert calls(M._shadow_energy_plan, "plan_ev_ends")
+    assert calls(M._energy_plan_demand_signature, "plan_ev_ends")
+    assert calls(plan_ev_ends, "departure_for")
+    assert calls(plan_ev_ends, "kwh_day_end")
+    assert not calls(M._shadow_energy_plan, "kwh_day_end"), (
+        "the collector reads the day end through the shared reader only")
     assert not calls(M._shadow_energy_plan, "departure_for"), (
         "the collector reads the departure through the shared reader only")
 
@@ -408,9 +439,17 @@ def test_every_night_plan_and_preview_read_the_day_end():
     assert all("need_end" in kw for kw in
                call_kwargs(EnergyPlanAssemblyMixin._shadow_energy_plan,
                            "night_charge_end"))
-    # the day preview's night end (the Plan strip's start time)
+    # the day preview's night end (the Plan strip's start time), its day end
+    # counted from the window's start, not from now
     kws = call_kwargs(SEMCoordinator._async_update_data, "window_charge_end")
     assert kws and all("need_end" in kw for kw in kws)
+    import ast as _ast
+
+    from .ast_contracts import _tree_of
+    ends = [n for n in _ast.walk(_tree_of(SEMCoordinator._async_update_data))
+            if isinstance(n, _ast.Call) and getattr(n.func, "id", "") == "kwh_day_end"]
+    assert ends and all(isinstance(n.args[1], _ast.Name)
+                        and n.args[1].id == "_night_start" for n in ends)
 
 
 # ── The voice keeps the car's own next departure ─────────────────────────
