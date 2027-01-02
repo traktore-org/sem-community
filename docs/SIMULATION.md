@@ -139,6 +139,33 @@ The script prints stops an hour, the worst-slot overshoot and the shortest gap
 for all patterns and per mode, and counts where the branch is worse or better. It
 reports and does not judge. Without the variable, only a few fast cases run.
 
+## Score SEM against the best possible bill (for developers)
+
+The score says how much of the possible saving SEM gets. It makes three bills
+from the same recorded days, the same battery and the same prices:
+
+- **none**: no control. The battery only covers the house and takes the sun.
+- **SEM**: SEM's real battery decisions, hour by hour.
+- **best**: the battery's hours chosen with every day known in advance
+  (`analytics/simulation/best_bill.py`).
+
+`score % = (none − SEM) / (none − best)`. The days run under three price
+shapes: the recorded prices, two rates, and hourly prices.
+
+```bash
+scripts/sem_score.py --config <SEM settings as JSON> [--tree <branch>] \
+  [--corpus ~/sem-replay-corpus] [--report out.json]
+```
+
+The recorded 10 s days hold no summer. `--statistics <export> [--since
+<day>]` reads the days from an export of Home Assistant's hourly statistics
+instead, so a whole year can be scored.
+
+It prints one line per price shape and the days SEM paid most above the best.
+Every number is modelled. This first piece does not judge the price holds
+(house sink, save for the dearest hours) or the car's hours; the report says
+so.
+
 ## What a simulation cannot test
 
 The last part of the device path is not simulated: the brand adapter
