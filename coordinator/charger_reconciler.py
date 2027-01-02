@@ -1268,6 +1268,12 @@ class ChargerReconciler:
                                  power: ChargerPower, now: float) -> None:
         """Compute desired+observed, reconcile, execute the actions."""
         desired, amps = desired_from_decision(decision)
+        # (#1612, review) The device says its session ended (a stop sent
+        # outside this table, e.g. a current below the minimum routed to an
+        # idle): no session of SEM's is open there any more.
+        if getattr(getattr(adapter, "_device", None),
+                   "_session_active", None) is False:
+            self._box_session_open = False
         if desired is DesiredState.CHARGE and amps == 0:
             # Resolve the CHARGE_MAX sentinel to the hardware max so the
             # adapter writes a real value and drift detection works.

@@ -164,6 +164,11 @@ class TestFullCarBackoff:
         assert "backing off" in d.reason
         # Stale charge intent, exactly like the live loop after a give-up.
         assert adapter.last_intent is ChargerIntent.CHARGE_AT_AMPS
+        # (#1612) The filter now knows its give-up was an idle, which routes
+        # the next cycle to the fresh-start branch. Forget that, so the
+        # cycle takes the ladder branch the 2026-07-19 bypass went through:
+        # the gate must sit above the split and fire there too.
+        st._said_idle.discard("wb")
         d2 = _filter(st, _view(power_w=120.0), adapter, now=t + 30.0)
         assert d2.intent is ChargerIntent.IDLE
         assert "start backoff" in d2.reason

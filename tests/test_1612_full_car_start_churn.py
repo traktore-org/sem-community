@@ -189,7 +189,7 @@ class TestThePeakPauseHoldsNoEndedSession:
         for n in range(6):
             loop.cycle(_peak_pause() if n % 2 == 0 else _grid_charge(), 150.0)
         assert loop.box.last_intent is ChargerIntent.CHARGE_AT_AMPS
-        assert not loop.st._commanded(CID, loop.box)
+        assert not loop.st._commanded(CID, loop.box, loop.t)
 
     def test_a_running_car_is_still_held_through_a_pause(self):
         """Twin (#1069): SEM commands the charge and the car draws. A pause
@@ -287,6 +287,63 @@ class TestAnIdleThatSentNothingEndsNoSession:
                       sending=False)
         again = rec.reconcile(desired, amps, obs, 30.0, sending=False)
         assert any(a.kind is ActionKind.START_AND_WRITE for a in again)
+
+
+@pytest.mark.unit
+class TestARunningCarKeepsItsCurrent:
+
+    def _night(self, amps=16):
+        return ChargerDecision(
+            charger_id=CID, mode="min_plus_solar",
+            intent=ChargerIntent.CHARGE_AT_AMPS, commanded_amps=amps,
+            reason="night plan", reason_code=RC.CHARGER_DEADLINE)
+
+    def test_one_night_idle_and_a_dark_read_keep_16_a(self):
+        """Review: a night plan's one idle cycle is not sent (the reconciler
+        waits its grace), then a charge cycle reads 0 W. The car ran a
+        moment ago: it keeps 16 A, not a new start at 8 A."""
+        loop = _Loop()
+        out = None
+        for _ in range(40):
+            out = loop.cycle(self._night(), 11000.0, night=True)
+            if out.commanded_amps == 16:
+                break
+        assert out.commanded_amps == 16, out.reason
+        idle = ChargerDecision(
+            charger_id=CID, mode="min_plus_solar", intent=ChargerIntent.IDLE,
+            reason="night plan: wait", reason_code=RC.CHARGER_PLAN_WAIT)
+        loop.cycle(idle, 11000.0, night=True)
+        out = loop.cycle(self._night(), 0.0, night=True)
+        assert out.intent is ChargerIntent.CHARGE_AT_AMPS, out.reason
+        assert out.commanded_amps == 16, out.reason
+
+
+@pytest.mark.unit
+class TestTheDeviceSaysItsSessionEnded:
+
+    async def test_a_stop_outside_the_table_starts_again(self):
+        """Review: a stop the table did not send (a current below the
+        minimum routed to an idle) ends the session at the box; the device
+        says so, and the next charge STARTs and arms its failsafe again."""
+        from unittest.mock import AsyncMock
+        rec = ChargerReconciler(CID, heartbeat_s=30.0)
+        adapter = MagicMock()
+        adapter.actual_charging = MagicMock(return_value=False)
+        adapter.is_self_charging = MagicMock(return_value=False)
+        adapter.enable_state = MagicMock(return_value=(None, True))
+        adapter.arm_failsafe = AsyncMock()
+        adapter.command_current = AsyncMock()
+        adapter._device = MagicMock(_current_setpoint=8, _session_active=True)
+        power = ChargerPower(charger_id=CID, power_w=150.0, connected=True)
+        await rec.reconcile_and_apply(_grid_charge(), adapter, power, now=10.0)
+        assert adapter.arm_failsafe.await_count == 1
+        await rec.reconcile_and_apply(_peak_pause(), adapter, power, now=20.0)
+        await rec.reconcile_and_apply(_grid_charge(), adapter, power, now=30.0)
+        assert adapter.arm_failsafe.await_count == 1        # still open
+        adapter._device._session_active = False              # ended outside
+        await rec.reconcile_and_apply(_peak_pause(), adapter, power, now=40.0)
+        await rec.reconcile_and_apply(_grid_charge(), adapter, power, now=50.0)
+        assert adapter.arm_failsafe.await_count == 2
 
 
 @pytest.mark.unit

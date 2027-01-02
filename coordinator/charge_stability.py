@@ -580,14 +580,23 @@ class ChargeStability:
         self._draw_amps.pop(cid, None)
         self._said_idle.discard(cid)       # (#1612) SEM steers it no more
 
-    def _commanded(self, cid: str, adapter: "ChargerAdapter") -> bool:
+    def _commanded(self, cid: str, adapter: "ChargerAdapter",
+                   now: float) -> bool:
         """(#1612) Does SEM command a charge on this charger now?
 
         The box's last command was a charge AND this filter's last answer
         was one too. An idle this filter gave after that command is SEM's
-        word, whether or not the reconciler had to send it."""
-        return (getattr(adapter, "last_intent", None) in _CHARGE_INTENTS
-                and cid not in self._said_idle)
+        word, whether or not the reconciler had to send it. A car seen
+        drawing inside the latch hold still counts (review): a night plan's
+        one idle cycle is not sent either, and its running car must not be
+        started again at the minimum. The floor guard and the give-up clear
+        that latch with ``_reset``."""
+        if getattr(adapter, "last_intent", None) not in _CHARGE_INTENTS:
+            return False
+        if cid not in self._said_idle:
+            return True
+        seen = self._latched.get(cid)
+        return seen is not None and (now - seen) <= LATCH_HOLD_S
 
     def session_churn_factor(self, cid: str) -> float:
         """(#975) How much this session's own churn has widened the delays.
@@ -785,7 +794,7 @@ class ChargeStability:
         # (#1612) …and only while this filter's own last answer was a charge:
         # its idle for a car that draws nothing never reaches the box.
         charging = (
-            self._commanded(cid, adapter)
+            self._commanded(cid, adapter, now)
             or adapter.actual_charging(view.power)
         )
         drawing = adapter.actual_charging(view.power)
@@ -1168,7 +1177,7 @@ class ChargeStability:
         # the car stopped in one cycle — no disable delay at all.
         # (#1612) …while SEM still commands it: an idle this filter gave
         # last cycle (the latch floor, a give-up) ended that session.
-        if peak and self._commanded(cid, adapter):
+        if peak and self._commanded(cid, adapter, now):
             self._sem_session.add(cid)
         if cid not in self._sem_session:
             self._deficit_since.pop(cid, None)
