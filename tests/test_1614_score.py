@@ -395,3 +395,34 @@ def test_the_tool_reads_an_export_in_place_of_the_corpus(tmp_path, capsys):
     rep = json.loads(out.read_text())
     assert rep["shapes"][0]["days"] == 2
     assert "two_rates" in capsys.readouterr().out
+
+
+# ── the end of a stretch ──────────────────────────────────────────────
+
+def test_energy_left_at_the_end_counts_at_the_cheapest_hour():
+    hours = [H(0, 1, 0, 0.30, 0.1), H(0, 1, 0, 0.20, 0.1)]
+    assert sc.end_value_of(hours, 0.9) == pytest.approx(0.18)
+    assert sc.end_value_of([], 0.9) == 0.0
+    # a price below 0 gives the energy no value below 0
+    assert sc.end_value_of([H(0, 1, 0, -0.05, 0.1)], 0.9) == 0.0
+
+
+@pytest.mark.parametrize("shape", ["two_rates", "hourly"])
+def test_the_best_plan_gains_nothing_by_filling_the_pack_at_the_end(shape):
+    # one day with no use for the pack after it: the best plan buys no
+    # more from the grid than the day's own dear hours need
+    rep = sc.score_shape(_days(7, n=1, sun=0.0), CFG, sc.SHAPES[shape])
+    day = rep["per_day"][0]
+    need = sum(_days(7, n=1, sun=0.0)[0].home) + 9.0
+    assert day["best_grid_charge_kwh"] < need
+    assert day["end_kwh"][2] <= 1.0 + 1e-6          # at the reserve
+
+
+def test_the_report_lists_each_stretch_with_its_three_bills():
+    days = _days(2, n=5)
+    del days[2]
+    rep = sc.score_shape(days, CFG, sc.SHAPES["two_rates"])
+    assert [(r["from"], r["to"], r["days"]) for r in rep["per_stretch"]] == [
+        ("2026-11-01", "2026-11-02", 2), ("2026-11-04", "2026-11-05", 2)]
+    assert sum(r["best"] for r in rep["per_stretch"]) == pytest.approx(
+        rep["best"], abs=0.01)

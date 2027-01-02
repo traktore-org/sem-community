@@ -10,7 +10,7 @@ Three bills over the same recorded days, the same pack and the same prices:
 
 ``score %`` = (none − sem) / (none − best): the share of the possible
 saving that SEM gets. Each bill counts the energy left in the pack at the
-end at the stretch's mean price, so a run that ends full is not punished.
+end of a stretch at what it saves in the cheapest hour (``end_value_of``).
 
 The days are run under several price shapes (``SHAPES``): the recorded
 prices, two rates, hourly prices. A shape also switches on the settings a
@@ -163,6 +163,17 @@ def best_hours(days: Sequence[HourlyDay], plain: Sequence[DayResult],
     return out
 
 
+def end_value_of(hours: Sequence[BestHour], eff: float) -> float:
+    """What a kWh left in the pack at the end of a stretch counts for: what
+    it saves in the stretch's cheapest hour. At this value no plan gains by
+    filling the pack from the grid in its last hours, so a short stretch
+    does not flatter the best plan; energy a run happens to end with still
+    counts, the same in all three bills."""
+    if not hours:
+        return 0.0
+    return eff * max(0.0, min(h.import_rate for h in hours))
+
+
 @dataclass
 class StretchScore:
     days: List[Dict[str, Any]]
@@ -180,11 +191,11 @@ def score_stretch(days: Sequence[HourlyDay], params: SimParams,
     plain = simulate_period(list(days), params, cfg, MODEL_BALANCE).days
     sem = simulate_period(list(days), params, cfg, MODEL_DECISIONS).days
     eff = one_way(params.roundtrip)
-    rate = sum(r.mean_import_rate for r in plain) / len(plain)
-    end_value = eff * rate
+    hours = best_hours(days, plain, params, cfg)
+    end_value = end_value_of(hours, eff)
     cap = float(params.capacity_kwh)
     best: BestBill = best_bill(
-        best_hours(days, plain, params, cfg),
+        hours,
         capacity_kwh=cap,
         floor_kwh=cap * float(params.reserve_pct) / 100.0,
         start_kwh=plain[0].start_kwh,
@@ -241,9 +252,14 @@ def score_shape(days: Sequence[HourlyDay], cfg: Mapping[str, Any],
     none = sem = best = 0.0
     sem_gc = best_gc = 0.0
     rows: List[Dict[str, Any]] = []
+    per_stretch: List[Dict[str, Any]] = []
     runs = stretches([reprice(d, shape) for d in days])
     for run in runs:
         s = score_stretch(run, params, the_cfg, step_kwh)
+        per_stretch.append({
+            "from": run[0].date, "to": run[-1].date, "days": len(run),
+            "none": round(s.none, 4), "sem": round(s.sem, 4),
+            "best": round(s.best, 4)})
         none += s.none
         sem += s.sem
         best += s.best
@@ -260,6 +276,7 @@ def score_shape(days: Sequence[HourlyDay], cfg: Mapping[str, Any],
         "sem_grid_charge_kwh": round(sem_gc, 1),
         "best_grid_charge_kwh": round(best_gc, 1),
         "capacity_kwh": params.capacity_kwh,
+        "per_stretch": per_stretch,
         "per_day": rows,
     }
 
