@@ -1011,8 +1011,8 @@ class EnergyPlanAssemblyMixin(_TypedHost):
                          if isinstance(c, dict)}
             mode_opted_out = []
             disconnected = []
-            car_full = []
-            car_declined = []           # (#1611) took no power when offered
+            car_full: list[str] = []
+            car_declined: list[str] = []    # (#1611) took no power when offered
             # (#638 C7) The load side's twin of those lists.
             left_out_loads = []
             for cid, kwh in targets.items():
@@ -1061,9 +1061,9 @@ class EnergyPlanAssemblyMixin(_TypedHost):
                 # (#1611) A refused start is left out too, under its own
                 # word: the card said "car is already full" for a car that
                 # had just been plugged in and took no power.
-                _left_out = self._plan_car_left_out(cid, power)
-                if _left_out:
-                    (car_full if _left_out == PLAN_CAR_FULL
+                _car_out = self._plan_car_left_out(cid, power)
+                if _car_out:
+                    (car_full if _car_out == PLAN_CAR_FULL
                      else car_declined).append(cid)
                     continue
                 if kwh <= 0.05:
