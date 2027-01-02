@@ -334,6 +334,36 @@ def test_the_peak_hold_needs_the_load_manager_for_its_limit():
     assert maker.held == {}
 
 
+def test_no_peak_hold_when_the_settings_say_no_limit():
+    """As live: "no limit" switches the load manager's limit off, so the
+    hold has no level to keep the house at."""
+    cfg = {**PEAK_CFG, "peak_limit_unlimited": True}
+    _held, maker = _held_run([_day(MONDAY, home=BUSY)], cfg, "recorded")
+    assert maker.held == {}
+
+
+def test_each_hour_tells_the_peak_hold_what_the_house_verdict_was(
+        monkeypatch):
+    """The hold remembers whether it let go (its way back is lower than
+    its way out). Live, each cycle notes the house verdict; here each hour
+    does."""
+    run, params, maker = _maker([_day(MONDAY, home=BUSY)], PEAK_CFG,
+                                "recorded")
+    home = type(maker._home)
+    real = home._note_peak_hold
+    seen = []
+
+    def note(self, verdict):
+        seen.append(verdict)
+        return real(self, verdict)
+
+    monkeypatch.setattr(home, "_note_peak_hold", note)
+    bs.simulate_period(run, params, PEAK_CFG, bs.MODEL_DECISIONS,
+                       verdicts_at=maker)
+    assert len(seen) == 24
+    assert all(v is not None and v.sink == "house" for v in seen)
+
+
 THREE_PRICES = sc.Shape(
     "three", "low at night, dear from 18:00 to 21:00",
     import_rate=[0.20] * 5 + [0.30] * 13 + [0.40] * 3 + [0.30] * 3,

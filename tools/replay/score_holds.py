@@ -56,6 +56,7 @@ from ...consts.core import (
     DEFAULT_EMERGENCY_PEAK_LEVEL,
     DEFAULT_LOAD_MANAGEMENT_ENABLED,
     DEFAULT_PEAK_HYSTERESIS,
+    DEFAULT_PEAK_LIMIT_UNLIMITED,
     DEFAULT_WARNING_PEAK_LEVEL,
 )
 from ...coordinator import coordinator as _coordinator
@@ -389,8 +390,10 @@ class _Limit(LoadManagementCoordinator):
             _emergency_level=cfg.get("emergency_peak_level",
                                      DEFAULT_EMERGENCY_PEAK_LEVEL),
             _hysteresis=cfg.get("peak_hysteresis", DEFAULT_PEAK_HYSTERESIS),
-            # a limit the hour model has is a limit in force
-            _peak_unlimited=False, _operator_cap_kw=None, _devices_shed=[],
+            # "no limit" in the settings is no limit here, as live
+            _peak_unlimited=bool(cfg.get("peak_limit_unlimited",
+                                         DEFAULT_PEAK_LIMIT_UNLIMITED)),
+            _operator_cap_kw=None, _devices_shed=[],
             _logged_ladder_repair=True)
 
 
