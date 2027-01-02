@@ -1018,6 +1018,49 @@ class BatteryChargeScheduler:
             "verdict": serialize_battery_verdict(self._decision),
         }
 
+    def diagnostics_snapshot(self, now: Optional[datetime] = None) -> dict[str, Any]:
+        """(#1575) What the night plan knows, for the diagnostics download.
+
+        Read only, JSON-safe: the verdict in force, the night it belongs to
+        and the numbers the last evaluation counted from. Adds no state."""
+        if now is None:
+            now = dt_util.now()
+        d = self._decision
+        key = self._period_key(now)
+        ev = d.evaluated_at
+        return {
+            "verdict": {
+                "state": str(getattr(d.state, "value", "")) or None,
+                "target_soc": float(d.target_soc),
+                "planned_charge_kwh": float(d.deficit_kwh),
+                "hours_needed": int(d.hours_needed),
+                "charge_power_w": float(d.charge_power_w),
+                "reason": d.reason or None,
+                "made_at": ev.isoformat() if ev is not None else None,
+                "price_forced": bool(d.price_forced),
+            },
+            "night": {
+                "window": key.isoformat(),
+                "anchor_soc": self._window_anchor_soc,
+                "anchor_at": (self._window_anchor_at.isoformat()
+                              if self._window_anchor_at is not None else None),
+                "job_open": self._job_window == key,
+                "job_target": float(self._job_target or 0.0),
+                "job_day": bool(self._job_day),
+            },
+            "inputs": {
+                "usable_capacity_kwh": float(
+                    self._config.battery_usable_capacity_kwh),
+                "level_at_last_plan": self._planned_soc,
+                "deficit_kwh": float(d.deficit_kwh),
+                "min_deficit_kwh": float(self._config.min_deficit_kwh),
+                "max_target_soc": float(self._config.max_target_soc),
+            },
+            "last_evaluation": (self._last_evaluation_date.isoformat()
+                                if self._last_evaluation_date is not None
+                                else None),
+        }
+
     def restore_night_state(self, payload: Any,
                             now: Optional[datetime] = None) -> bool:
         """(#1575 r2, class 222) Put back what ``night_state`` saved, at
