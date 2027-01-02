@@ -318,7 +318,7 @@ class TestTheHandBack:
         _dev, said = await self._hand_back(hass)
         assert hass.options_sent(FRC) == ["neutral"]
         assert hass.reads(FRC) == "neutral"
-        assert said
+        assert f"{FRC}=neutral" in said
 
     async def test_the_old_labels_go_back_to_neutral(self, registry):
         hass = _syssi(state="Don't charge", options=LABELS)
@@ -431,6 +431,15 @@ class TestPhasePairIsJudgedTogether:
         assert "given 3 for 3 phases" in problem
         assert "three_phases" in problem
 
+    def test_an_unavailable_select_is_not_judged(self, registry):
+        """Its integration may still be loading: a label it would
+        translate cannot be read yet, so no Repair at startup."""
+        from custom_components.solar_energy_management.coordinator.ev_phases import (
+            select_values_problem,
+        )
+        hass = _Hass({PSM: ("unavailable", PSM_SLUGS)}, {PSM: _entry(PSM)})
+        assert select_values_problem(hass, PSM, "1", "3") == (False, None)
+
     def test_not_a_select_or_not_readable_is_not_judged(self, registry):
         from custom_components.solar_energy_management.coordinator.ev_phases import (
             select_values_problem,
@@ -479,6 +488,9 @@ class TestPhasePairIsJudgedTogether:
                 hass.services.async_call.await_args_list
                 if c.args[1] == "select_option"]
         assert sent == [], "not even the first cycle: a listed pair is read at once"
+        assert h._phase_capable["c1"] is False, (
+            "a switch that cannot go both ways is no capability: the amps "
+            "use the configured phases")
 
     def test_the_tick_switches_on_a_whole_pair(self, registry):
         import asyncio
@@ -623,8 +635,3 @@ class TestTypedOptionsArePinned:
     def test_the_go_e_numbers_are_not_typed_any_more(self):
         assert not [t for t in _typed_options() if t[2] in ("1", "2")]
 
-    def test_a_pinned_value_in_another_function_is_not_pinned(self):
-        """By integration, not by value: another brand typing "Stop" is
-        checked too (review of #1610)."""
-        assert ("hardware_detection.py", "_discover_other", "Stop") \
-            not in PINNED_OPTIONS

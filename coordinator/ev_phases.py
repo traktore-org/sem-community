@@ -339,7 +339,9 @@ def select_values_problem(hass: Any, entity_id: str, value_1p: Any,
     the charger to one phase and never back: a select that lists
     ``one_phase``/``three_phases`` takes the device code ``1`` and refuses
     a typed ``3``. ``asked`` is False for an entity that is not a select, whose
-    options cannot be read, or with a value missing: then nothing is judged.
+    options cannot be read, that is unavailable, or with a value missing:
+    then nothing is judged. Unavailable: its integration may not be loaded,
+    and a label it would translate cannot be read yet.
     """
     domain = str(entity_id or "").split(".", 1)[0]
     if (domain not in ("select", "input_select")
@@ -347,8 +349,12 @@ def select_values_problem(hass: Any, entity_id: str, value_1p: Any,
         return False, None
     from ..utils.select_option import unlisted_options
     try:
-        options = getattr(hass.states.get(entity_id), "attributes", {}).get("options")
+        state = hass.states.get(entity_id)
+        options = getattr(state, "attributes", {}).get("options")
     except Exception:  # noqa: BLE001 — a reading, never fatal
+        return False, None
+    if str(getattr(state, "state", "")).strip().lower() in (
+            "", "unavailable", "unknown"):
         return False, None
     if not isinstance(options, (list, tuple)) or not options:
         return False, None

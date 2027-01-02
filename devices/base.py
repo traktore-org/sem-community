@@ -4860,7 +4860,8 @@ class CurrentControlDevice(ControllableDevice):
                 await _bounded(self.send("select", "select_option", {
                     "entity_id": self.charge_mode_entity,
                     "option": option}))
-                did.append(f"{self.charge_mode_entity}={option}")
+                did.append(f"{self.charge_mode_entity}="
+                           f"{listed_option(self.hass, self.charge_mode_entity, option)}")
             elif mechanism == SESSION_START_STOP_ENTITY:
                 domain = self.start_stop_entity.split(".")[0]  # type: ignore[union-attr]  # a None raises and is caught below
                 if self._start_switch_reads_running():
