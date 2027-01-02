@@ -24,7 +24,8 @@ LAYOUTS = Path(os.environ.get("SEM_REPLAY_LAYOUTS",
                               os.path.expanduser("~/claude-jobs/replay-layouts")))
 PKG = "custom_components/solar_energy_management"
 #: the files of the score itself, laid over the tree under test
-OWN = ("tools/replay/score.py", "analytics/simulation/best_bill.py")
+OWN = ("tools/replay/score.py", "tools/replay/score_holds.py",
+       "analytics/simulation/best_bill.py")
 
 
 def layout(tree: Path) -> Path:
