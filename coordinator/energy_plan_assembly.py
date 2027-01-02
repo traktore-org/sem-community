@@ -23,6 +23,20 @@ else:
     _TypedHost = object
 
 
+def plan_ev_ends(host: Any, cid: str, cfg: dict[str, Any],
+                 now: datetime) -> tuple[datetime, datetime | None]:
+    """(#1609) What the plan packs this car toward: its departure, and where
+    a kWh need stops counting (the car's day roll, ``kwh_day_end``; None
+    for a % target). One reader for the demand collector and the ask
+    signature (class 220). Both move as the clock passes them, though no
+    setting changed: the signature holds them, so a plan made for the old
+    ones does not stand."""
+    config = getattr(host, "config", None) or {}
+    return (_c.departure_for(cfg, now, config,
+                             calendar_next=_c._calendar_next_for(host, cid)),
+            _c.kwh_day_end(cfg, now, config))
+
+
 def plan_ev_size(host: Any, cid: str, cfg: dict[str, Any]) -> tuple[int, float, float]:
     """(#1509) The sizes the plan packs a car with: its priority (the
     canonical one-list slot, #576 — a drag wins at once; the saved
@@ -211,6 +225,14 @@ class EnergyPlanAssemblyMixin(_TypedHost):
                     # old one, and a wait counted on power the car no
                     # longer gets
                     sig.append(("ev_size", cid, *plan_ev_size(self, cid, cfg)))
+                    # (#1609) the departure the collector packs toward: it
+                    # moves when the clock passes it, and a plan made for
+                    # Saturday 07:14 stood all day with nothing placed
+                    _dep, _day_end = plan_ev_ends(
+                        self, cid, cfg, _c.dt_util.now())
+                    sig.append(("ev_departure", cid, "|".join((
+                        _dep.isoformat(),
+                        _day_end.isoformat() if _day_end else ""))))
             except Exception:  # noqa: BLE001 — one odd charger cfg is not fatal
                 continue
         # 3. Each load's remaining runtime deficit — the loads' equivalent of
@@ -1046,9 +1068,7 @@ class EnergyPlanAssemblyMixin(_TypedHost):
                 # (#1023) The departure the card shows: a charger without
                 # a time of its own leaves at the global one, not at the
                 # night window's end.
-                deadline = _c.departure_for(
-                    cfg, now, self.config,
-                    calendar_next=_c._calendar_next_for(self, cid))
+                deadline, ev_day_end = plan_ev_ends(self, cid, cfg, now)
                 # (#1509) priority and the current range, read by the one
                 # helper the ask signature reads too
                 ev_prio, ev_max_a, ev_min_a = plan_ev_size(self, cid, cfg)
@@ -1062,7 +1082,9 @@ class EnergyPlanAssemblyMixin(_TypedHost):
                     # on the PROD Zoe the 8 A floor is 3.3 kW, not 8 × W/A
                     max_power_w=self._ev_watts_for_amps(cid, cfg, ev_max_a),
                     min_power_w=self._ev_watts_for_amps(cid, cfg, ev_min_a),
-                    deadline=night_charge_end(deadline, night_end, None),
+                    # (#1609) a kWh need ends where the car's day rolls
+                    deadline=night_charge_end(
+                        deadline, night_end, None, need_end=ev_day_end),
                     # The one list counts 1 = HIGHEST (get_devices_sorted)
                     # and the packer packs LOWEST first — the directions
                     # already agree. The old negation REVERSED the list:

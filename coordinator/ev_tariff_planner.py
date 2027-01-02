@@ -118,7 +118,8 @@ def resolve_deadline(now: datetime, target_time: Optional[str]) -> Optional[date
 def night_charge_end(departure: Optional[datetime],
                      window_end: Optional[datetime],
                      next_window_start: Optional[datetime],
-                     finish_by_departure: bool = False) -> Optional[datetime]:
+                     finish_by_departure: bool = False,
+                     need_end: Optional[datetime] = None) -> Optional[datetime]:
     """(#1308) The last moment a night can charge toward ``departure``.
 
     With *Finish by departure* on, that is the departure itself: charging
@@ -140,28 +141,39 @@ def night_charge_end(departure: Optional[datetime],
     — the rule of the joint plan. Future nights are not known (sunrise moves
     them), and the day hours before them are no charge time.
     ``next_window_start`` is kept for callers and no longer read.
+
+    ``need_end`` (#1609): where a kWh need stops counting — the car's day
+    rolls there and the need starts again (``departure.kwh_day_end``). No
+    later end than that: hours after it serve the next day's need.
     """
     if departure is None or window_end is None or departure <= window_end:
-        return departure or window_end
-    if finish_by_departure:
-        return departure
-    return window_end
+        end = departure or window_end
+    elif finish_by_departure:
+        end = departure
+    else:
+        end = window_end
+    if need_end is not None and end is not None and end > need_end:
+        return need_end
+    return end
 
 
 def window_charge_end(departure: Optional[datetime],
                       window_start: Optional[datetime],
                       window_end: Optional[datetime],
-                      finish_by_departure: bool = False) -> Optional[datetime]:
+                      finish_by_departure: bool = False,
+                      need_end: Optional[datetime] = None) -> Optional[datetime]:
     """(#1308) :func:`night_charge_end` for the window that opens at
     ``window_start`` — the day preview's night. ``window_end`` may be the
     end of the night before (a preview made at night); the end that follows
     the start is used, and the next window opens a day after this one."""
     if window_start is None or window_end is None:
-        return night_charge_end(departure, window_end, None, finish_by_departure)
+        return night_charge_end(departure, window_end, None, finish_by_departure,
+                                need_end=need_end)
     while window_end <= window_start:
         window_end = window_end + timedelta(days=1)
     return night_charge_end(departure, window_end,
-                            window_start + timedelta(days=1), finish_by_departure)
+                            window_start + timedelta(days=1), finish_by_departure,
+                            need_end=need_end)
 
 
 def _measured_amps(wpa_table: dict[int, float], watts: float, watts_per_amp: float,
@@ -298,6 +310,7 @@ def plan_night_charge(
     night_over: bool = False,
     wpa_table: dict[int, float] | None = None,
     level_edges: Sequence[Any] = (),
+    need_end: Optional[datetime] = None,
 ) -> NightChargePlan:
     """Decide this cycle's night-charging action for one charger.
 
@@ -362,7 +375,7 @@ def plan_night_charge(
     charge_end = night_charge_end(
         deadline, night_end_dt,
         resolve_deadline(night_end_dt or now, night_start),
-        finish_by_departure)
+        finish_by_departure, need_end=need_end)
     plan.charge_end_dt = charge_end
     plan.to_departure = bool(
         finish_by_departure and night_over and explicit_deadline is not None)

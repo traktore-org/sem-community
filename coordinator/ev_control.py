@@ -33,7 +33,7 @@ from ..const import (
 )
 from . import reason_codes as RC  # (#1174)
 from .types import MIN_MONTH_HOURS, PowerReadings, PowerFlows, SessionData
-from .departure import departure_for, departure_hhmm
+from .departure import departure_for, departure_hhmm, kwh_day_end
 from .ev_tariff_planner import NightChargePlan, plan_night_charge
 from .price_view import PriceView  # (#1372)
 from .units import power_state_to_watts
@@ -1032,6 +1032,8 @@ class EVControlMixin(_TypedHost):
             # caller is in the gap after the night end.
             finish_by_departure=bool(cfg.get("finish_by_departure", False)),
             night_over=bool(night_over),
+            # (#1609) a kWh need's hours end where the car's day rolls
+            need_end=kwh_day_end(cfg, now, self.config),
             # (#1415) the departure floor's amps by this charger's measured
             # draw, not the nameplate.
             wpa_table=_wpa_table_or_none(self, cfg, phases),

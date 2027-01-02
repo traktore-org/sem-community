@@ -149,8 +149,10 @@ def _minutes_until_departure(coordinator: SEMCoordinator, charger_id: str) -> in
              if str(c.get("id")) == charger_id), {})
         now = dt_util.now()
         calendar_next = coordinator._calendar_departure_for(charger_id)
+        # (#1609) the car's own next departure, not the one its kWh day
+        # counts toward: "stop for now" must not skip the coming night
         departure = departure_for(charger_cfg, now, coordinator.config,
-                                  calendar_next=calendar_next)
+                                  calendar_next=calendar_next, for_need=False)
         minutes = int((departure - now).total_seconds() / 60)
         if minutes <= 0:
             return _DEFAULT_OVERRIDE_MINUTES
