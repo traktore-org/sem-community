@@ -6418,6 +6418,10 @@ and the amps-as-select current (all through `ControllableDevice.send`); the phas
 SG-Ready select contacts (`_contact_service`, `_contact_is_on`); the `set_option` service on SEM's
 own selects; the detection card's strategy check (`_gate_proposal`), which must judge a value as
 the runtime writes it. NOT closed: GoodWe forced charge and Deye's `_write_and_verify` (below).
+The same shape with a device CODE (#1610): go-e numbers its force state (`frc` 2 charge, 1 don't
+charge) and detection saved the numbers. marq24's integration lists them; syssi's MQTT one lists
+`charge`/`dont_charge` (older: "Charge"/"Don't charge"), so HA refused every start and the car
+never charged. A number is neither a label nor a spelling, so the label mapping could not help.
 **Closure:** `utils/select_option.listed_option(hass, entity_id, value)` — a value the select lists
 is kept; otherwise the ONE listed option whose label (HA's translation cache: the user's language,
 then English) or whose own spelling is the same words; otherwise the value unchanged, for HA to
@@ -6427,14 +6431,27 @@ letters or digits as one separator, nothing else; a `-` before a digit is a sign
 into an accepted one with another meaning. Never a guess between two. The charger seam maps every
 select write, so observer mode records the option it would really send. Ohme detection now saves
 `max_charge`/`paused`; a config saved with the labels is mapped at write time, so it needs no
-migration.
+migration. (#1610) A device code is one more name for an option: `consts/select_codes.py` lists,
+per integration and entity key (translation key or unique id, never the entity id), the ONE option
+each code is, in every spelling that integration used — never by position. `listed_option` reads it
+beside the labels, so the start, stop, the #1474 stop read-back and the `psm` phase switch all map
+a saved "2", and a spelling saved before an integration renamed its options maps too; go-e MQTT
+detection saves the listed option when the registry knows it. Two writes that were always refused
+would now LAND, so both were changed in the same branch: the hand-back (`release_to_user`) writes a
+force-state select's neutral code (`HAND_BACK_CODES`, go-e 0) instead of the start option, which
+would force a charge on the next car with SEM gone; and a select phase switch is judged as a PAIR
+(`ev_phases.select_values_problem`) — one value listed and one not would switch down and never back,
+so no switch is sent and the phase-values Repair names the value.
 **Guard:** `tests/test_1039_listed_option.py` — a fake HA whose selects refuse unlisted options,
 for Ohme (start, stop, hand-back, observer, through the reconciler), the direction and strategy
 selects, SG-Ready, the phase switch and the card's check; real HA labels from core's GoodWe
 translations in German and English; signs and symbols that must not match; an AST check that
 every `select_option` in the package is in a function that calls `listed_option`, goes through the
 charger seam, or is on a short list with its reason, and a second one for every function that
-writes through the `CONTACT_VALUE_SERVICES` table.
+writes through the `CONTACT_VALUE_SERVICES` table. `tests/test_1610_goe_mqtt_force_state.py`:
+go-e codes through a fake HA that refuses unlisted options and through HA's real registry, and an
+AST check that every start/stop option the package types as text is pinned to the integration
+that lists it (OpenWB, Ohme) — a new typed value fails until someone checks its options.
 The read side is the same shape: an ENUM sensor's state is the option key too, so a word list
 typed from the UI never matches it (#1038: Ohme `plugged_in`, Peblar `no_ev_connected`).
 **Sweep question:** where SEM writes or compares a string against an entity with a fixed list —
@@ -6451,18 +6468,18 @@ back `eco` leaves the library's 24/7 charge slot active. Needs a GoodWe design. 
 their "nothing to do" checks compare the raw config value, so a mapped write would land on every
 cycle. Older and a different shape: the two export paths compare the HA State OBJECT with an option
 string, so the prior mode is never saved and the release restores nothing — a Deye cut to Zero
-Export To Load stays there. (3) OpenWB detection saves "Instant Charging"/"Stop" and go-e "2"/"1";
-not checked against their integrations' options — the mapping covers a label either way. (4) The
+Export To Load stays there. (3) CLOSED (#1610): go-e MQTT's "2"/"1" was refused — now mapped; OpenWB's
+"Instant Charging"/"Stop" checked, openwb2mqtt lists both. (4) The
 config flow's start/stop fields are free text; a dropdown of the chosen select's options would stop
 a wrong value at entry. (5) Class 97, older: `_direction_ready` never re-sends a write that did not
 fail but did not land. (6) Older and separate: both charger builders (`__init__` setup and
 `_retry_ev_device_setup`) skip a charger with no current control and no charger service, and a
 stock Ohme has only the mode select — so SEM builds no device for it and #1039's write is reached
 only on an Ohme the user gave a current entity or service. Supporting a start/stop-only charger is
-a feature. (7) Once it is built: the hand-back (`release_to_user`) writes the START mode, which for
-Ohme is `max_charge` — a full-power charge over the user's `smart_charge` — and with no current
+a feature. (7) Once it is built: the hand-back (`release_to_user`) writes the START mode (a go-e force
+state now goes to neutral, #1610), which for Ohme is `max_charge` — a full-power charge over the user's `smart_charge` — and with no current
 entity an IDLE decision after a restart cannot stop a box left in `max_charge`.
-Refs #1039 #1032 #955 #1038.
+Refs #1039 #1032 #955 #1038 #1610.
 
 ### 117. A start sent to a session the box already runs — PARTIAL
 **Symptom:** when SEM started a session the charger had already started itself (or from its app), the OCPP integration posted "Start transaction failed with response Rejected" (#976, 02.10) — one per session start. Charging went on. (The flood in the same report, one per current write, was class 115.)
