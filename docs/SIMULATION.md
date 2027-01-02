@@ -157,10 +157,14 @@ scripts/sem_score.py --config <SEM settings as JSON> [--tree <branch>] \
   [--corpus ~/sem-replay-corpus] [--report out.json]
 ```
 
+The recorded 10 s days hold no summer. `--statistics <export> [--since
+<day>]` reads the days from an export of Home Assistant's hourly statistics
+instead, so a whole year can be scored.
+
 It prints one line per price shape and the days SEM paid most above the best.
 Every number is modelled. This first piece does not judge the price holds
-(house sink, save for the dearest hours), the car's hours or summer days; the
-report says so.
+(house sink, save for the dearest hours) or the car's hours; the report says
+so.
 
 ## What a simulation cannot test
 

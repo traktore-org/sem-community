@@ -22,7 +22,8 @@ What this piece does NOT judge yet (said in the report, ``LIMITS``):
   gives SEM no price verdicts, so SEM runs without them here;
 * the car: its hours stay as recorded, and the pack never feeds it, in
   all three bills;
-* summer: the days are the corpus's.
+* summer, unless the days come from an export of hourly statistics
+  (``--statistics``, ``load_statistics``): the 10 s corpus holds none.
 
 Every number is modelled. Run::
 
@@ -78,7 +79,8 @@ LIMITS = (
     "SEM runs without its price holds here (house sink, save for the "
     "dearest hours)",
     "the car's hours stay as recorded; the pack never feeds the car",
-    "the days are the corpus's own: no summer unless the corpus has it",
+    "the days are the ones read: the 10 s corpus holds no summer, an "
+    "export of hourly statistics (--statistics) can",
     "every number is modelled",
 )
 
@@ -294,6 +296,37 @@ def load_hourly(corpus: Path, *, include_gap: bool = False
     return out
 
 
+def load_statistics(fixture: Mapping[str, Any], *,
+                    since: Optional[str] = None) -> List[HourlyDay]:
+    """Days from an export of hourly long-term statistics (the shape
+    ``sim_accuracy`` reads: ``{"tz": …, "rows": {role: rows}}``), oldest
+    first. Left out: a day with a missing hour, a day whose counters
+    jumped, and every day before ``since`` (``YYYY-MM-DD``)."""
+    from zoneinfo import ZoneInfo
+
+    from ...analytics.day_tags import clear_sky_envelope
+    from ...analytics.simulation.hourly_day import CORE_ROLES, ROLES
+    from .sim_accuracy import split_by_day, tag_hourly
+    tz = ZoneInfo(fixture.get("tz") or "UTC")
+    by_day = split_by_day(fixture["rows"], tz)
+    out: List[HourlyDay] = []
+    for d in sorted(by_day):
+        if since and d < since:
+            continue
+        roles = by_day[d]
+        if any(not roles.get(r) for r in CORE_ROLES):
+            continue
+        day = HourlyDay.from_statistics(
+            {r: roles.get(r) or [] for r in ROLES}, date=d, tz=tz)
+        if day.missing_hours or day.counter_jumped:
+            continue
+        out.append(day)
+    yields = {d.date: d.total("solar") for d in out}
+    for day in out:
+        day.tags = tag_hourly(day, clear_sky_envelope(yields, day.date))
+    return out
+
+
 def score(days: Sequence[HourlyDay], cfg: Mapping[str, Any],
           shapes: Sequence[str] = tuple(SHAPES),
           step_kwh: float = DEFAULT_STEP_KWH) -> Dict[str, Any]:
@@ -333,6 +366,10 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--corpus", type=Path,
                     default=Path.home() / "sem-replay-corpus")
+    ap.add_argument("--statistics", type=Path,
+                    help="an export of hourly statistics to read the days "
+                         "from, in place of the corpus")
+    ap.add_argument("--since", help="with --statistics: the first day")
     ap.add_argument("--config", type=Path, required=True,
                     help="the install's SEM settings (JSON)")
     ap.add_argument("--shapes", default=",".join(SHAPES))
@@ -346,9 +383,13 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         print(f"score: unknown shape(s) {unknown}", file=sys.stderr)
         return 2
     cfg = json.loads(a.config.expanduser().read_text())
-    days = load_hourly(a.corpus.expanduser())
+    if a.statistics:
+        days = load_statistics(
+            json.loads(a.statistics.expanduser().read_text()), since=a.since)
+    else:
+        days = load_hourly(a.corpus.expanduser())
     if not days:
-        print("score: no whole day in the corpus", file=sys.stderr)
+        print("score: no whole day to read", file=sys.stderr)
         return 2
     try:
         rep = score(days, cfg, names, a.step)

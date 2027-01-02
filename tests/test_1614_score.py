@@ -343,3 +343,55 @@ def test_the_report_prints_one_line_per_shape(capsys):
     out = capsys.readouterr().out
     assert "two_rates" in out and "hourly" in out
     assert "Not judged here" in out
+
+
+# ── days from an export of hourly statistics ──────────────────────────
+
+def _stat_rows(dates, skip=()):
+    """An export with a 1 kWh house bought from the grid every hour."""
+    rows = {r: [] for r in ("solar", "grid_import", "grid_export", "home",
+                            "soc")}
+    for d in dates:
+        for h in range(24):
+            if (d, h) in skip:
+                continue
+            start = f"{d}T{h:02d}:00:00+00:00"
+            rows["solar"].append({"start": start, "change": 0.0})
+            rows["grid_import"].append({"start": start, "change": 1.0})
+            rows["grid_export"].append({"start": start, "change": 0.0})
+            rows["home"].append({"start": start, "change": 1.0})
+            rows["soc"].append({"start": start, "mean": 50.0})
+    return {"tz": "UTC", "rows": rows}
+
+
+def test_an_export_of_hourly_statistics_gives_whole_days():
+    days = sc.load_statistics(_stat_rows(["2026-07-01", "2026-07-02"]))
+    assert [d.date for d in days] == ["2026-07-01", "2026-07-02"]
+    assert days[0].total("home") == pytest.approx(24.0)
+    assert days[0].soc_pct[5] == 50.0
+
+
+def test_a_day_with_a_missing_hour_is_left_out_of_the_export():
+    fixture = _stat_rows(["2026-07-01", "2026-07-02"],
+                         skip={("2026-07-02", 13)})
+    assert [d.date for d in sc.load_statistics(fixture)] == ["2026-07-01"]
+
+
+def test_days_before_the_first_day_asked_for_are_left_out():
+    fixture = _stat_rows(["2026-07-01", "2026-07-02", "2026-07-03"])
+    days = sc.load_statistics(fixture, since="2026-07-02")
+    assert [d.date for d in days] == ["2026-07-02", "2026-07-03"]
+
+
+def test_the_tool_reads_an_export_in_place_of_the_corpus(tmp_path, capsys):
+    import json
+    stats = tmp_path / "hourly.json"
+    stats.write_text(json.dumps(_stat_rows(["2026-07-01", "2026-07-02"])))
+    cfg = tmp_path / "cfg.json"
+    cfg.write_text(json.dumps(CFG))
+    out = tmp_path / "rep.json"
+    assert sc.main(["--config", str(cfg), "--statistics", str(stats),
+                    "--shapes", "two_rates", "--report", str(out)]) == 0
+    rep = json.loads(out.read_text())
+    assert rep["shapes"][0]["days"] == 2
+    assert "two_rates" in capsys.readouterr().out
