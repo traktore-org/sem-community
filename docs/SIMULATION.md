@@ -111,6 +111,34 @@ tab** is on.
 SEM tags each day after midnight. Results after a changed decision are
 estimates, not measurements.
 
+## Sweep the charger's timing (for developers)
+
+The wire sweep finds timing faults in charger control that unit tests and
+[replay](REPLAY.md) miss: a restart right after a peak pause, or a car that is
+stopped too late or too often. It drives the real chain on a 10 s clock. A house
+load goes through the peak slot tracker, the peak clamp, the stability filter and
+the charger reconciler to a box that does what it is sent (`tests/wire_sim.py`).
+
+It runs 5,040 patterns of 4 hours: on and off times, swings, limits, phases, start
+offsets and four modes. For each it notes the stops, the worst 15 min slot over
+its target, the shortest gap between stops and the starts. It takes about 10
+minutes in one process, so it runs only when you name a result file:
+
+```bash
+SEM_WIRE_SWEEP_OUT=<file> SEM_SRC=<tree> SEM_ROOT=<new dir> \
+  ~/bin/semtest tests/test_1606_wire_sweep.py -n 0 -W ignore -p no:cacheprovider -q
+```
+
+Run it on a base tree and on a branch, then compare:
+
+```bash
+python3 scripts/wire_sweep_compare.py <base.json> <branch.json>
+```
+
+The script prints stops an hour, the worst-slot overshoot and the shortest gap
+for all patterns and per mode, and counts where the branch is worse or better. It
+reports and does not judge. Without the variable, only a few fast cases run.
+
 ## What a simulation cannot test
 
 The last part of the device path is not simulated: the brand adapter
