@@ -1076,7 +1076,10 @@ class EnergyPlanAssemblyMixin(_TypedHost):
                     # on the PROD Zoe the 8 A floor is 3.3 kW, not 8 × W/A
                     max_power_w=self._ev_watts_for_amps(cid, cfg, ev_max_a),
                     min_power_w=self._ev_watts_for_amps(cid, cfg, ev_min_a),
-                    deadline=night_charge_end(deadline, night_end, None),
+                    # (#1609) a kWh need ends where the car's day rolls
+                    deadline=night_charge_end(
+                        deadline, night_end, None,
+                        need_end=_c.kwh_day_end(cfg, now, self.config)),
                     # The one list counts 1 = HIGHEST (get_devices_sorted)
                     # and the packer packs LOWEST first — the directions
                     # already agree. The old negation REVERSED the list:

@@ -295,3 +295,137 @@ def test_the_signature_and_the_collector_share_one_reader():
     assert calls(plan_ev_departure, "departure_for")
     assert not calls(M._shadow_energy_plan, "departure_for"), (
         "the collector reads the departure through the shared reader only")
+
+
+# ── The real collector, a kWh car at 07:00:05 ────────────────────────────
+
+def test_the_real_plan_places_the_kwh_car_at_07_00_05(monkeypatch):
+    """The real ``_shadow_energy_plan`` with the #638 shadow-mode host:
+    Saturday 07:14 on the table, the day rolling at 07:00. The old pairing
+    left nothing to place (no hour ends by 07:14)."""
+    from unittest.mock import MagicMock
+
+    from custom_components.solar_energy_management.coordinator import (
+        coordinator as coord_mod, ev_night_targets,
+    )
+    from custom_components.solar_energy_management.coordinator.coordinator import (
+        SEMCoordinator,
+    )
+
+    from .test_638_shadow_mode import (
+        _DayCapableTime, _fake_self, _power, _scheduler,
+    )
+    monkeypatch.setattr(ev_night_targets, "build_night_target_map",
+                        lambda coord, energy: {"ev_charger": 20.0})
+    fake = _fake_self()
+    fake.time_manager = _DayCapableTime()
+    fake.config["ev_chargers"][0].update(
+        {"ev_target_time": "07:00",
+         "ev_departure_by_weekday": {"sat": "07:14", "sun": "08:00"}})
+    now = _at(2, 7, 0, 5)
+    monkeypatch.setattr(coord_mod.dt_util, "now", lambda *a, **k: now)
+    SEMCoordinator._shadow_energy_plan(
+        fake, _scheduler(), energy=MagicMock(), power=_power())
+    plan = fake._energy_plan_shadow
+    assert isinstance(plan, dict), "the planner made no plan"
+    (car,) = [d for d in plan["demands"] if d["id"] == "ev:ev_charger"]
+    assert car["status"] == "fits" and car["planned_kwh"] == pytest.approx(20.0)
+
+
+# ── A kWh need ends where its day rolls ──────────────────────────────────
+
+def test_a_kwh_day_ends_at_the_next_roll():
+    from custom_components.solar_energy_management.coordinator.departure import (
+        kwh_day_end,
+    )
+    assert kwh_day_end(PROD, _at(2, 6, 0), {}) == _at(2, 7, 0)
+    assert kwh_day_end(PROD, _at(2, 7, 0, 5), {}) == _at(3, 7, 0)
+    assert kwh_day_end({**PROD, "ev_target_type": "soc"}, _at(2, 6, 0), {}) is None
+
+
+@pytest.mark.parametrize("dep, finish, want", [
+    (_at(2, 9, 0), True, _at(2, 7, 0)),     # Finish by departure: the roll
+    (_at(2, 9, 0), False, _at(2, 7, 0)),    # the window's end (07:00)
+    (_at(2, 6, 30), True, _at(2, 6, 30)),   # before the roll: unchanged
+])
+def test_the_night_end_stops_at_the_roll(dep, finish, want):
+    from custom_components.solar_energy_management.coordinator.departure import (
+        kwh_day_end,
+    )
+    from custom_components.solar_energy_management.coordinator.ev_tariff_planner import (
+        window_charge_end,
+    )
+    now = _at(2, 1, 0)
+    need_end = kwh_day_end(PROD, now, {})
+    assert night_charge_end(dep, _at(2, 7, 0), None, finish,
+                            need_end=need_end) == want
+    assert window_charge_end(dep, _at(1, 17, 16), _at(2, 7, 0), finish,
+                             need_end=need_end) == want
+    # a % target has no day: Finish by departure runs to 09:00
+    assert night_charge_end(_at(2, 9, 0), _at(2, 7, 0), None, True,
+                            need_end=None) == _at(2, 9, 0)
+
+
+def test_finish_by_departure_sizes_a_kwh_night_to_the_roll():
+    """Saturday 09:00, Finish by departure, the day rolling at 07:00: from
+    01:00 the night counts 6 hours, not 8 — at 07:00 the need starts again
+    for Sunday, so the two hours after it never serve this need."""
+    from custom_components.solar_energy_management.coordinator.departure import (
+        kwh_day_end,
+    )
+    from custom_components.solar_energy_management.coordinator.ev_tariff_planner import (
+        plan_night_charge,
+    )
+    now = _at(2, 1, 0)
+    cfg = {**PROD, "ev_departure_by_weekday": {"sat": "09:00"},
+           "finish_by_departure": True}
+    dep = departure_for(cfg, now, {})
+    assert dep == _at(2, 9, 0)
+    kw = dict(now=now, remaining_to_min_kwh=20.0, min_amps=6, max_amps=16,
+              watts_per_amp=690.0, night_end="07:00", night_start="17:16",
+              deadline_at=dep, finish_by_departure=True)
+    capped = plan_night_charge(**kw, need_end=kwh_day_end(cfg, now, {}))
+    assert capped.charge_end_dt == _at(2, 7, 0)
+    assert capped.hours_to_deadline == pytest.approx(6.0)
+    plain = plan_night_charge(**kw)
+    assert plain.charge_end_dt == _at(2, 9, 0), "the cap is what moved it"
+
+
+def test_every_night_plan_and_preview_read_the_day_end():
+    from custom_components.solar_energy_management.coordinator.coordinator import (
+        SEMCoordinator,
+    )
+    from custom_components.solar_energy_management.coordinator.energy_plan_assembly import (
+        EnergyPlanAssemblyMixin,
+    )
+    from custom_components.solar_energy_management.coordinator.ev_control import (
+        EVControlMixin,
+    )
+
+    from .ast_contracts import call_kwargs
+    assert all("need_end" in kw for kw in
+               call_kwargs(EVControlMixin._compute_night_plan, "plan_night_charge"))
+    assert all("need_end" in kw for kw in
+               call_kwargs(EnergyPlanAssemblyMixin._shadow_energy_plan,
+                           "night_charge_end"))
+    # the day preview's night end (the Plan strip's start time)
+    kws = call_kwargs(SEMCoordinator._async_update_data, "window_charge_end")
+    assert kws and all("need_end" in kw for kw in kws)
+
+
+# ── The voice keeps the car's own next departure ─────────────────────────
+
+def test_the_voice_stop_lasts_until_the_car_leaves(monkeypatch):
+    """"Stop charging" at Saturday 08:00 with Saturday 09:00: one hour, as
+    before. Until Sunday would skip the coming night's charge too."""
+    from types import SimpleNamespace
+
+    from homeassistant.util import dt as dt_util
+
+    from custom_components.solar_energy_management import assist_intents
+    now = _at(2, 8, 0)
+    monkeypatch.setattr(dt_util, "now", lambda *a, **k: now)
+    cfg = {**PROD, "ev_departure_by_weekday": {"sat": "09:00"}}
+    coord = SimpleNamespace(config={"ev_chargers": [cfg]},
+                            _calendar_departure_for=lambda cid: None)
+    assert assist_intents._minutes_until_departure(coord, "ev_charger") == 60
