@@ -121,6 +121,15 @@ test('a full car shows its status only, no Skip or Start now', () => {
     assert.match(other, /next_charge_now/);
 });
 
+test('(#1611) a car that took no power says so, not full, and keeps Skip and Charge now', () => {
+    const el = makeCard();
+    const out = text(el._chargerRow('keba', {}, [], [], [{ id: 'ev:keba', why: 'car_declined' }]));
+    assert.match(out, /energy_plan_why_car_declined/);
+    assert.doesNotMatch(out, /car_full/);
+    // Charge now tries again; Skip keeps SEM from offering power tonight
+    for (const k of ['next_skip_tonight', 'next_charge_now']) assert.match(out, new RegExp(k), k);
+});
+
 test('(#1381) Charge now is the one Now: it picks Now on the charger; Back to plan clears a running one', async () => {
     const el = makeCard();
     const calls = [];

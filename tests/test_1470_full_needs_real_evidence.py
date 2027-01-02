@@ -26,7 +26,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 
 from custom_components.solar_energy_management.coordinator.ev_availability import (
-    plan_car_fullness,
+    plan_car_left_out_why,
 )
 from custom_components.solar_energy_management.coordinator.ev_taper_detector import (
     EVTaperDetector,
@@ -128,7 +128,7 @@ class TestTheRestartScan:
         await _seed(det, _prod_0412_shape())
         assert det._last_full_timestamp is None
         assert det.still_full is False
-        assert plan_car_fullness(det) is None   # the plan books the car
+        assert plan_car_left_out_why(det) is None   # the plan books the car
 
     @pytest.mark.asyncio
     async def test_a_real_taper_still_anchors_full(self) -> None:
@@ -172,7 +172,7 @@ class TestOnlyThisPlugInsEvidenceIsFull:
         assert det.still_full is True          # still on the plug: full
         det.reset_session()                    # unplug, drive, replug
         assert det.still_full is False
-        assert plan_car_fullness(det) is None  # planned again
+        assert plan_car_left_out_why(det) is None  # planned again
         assert det._soc_anchored is True       # the estimate stays for display
 
     def test_a_restored_full_estimate_is_not_full(self) -> None:
@@ -182,7 +182,7 @@ class TestOnlyThisPlugInsEvidenceIsFull:
         det.restore_state({"estimated_soc": 100.0, "energy_since_full": 0.0,
                            "soc_anchored": True, "anchor_kind": "taper"})
         assert det.still_full is False
-        assert plan_car_fullness(det) is None
+        assert plan_car_left_out_why(det) is None
 
     def test_with_a_real_sensor_full_is_full_as_before(self) -> None:
         det = _det()
@@ -204,7 +204,7 @@ class TestNoDeadlock:
         session that follows re-anchors it (bootstrap), never as full."""
         det = _tapered_full(_det())
         det.reset_session()
-        assert plan_car_fullness(det) is None   # offered energy
+        assert plan_car_left_out_why(det) is None   # offered energy
         for _ in range(20):                     # the meter refutes the 100 %
             det.update_energy(0.1)
         assert det._soc_anchored is False       # #774: reference dropped
@@ -226,7 +226,7 @@ class TestThePlanBooksTheCar:
             _charger_adapters={},
             _charger_power_w=lambda cid, power: None,
         )
-        assert SEMCoordinator._plan_car_full(c, "ev_charger", None) is None
+        assert SEMCoordinator._plan_car_left_out(c, "ev_charger", None) is None
 
 
 class TestTheSocResolverIgnoresAGuess:
@@ -291,12 +291,12 @@ class TestASeededAnchorNeverDecides:
         await _seed(det, _real_taper_shape())   # the scan anchors 100 %
         assert det._soc_anchored is True and det.estimated_soc == 100.0
         assert det.still_full is False
-        assert plan_car_fullness(det) is None
+        assert plan_car_left_out_why(det) is None
         kwh = SimpleNamespace(
             config={"ev_chargers": [{"id": "car", "daily_ev_target": 15.0}]},
             _ev_taper_detectors={"car": det}, _charger_adapters={},
             _charger_power_w=lambda cid, power: None)
-        assert SEMCoordinator._plan_car_full(kwh, "car", None) is None
+        assert SEMCoordinator._plan_car_left_out(kwh, "car", None) is None
         dark = SimpleNamespace(
             hass=SimpleNamespace(states=SimpleNamespace(
                 get=lambda eid: SimpleNamespace(state="unavailable"))),
@@ -313,10 +313,10 @@ class TestASeededAnchorNeverDecides:
         det = _det()
         await _seed(det, ramp)
         assert det.still_full is False
-        assert plan_car_fullness(det) is None
+        assert plan_car_left_out_why(det) is None
 
     def test_a_live_taper_this_plug_in_is_full(self) -> None:
         det = _det()
         det._full_detected = True
         assert det.still_full is True
-        assert plan_car_fullness(det) is True
+        assert plan_car_left_out_why(det) == "car_full"

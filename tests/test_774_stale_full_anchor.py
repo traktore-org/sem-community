@@ -25,7 +25,7 @@ from __future__ import annotations
 import pytest
 
 from custom_components.solar_energy_management.coordinator.ev_availability import (
-    plan_car_fullness,
+    plan_car_left_out_why,
 )
 from custom_components.solar_energy_management.coordinator.ev_taper_detector import (
     EVTaperDetector,
@@ -56,7 +56,7 @@ class TestTheMeterRefutesTheAnchor:
         _deliver(det, 2.4, cycles=100)
 
         assert det.still_full is False
-        assert plan_car_fullness(det) is None  # no opinion → the plan asks
+        assert plan_car_left_out_why(det) is None  # no opinion → the plan asks
 
     def test_rounding_noise_does_not_unseat_a_real_anchor(self) -> None:
         """A genuinely full pack trickling a few Wh keeps its reference.
