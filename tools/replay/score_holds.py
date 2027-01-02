@@ -450,7 +450,8 @@ class HoldMaker:
         self._cfg = sim_config(cfg, params)
         export = float(plain[0].hours[0]["export_rate"])
         self.provider, self.tariff, self._feed = tariff_for(
-            self._day_prices, self._first, self._days, export, self._cfg)
+            self._day_prices, self._first, self._days, export_rate=export,
+            cfg=self._cfg)
         self._home: Any = _Home(self._cfg, params, self.provider,
                                 _Use(self._house_at))
         self.held: Dict[str, Dict[str, int]] = {}
@@ -529,7 +530,9 @@ class HoldMaker:
         now = _aware(hour.start)
         self._set_hour(now, hour)
         with clock(now), _loud():
-            verdicts = sink_verdicts(**self.inputs(hour, state))
+            inputs = dict(self.inputs(hour, state))
+            verdicts = sink_verdicts(export_rate=inputs.pop("export_rate"),
+                                     **inputs)
             self._home._note_peak_hold(verdicts.get("house"))
         kind = hold_kind(verdicts.get("house"))
         if kind is not None:

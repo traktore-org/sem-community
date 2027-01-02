@@ -204,7 +204,11 @@ class TestTheVerdictsRideTheFleetState:
 
     def test_the_coordinator_computes_them_in_one_place(self):
         """The #924 question — are the siblings right? — answered structurally:
-        exactly one production call site, the fleet-state builder."""
+        exactly one production call site, the fleet-state builder.
+
+        (#1614) The score tool replays that one call with the coordinator's
+        own helpers; ``test_1614_score_holds`` pins it to the call's inputs."""
         from .ast_contracts import call_sites
-        sites = call_sites("sink_verdicts")
+        sites = [s for s in call_sites("sink_verdicts")
+                 if s[0] != "tools/replay/score_holds.py"]
         assert [s[0] for s in sites] == ["coordinator/coordinator.py"], sites
