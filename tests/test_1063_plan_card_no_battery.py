@@ -551,11 +551,14 @@ class TestNoBatteryNoBatteryNight:
             tr.tick(t + i * 600, True, _empty_sample())
         for i in range(60, 70):
             tr.tick(t + i * 600, False, _empty_sample())
-        tr.set_forecast_kwh(15.4)
-        rec = tr.current_record()
-        assert rec is not None
+        # (#1599) enough sun to fill the 0 % "pack", and the day sealed:
+        # "never came" is said only once the day has ended
+        tr.set_forecast_kwh(15.4, refill_sun_kwh=15.4)
+        tr.tick(t + 70 * 600, True, _empty_sample())
+        rec = tr.sealed()[-1]
         row = review_battery_night(rec)
         assert row is not None and row["drained"] == 0.0, row
+        assert row["code"] == "batt_short", row
 
     def _recorder_fake(self, presence):
         return SimpleNamespace(

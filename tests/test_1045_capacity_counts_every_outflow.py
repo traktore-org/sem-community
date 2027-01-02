@@ -321,8 +321,14 @@ class TestTheRecorderWritesTheCharge:
         rec = tr._record()
         assert rec["trainable"]
         assert rec["charge_kwh"] == pytest.approx(2.5, abs=0.01)
-        assert measured_capacity([dict(rec, date=d)
+        old = {k: v for k, v in rec.items() if not k.startswith("moving_")}
+        assert measured_capacity([dict(old, date=d)
                                   for d in _dates(MIN_SAMPLES)]) is None
+        # (#1578) Counted cycle by cycle, the hole is left out of the level
+        # and the energy alike, so the night reads the pack as it is.
+        assert rec["moving_in_kwh"] == 0.0
+        m = measured_capacity([dict(rec, date=d) for d in _dates(MIN_SAMPLES)])
+        assert m.usable_kwh == pytest.approx(PACK_KWH, abs=0.1)
 
 
 @pytest.mark.unit

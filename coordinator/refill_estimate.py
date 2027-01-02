@@ -29,6 +29,7 @@ from typing import Optional, Any, cast
 from collections.abc import Mapping
 
 from ..consts.ev_charge_modes import at_least_kwh
+from .charge_end import top_pct_or_full
 from .install_modules import EV_WIRING_KEYS, _wired
 
 #: Applied when no measured trust exists for the horizon yet. Deliberately
@@ -114,8 +115,13 @@ def committed_ev_demand_kwh(config: Mapping[str, Any]) -> float:
 
 
 def dawn_headroom_kwh(usable_capacity_kwh: float | None, soc_pct: Any,
-                      overnight_need_kwh: float | None = None) -> Optional[float]:
+                      overnight_need_kwh: float | None = None,
+                      top_pct: Any = 100.0) -> Optional[float]:
     """How much tomorrow's sun the pack can actually absorb.
+
+    (#1601) ``top_pct``: the level up to which the packs take sun
+    (``coordinator._sun_top_of``); the room counts up to it, not to 100 %.
+    A pack its inverter stops at 80 % cannot absorb the last 20 %.
 
     The refill question is "will tomorrow put back what I spend tonight",
     and the pack does not receive tomorrow's sun at sunset — it receives it
@@ -139,6 +145,7 @@ def dawn_headroom_kwh(usable_capacity_kwh: float | None, soc_pct: Any,
     """
     cap = _f(usable_capacity_kwh)
     soc = _f(soc_pct)
+    top = top_pct_or_full(top_pct)
     if cap is None or cap <= 0:
         # Nothing is known about the pack at all — say so, and let
         # ``estimate_refill`` take its honest "no idea what the pack can
@@ -156,12 +163,12 @@ def dawn_headroom_kwh(usable_capacity_kwh: float | None, soc_pct: Any,
         # This does not loosen rule 4: an unknown SOC still spends NOTHING —
         # ``spendable_budget`` refuses on the dark input itself, not on the
         # refill. What changes is only the number the surface shows.
-        return cap
+        return cap * top / 100.0
     need = _f(overnight_need_kwh)
     need = max(0.0, need) if need is not None else 0.0
     energy_now = cap * max(0.0, min(100.0, soc)) / 100.0
     energy_at_dawn = max(0.0, energy_now - need)
-    return max(0.0, cap - energy_at_dawn)
+    return max(0.0, cap * top / 100.0 - energy_at_dawn)
 
 
 def estimate_refill(

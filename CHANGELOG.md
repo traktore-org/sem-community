@@ -14,6 +14,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 # [Unreleased]
 
 - ⚠️ **16 settings that no screen showed are gone** (#1528). SEM uses its own value for each. Troubleshooting lists them.
+- 🐛 **The Plan card no longer calls a car full when it took no power** (#1611). It says no power flowed. Thanks to luebbe.
+- 🐛 **A full car no longer gets a start command with each short draw** (#1612). A grid charge by day no longer says "Solar charging started".
+- 🐛 **The morning plan now charges a car whose weekday departure is after Charge by** (#1609). It placed nothing until a restart.
+- 🐛 **A go-e on the MQTT integration now starts and stops** (#1610). Home Assistant refused its setting. Removing SEM leaves it on neutral. Thanks to luebbe.
+- 🐛 **The diagnostics file now carries the battery's night plan** (#1575). It shows the target, the reason, the start level and whether a charge is open.
+- 🐛 **The forecast card shows its real day count while the battery learns** (#1569). It showed 0 of 7 days. Thanks to bjasiewicz.
+- 🐛 **A car starts only after the start delay, at its lowest current** (#1596). A running car is kept at its lowest current, then ramped up.
+- ✨ **A car at the peak limit pauses once the 15 minutes have no room left** (#1568). A load switching on and off delayed the pause.
+
+# [2.4.1-beta.2] — 01.01.2027
+
+- 🐛 **SEM reads the Energy Dashboard on Home Assistant 2027.1 again** (#1602). Home Assistant saves it in a new format now. Thanks to RienduPre.
+- 🐛 **"The promised refill never came" now waits for the day to end** (#1599). It also needs a forecast that fills the battery. Thanks to bjasiewicz.
+- 🐛 **A battery your inverter stops below 99 % now counts as full at its own limit** (#1600). Pick that end-of-charge level in Settings.
+- 🐛 **The plan counts room in the battery up to where your inverter stops it** (#1601). SEM waits until the battery has stopped there once.
+- 🐛 **SEM no longer reads your battery at half its size** (#1578). It counted hours at rest. It now learns the size again. Thanks to bekovan.
+- 🐛 **A restart at night no longer charges the battery again** (#1575). SEM kept the night's start level and charge in memory only. Thanks to bjasiewicz.
+
 # [2.4.1-beta.1] — 31.12.2026
 
 - 🐛 **A sign you flipped by hand is now told when the kWh counters disagree** (#1593). Before, a wrong flip stayed unseen. SEM turns nothing itself.

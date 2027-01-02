@@ -771,4 +771,4 @@ Use these when you report a problem. Both copy text to the clipboard. They chang
 - **Copy diagnostics:** `System › Health › Copy diagnostics`. SEM copies a short summary of its state.
 - **Copy by hand:** if the browser blocks copying, a window **Copy by hand** opens with the text selected. Copy it, then paste it in your report.
 - **Diagnose:** each System group has a stethoscope button, and so does **Health**. The button copies the group's data as JSON. **Health** copies all areas.
-- **Home Assistant:** `Settings › Devices & services › Solar Energy Management › ⋮ › Download diagnostics` saves the same data as a file.
+- **Home Assistant:** `Settings › Devices & services › Solar Energy Management › ⋮ › Download diagnostics` saves the same data as a file. It also holds the battery's night plan: target, reason, start level, and whether a charge is open.

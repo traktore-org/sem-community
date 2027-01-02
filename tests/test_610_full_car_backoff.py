@@ -84,23 +84,25 @@ def _run_ladder_to_giveup(st, adapter, t0, *, view=None, first=False):
 
     THE 2026-07-19 PROD lesson: ``adapter.last_intent`` STAYS
     ``CHARGE_AT_AMPS`` across a give-up (the IDLE actuation is
-    debounced), so every round after the first re-enters the
-    "commanded but not drawing" ladder block directly — no enable
-    delay, no fresh start. The first cut of this harness reset
-    ``last_intent = None`` between rounds, which routed every round
-    through the fresh-start branch and VACUOUSLY passed a backoff gate
-    that never fired in production. Returns ``(final_decision, t_end)``.
+    debounced). Until #1612 the filter read that stale intent as SEM's
+    command, so every round after the first re-entered the ladder block
+    directly — no enable delay, no fresh start. It now knows its own last
+    answer was an idle, so each round opens with the start gate; the
+    stale intent stays on the fake box so this harness keeps proving it.
+    Returns ``(final_decision, t_end)``.
     """
     view = view or _view(power_w=120.0)  # plugged, never draws
     if first:
         adapter.last_intent = None
-        _filter(st, view, adapter, now=t0)                # arm enable delay
-        d = _filter(st, view, adapter, now=t0 + 60.0)     # gentle start
-        assert d.intent is ChargerIntent.CHARGE_AT_AMPS
-        adapter.last_intent = ChargerIntent.CHARGE_AT_AMPS
-        t = t0 + 60.0
-    else:
-        t = t0
+    d = _filter(st, view, adapter, now=t0)                # arm enable delay
+    if "start backoff" in d.reason:
+        return d, t0
+    d = _filter(st, view, adapter, now=t0 + 60.0)         # gentle start
+    if "start backoff" in d.reason:
+        return d, t0 + 60.0
+    assert d.intent is ChargerIntent.CHARGE_AT_AMPS, d.reason
+    adapter.last_intent = ChargerIntent.CHARGE_AT_AMPS
+    t = t0 + 60.0
     for _i in range(1, 5):                                 # climb to ceiling
         t = t + (START_KICK_GRACE_S + 1)
         d = _filter(st, view, adapter, now=t)
@@ -162,6 +164,11 @@ class TestFullCarBackoff:
         assert "backing off" in d.reason
         # Stale charge intent, exactly like the live loop after a give-up.
         assert adapter.last_intent is ChargerIntent.CHARGE_AT_AMPS
+        # (#1612) The filter now knows its give-up was an idle, which routes
+        # the next cycle to the fresh-start branch. Forget that, so the
+        # cycle takes the ladder branch the 2026-07-19 bypass went through:
+        # the gate must sit above the split and fire there too.
+        st._said_idle.discard("wb")
         d2 = _filter(st, _view(power_w=120.0), adapter, now=t + 30.0)
         assert d2.intent is ChargerIntent.IDLE
         assert "start backoff" in d2.reason

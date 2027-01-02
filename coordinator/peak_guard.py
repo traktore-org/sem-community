@@ -69,6 +69,57 @@ def slot_allowed_import_w(
     return min(allowed_w, cap)
 
 
+#: (#1568) A pause with less room than this in the slot is no dip to wait
+#: out. The stability layer then stops the car after its short grace (45 s)
+#: instead of the user's disable delay (180 s). The stop reaches the wire
+#: after that grace and the reconciler's four idle cycles (40 s), so the
+#: line is those two and half a cycle: the stop lands as the room ends.
+PEAK_ROOM_MIN_S: float = 90.0
+
+#: (#1568) …and not in a slot's last two minutes. A stop needs about 85 s
+#: to land; the next slot then begins with its own room, and the car would
+#: be stopped, and started again, for a few hundredths of a kW.
+PEAK_ROOM_SLOT_END_S: float = 120.0
+
+
+def pause_cannot_wait(
+    room_s: Optional[float], remaining_s: Optional[float],
+    allowed_w: Optional[float], aim_w: Optional[float],
+) -> bool:
+    """(#1568) Is this peak pause one the slot cannot wait out?
+
+    Three things, all of them: the slot SO FAR runs above its target
+    (``allowed_w`` below ``aim_w``: as it goes, it lands over); the car's
+    minimum uses up the room before a stop can land; and the slot does not
+    end first. The first keeps a house load that switches on and off under
+    the limit from stopping the car: its "on" minutes alone read as no
+    room, while the slot as a whole has plenty. Any number not known:
+    ``False``, and the caller waits as before."""
+    if room_s is None or remaining_s is None or allowed_w is None or aim_w is None:
+        return False
+    return (float(room_s) < PEAK_ROOM_MIN_S
+            and float(remaining_s) > PEAK_ROOM_SLOT_END_S
+            and float(allowed_w) < float(aim_w))
+
+
+def room_for_minimum_s(
+    ev_allow_w: float, min_w: float, remaining_s: Optional[float],
+) -> Optional[float]:
+    """(#1568) Seconds the car can keep drawing its minimum before the slot
+    can no longer land on its target.
+
+    ``ev_allow_w`` is the average the car may draw over the REST of the slot
+    (the allowance less the house), so ``ev_allow_w × remaining_s`` is the
+    energy left for the car, and its minimum uses that up in this many
+    seconds. ``None`` when the slot's remaining time is not known: nothing
+    is said, and the caller waits as before."""
+    if remaining_s is None or not math.isfinite(float(remaining_s)):
+        return None
+    if min_w <= 0.0:
+        return None
+    return max(0.0, float(ev_allow_w)) * max(0.0, float(remaining_s)) / float(min_w)
+
+
 def below_shed_trigger_w(limit_w: float, hysteresis_kw: float) -> float:
     """(#638 finding 6, #1559) The most an allocation may fill: the limit
     minus the load manager's hysteresis.

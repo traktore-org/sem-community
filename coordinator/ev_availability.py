@@ -171,10 +171,22 @@ def charger_power_raw_w(cid: str, power: PowerReadings) -> float | None:
         return None
 
 
-def plan_car_fullness(detector: Any, drawing_w: float | None = None, handshake_w: float = 500.0) -> bool | None:
-    """Tri-state fullness for the night demand collector (#756).
+#: (#1611) The two reasons the night plan leaves a plugged-in car out on
+#: the car's own account — the ``not_scheduled`` word the card translates.
+PLAN_CAR_FULL = "car_full"
+PLAN_CAR_DECLINED = "car_declined"
 
-    ``True`` when THIS charger's taper detector says the car is still
+
+def plan_car_left_out_why(detector: Any, drawing_w: float | None = None, handshake_w: float = 500.0) -> str | None:
+    """Why the night plan leaves this car out, or None (#756, #1611).
+
+    ``PLAN_CAR_FULL`` / ``PLAN_CAR_DECLINED``; None plans the car. One
+    resolver whose emptiness IS the skip: a second cause (#1011's refused
+    start) was added to the gate while the reason kept saying "full", and
+    the Plan card told a new car that took no power it was full. (It was
+    ``plan_car_fullness`` and returned a bare True.)
+
+    ``PLAN_CAR_FULL`` when THIS charger's taper detector says the car is still
     full — anchored at a completed charge with nothing drawn since (the
     same predicate that pins estimated_soc to 100) — AND the meter does
     not contradict it. ``None`` for everything else, including no
@@ -215,6 +227,8 @@ def plan_car_fullness(detector: Any, drawing_w: float | None = None, handshake_w
     # deliver this by mislabelling the car; the label is gone, the
     # consequence stays, under its own name. Cleared by a real draw or an
     # unplug (the detector), and the meter check below applies to it too.
+    # (#1611) "Its own name" reached the plan's reason only now: until then
+    # the card said "car is already full" for a refusal.
     try:
         still_full = bool(getattr(detector, "still_full", False))
         declined = bool(getattr(detector, "declined_start", False))
@@ -228,4 +242,5 @@ def plan_car_fullness(detector: Any, drawing_w: float | None = None, handshake_w
                 return None
         except (TypeError, ValueError):
             pass  # an unreadable meter is not an argument
-    return True
+    # A full car declines too: full is the stronger fact, so it names it.
+    return PLAN_CAR_FULL if still_full else PLAN_CAR_DECLINED

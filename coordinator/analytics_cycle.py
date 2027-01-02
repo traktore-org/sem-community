@@ -1418,7 +1418,9 @@ class AnalyticsCycleMixin(_TypedHost):
         # spent 0.75 kWh, 100 % spent 0.00). One expression, in one place,
         # with its own tests: see refill_estimate.dawn_headroom_kwh.
         from .refill_estimate import dawn_headroom_kwh
-        headroom = dawn_headroom_kwh(usable_kwh, soc_now, need_kwh)
+        # (#1601) …up to where the packs stop, as the plan counts the room
+        headroom = dawn_headroom_kwh(usable_kwh, soc_now, need_kwh,
+                                     top_pct=_c._sun_top_of(self))
 
         refill = estimate_refill(
             getattr(forecast_data, "forecast_tomorrow_kwh", None),

@@ -58,5 +58,5 @@ def test_the_preview_asks_by_mode_and_drops_a_full_car():
     from custom_components.solar_energy_management.coordinator.coordinator import SEMCoordinator
     fn = SEMCoordinator._compose_tomorrow_preview
     assert calls(fn, "effective_charge_mode_for")   # the charger's own mode decides
-    assert calls(fn, "_plan_car_full")              # a full car asks nothing
+    assert calls(fn, "_plan_car_left_out")          # a full car asks nothing
     assert calls(fn, "keep_sun_only")               # sun-only modes keep sun slots only

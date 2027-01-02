@@ -7923,6 +7923,7 @@ async def _async_register_phase_services(hass: HomeAssistant) -> None:
                     "last_actions": getattr(rec, "_last_actions", None),
                     "consecutive_idle": getattr(rec, "_consecutive_idle_count", None),
                     "charging_intent_active": getattr(rec, "_charging_intent_active", None),
+                    "box_session_open": getattr(rec, "_box_session_open", None),  # (#1612)
                     "enable_attempts": getattr(rec, "_enable_attempts", None),
                     "stop_commanded_while_drawing": getattr(rec, "_stop_commanded_while_drawing", None),
                     # (#1474) times SEM set the box's stop back in 24 h

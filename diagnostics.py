@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 from pathlib import Path
+from datetime import datetime
 from typing import Any, cast
 from collections.abc import Callable
 
@@ -163,6 +164,58 @@ def _foreign_logs(hass: HomeAssistant) -> list[str]:
         except Exception:  # noqa: BLE001
             return []
     return []
+
+
+_SCHEDULER_PLAN_KEYS = ("verdict", "night", "inputs", "last_evaluation",
+                        "plan_gate", "last_command")
+
+
+def _plan_gate_info(coordinator: Any) -> dict[str, Any] | None:
+    """(#1575) The plan's verdict for the battery this cycle."""
+    gate = coordinator._plan_gate_now("battery")
+    nxt = getattr(gate, "next_block_start", None)
+    why = getattr(gate, "reason", "")
+    return {
+        "covered": bool(gate.covered),
+        "in_block": bool(gate.in_block),
+        "block_power_w": float(gate.block_power_w),
+        "next_block_start": (nxt.isoformat()
+                             if isinstance(nxt, datetime) else None),
+        "reason": why if isinstance(why, str) and why else None,
+    }
+
+
+def _last_battery_command(coordinator: Any) -> dict[str, Any] | None:
+    """(#1575) The newest battery row of the decision log, without names."""
+    rows = [r for r in coordinator.decision_log.records()
+            if isinstance(r, dict) and r.get("device_kind") == "battery"]
+    if not rows:
+        return None
+    r = rows[-1]
+    return {k: r.get(k) for k in
+            ("time", "old", "new", "reason_code", "params", "observer")}
+
+
+def _scheduler_plan_info(coordinator: Any, sched: Any) -> dict[str, Any]:
+    """(#1575) The night plan's own state for the download. Each part is
+    read alone: a part that fails reads ``None`` and the rest stays."""
+    out: dict[str, Any] = dict.fromkeys(_SCHEDULER_PLAN_KEYS)
+    parts: dict[str, Any] = {
+        "plan_gate": lambda: _plan_gate_info(coordinator),
+        "last_command": lambda: _last_battery_command(coordinator),
+    }
+    try:
+        snap = sched.diagnostics_snapshot()
+        if isinstance(snap, dict):
+            out.update({k: snap.get(k) for k in _SCHEDULER_PLAN_KEYS[:4]})
+    except Exception:  # noqa: BLE001 — a dump never fails on a field
+        pass
+    for key, read in parts.items():
+        try:
+            out[key] = read()
+        except Exception:  # noqa: BLE001 — a dump never fails on a field
+            out[key] = None
+    return out
 
 
 def _decision_log_records(coordinator: Any, stand_ins: dict[str, Any] | None = None) -> list[Any]:
@@ -425,6 +478,42 @@ def _ledger_view(coordinator: Any) -> dict[str, Any]:
                                  else round(float(dark_s) / 60.0, 1)),
         "solar_dark_day": getattr(reader, "_solar_dark_day", None),
     }
+
+
+#: (#1578) What a night record says about the battery's size
+_SIZE_NIGHT_KEYS = (
+    "date", "trainable", "soc_start", "soc_morning", "drain_kwh",
+    "assist_kwh", "export_kwh", "charge_kwh", "moving_soc_pct",
+    "moving_out_kwh", "moving_in_kwh", "gap_s", "bridged_kwh", "source",
+)
+
+
+def _battery_size_view(coordinator: Any) -> dict[str, Any]:
+    """(#1578) Why the battery's measured size is what it is.
+
+    The nights it is read from (the last 14, numbers and dates only) and
+    how many of them count. Without them a size that read half took seven
+    rounds of screenshots. Never raises: the download is the debugging tool.
+    """
+    try:
+        from .coordinator.measured_capacity import (
+            capacity_progress,
+            measured_capacity,
+        )
+
+        tracker = getattr(coordinator, "_battery_night", None)
+        if tracker is None:
+            return {"nights": []}
+        records = tracker.capacity_records()
+        cap = measured_capacity(records)
+        return {
+            "measured_kwh": None if cap is None else cap.usable_kwh,
+            "nights_counted": capacity_progress(records),
+            "nights": [{k: r.get(k) for k in _SIZE_NIGHT_KEYS}
+                       for r in records[-14:] if isinstance(r, dict)],
+        }
+    except Exception as e:  # noqa: BLE001
+        return {"error": f"unavailable ({e})"}
 
 
 async def async_get_config_entry_diagnostics(
@@ -795,6 +884,7 @@ async def async_get_config_entry_diagnostics(
             "scheduler": {
                 "enabled": getattr(sched, "enabled", None),
                 "state": str(getattr(getattr(sched, "state", None), "value", "")) or None,
+                **_scheduler_plan_info(coordinator, sched),
             },
         }
         # (#1180) each charge-target number SEM wrote and has not put back
@@ -986,6 +1076,7 @@ async def async_get_config_entry_diagnostics(
         "grid_sign": async_redact_data(grid_sign_info, REDACT_GRID_SIGN_KEYS),
         "battery_sign": async_redact_data(
             battery_sign_info, REDACT_BATTERY_SIGN_KEYS),
+        "battery_size": _battery_size_view(coordinator),   # (#1578)
         "split_grid_discovery": split_grid_info,
         "pv_strings_discovery": pv_strings_info,
         "charger_adapters": charger_adapter_info,

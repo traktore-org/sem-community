@@ -83,11 +83,11 @@ def _ev_term(sig):
 class TestTheCarAnswersForItself:
     def test_at_rest_the_anchor_does_not_skip_the_car(self) -> None:
         c = _coord(_soc_charger())
-        assert SEMCoordinator._plan_car_full(c, "ev_charger", _power(0.0)) is None
+        assert SEMCoordinator._plan_car_left_out(c, "ev_charger", _power(0.0)) is None
 
     def test_drawing_it_is_the_same_answer(self) -> None:
         c = _coord(_soc_charger())
-        assert SEMCoordinator._plan_car_full(c, "ev_charger", _power(1800.0)) is None
+        assert SEMCoordinator._plan_car_left_out(c, "ev_charger", _power(1800.0)) is None
 
     def test_the_signature_no_longer_moves_with_the_draw(self) -> None:
         """The restamp trigger of the cycling: the car-full term read True
@@ -115,7 +115,7 @@ class TestADarkSensorStillHearsTheAnchor:
     def test_the_gate_defers_without_a_reading(self) -> None:
         for state in ("unavailable", "unknown", "junk"):
             c = _coord(_soc_charger(), soc_state=state)
-            assert SEMCoordinator._plan_car_full(c, "ev_charger", _power(0.0)) is None
+            assert SEMCoordinator._plan_car_left_out(c, "ev_charger", _power(0.0)) is None
 
     def test_a_taper_anchor_does_not_set_the_need_of_a_dark_sensor(self) -> None:
         """(#1470) The anchor here is a (false) taper, not a real reading in
@@ -137,7 +137,7 @@ class TestAKwhTargetStillAsksTheAnchor:
         cfg = _soc_charger()
         cfg.pop("ev_target_type")
         c = _coord(cfg)
-        assert SEMCoordinator._plan_car_full(c, "ev_charger", _power(0.0)) is True
+        assert SEMCoordinator._plan_car_left_out(c, "ev_charger", _power(0.0)) == "car_full"
 
 
 class TestTheCollectorPlansTheCar:

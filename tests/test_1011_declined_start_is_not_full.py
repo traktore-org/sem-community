@@ -32,7 +32,7 @@ from custom_components.solar_energy_management.coordinator.charge_stability impo
     ChargeStability,
 )
 from custom_components.solar_energy_management.coordinator.ev_availability import (
-    plan_car_fullness,
+    plan_car_left_out_why,
 )
 from custom_components.solar_energy_management.coordinator.ev_taper_detector import (
     EVTaperDetector,
@@ -145,20 +145,20 @@ class TestADeclinedStartIsNotFull:
 
 class TestThePlanTreatsARefusalAsNoSink:
     def test_declined_means_no_sink(self):
-        assert plan_car_fullness(SimpleNamespace(still_full=False, declined_start=True)) is True
+        assert plan_car_left_out_why(SimpleNamespace(still_full=False, declined_start=True)) == "car_declined"  # (#1611)
 
     def test_unknown_stays_unknown(self):
-        assert plan_car_fullness(SimpleNamespace(still_full=False, declined_start=False)) is None
+        assert plan_car_left_out_why(SimpleNamespace(still_full=False, declined_start=False)) is None
 
     def test_the_meter_still_overrules_a_refusal(self):
-        assert plan_car_fullness(SimpleNamespace(still_full=False, declined_start=True),
+        assert plan_car_left_out_why(SimpleNamespace(still_full=False, declined_start=True),
                                  drawing_w=3000.0) is None
 
     def test_full_still_works(self):
-        assert plan_car_fullness(SimpleNamespace(still_full=True, declined_start=False)) is True
+        assert plan_car_left_out_why(SimpleNamespace(still_full=True, declined_start=False)) == "car_full"
 
     def test_a_detector_without_the_property_has_no_opinion(self):
-        assert plan_car_fullness(SimpleNamespace(still_full=False)) is None
+        assert plan_car_left_out_why(SimpleNamespace(still_full=False)) is None
 
 
 class TestTheWaitGrows:

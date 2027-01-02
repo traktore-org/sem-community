@@ -44,15 +44,18 @@ def demand_label(config: Optional[Dict[str, Any]], controller: Any,
 def ev_not_scheduled(config: Optional[Dict[str, Any]],
                      mode_opted_out: Iterable[str],
                      disconnected: Iterable[str],
-                     car_full: Iterable[str]) -> List[Dict[str, Any]]:
+                     car_full: Iterable[str],
+                     car_declined: Iterable[str]) -> List[Dict[str, Any]]:
     """(#638 C7) Each charger left out of the night, with a MACHINE why the
-    card translates, and its name."""
+    card translates, and its name. (#1611) A car that took no power when
+    offered has its own word; it was listed as full."""
     return [
         {"id": f"ev:{c}", "why": why,
          "label": demand_label(config, None, f"ev:{c}")}
         for why, ids in (("mode", mode_opted_out),
                          ("disconnected", disconnected),
-                         ("car_full", car_full))
+                         ("car_full", car_full),
+                         ("car_declined", car_declined))
         for c in ids
     ]
 

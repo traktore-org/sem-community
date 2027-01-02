@@ -351,7 +351,7 @@ Three layers can hold a charger command back. Each guards its own thing:
 
 | Layer | Guards | Applies to |
 |---|---|---|
-| `charge_stability.filter` | the DECISION against sun flicker: median over 5 cycles, 2 A steps at most every 30 s, start after 60 s of surplus, stop after 180 s of deficit (45 s when the sun is gone) | the sun modes by day; a peak pause in every mode |
+| `charge_stability.filter` | the DECISION against sun flicker: median over 5 cycles, 2 A steps at most every 30 s, start after 60 s of surplus, stop after 180 s of deficit (45 s when the sun is gone, or when a peak pause cannot be waited out: its 15-minute slot runs above its target, the car's minimum would use up the room in under 90 s, and more than 120 s of the slot are left; `peak_guard.pause_cannot_wait`) | the sun modes by day; a peak pause in every mode |
 | `charger_reconciler.reconcile` | the COMMAND: 4 idle cycles before a stop, a stop said again at most every 60 s, a relay 120 s closed and 300 s open | every mode; the relay times only a charger with an on/off surface |
 | `CurrentControlDevice._set_current` | the WRITE: the same value is not written twice inside the keep-alive time | every write; it never holds a new value |
 
@@ -359,7 +359,7 @@ The total from "the decision changes" to "the write leaves", at a 10 s cycle. `t
 
 | Case | Sun modes | Other modes | A relay adds |
 |---|---|---|---|
-| Start | 60 s, at the minimum current; at once after two or more idle cycles (see below) | at once | not before 300 s after SEM opened it (overlaps, not added) |
+| Start | 60 s, at the minimum current; after idle cycles the median comes first: 70 s after two, 80 s after three or more (see below) | at once | not before 300 s after SEM opened it (overlaps, not added) |
 | Stop | 230 s for a passing cloud (20 s median + 180 s + 30 s); 100 s with the sun gone (20 s + 50 s + 30 s) | 30 s | not before 120 s after SEM closed it (overlaps) |
 | Stop, a demand (`DISABLE`, a safety stop) | at once | at once | nothing |
 | Step up | first 2 A after 20 s, then 2 A every 30 s | at once | nothing |
@@ -378,7 +378,11 @@ Two phase switches are at least 120 s apart, automatic ones 1800 s, after 300 s 
 - It ends at once on Off, a skip, another mode or target, full power, a reached target, no car, or a battery that feeds the car. A peak limit, the phase guard and a yield act as always.
 - A saved session without the wait's fields (an older SEM) is not held.
 
-**Known, not changed:** after two or more idle cycles the median still reads "idle". The filter then passes a returning charge decision through, so the 60 s start delay is skipped and the car starts at the decided current. The timing test names it.
+**A start after idle cycles (#1596).** After idle cycles the median still reads "idle": for one cycle after two idle cycles, for two cycles after three or more. In those cycles the filter hands on a wait, not the returning charge decision. Then the 60 s start delay runs and the car starts at the minimum current. Before #1596 the decision went through as it came: a start at once, at the decided current. The timing test names it. Three cases are not a wait:
+
+- A car that draws is not started. It is kept for that cycle at the minimum current (or the floor it showed, never above a limit's cap), so a charge that returns before the stop is written (the fourth idle cycle) keeps the car running. The keep does not make the session this filter's own: the next idle decision passes as idle. Once the median agrees, the current ramps up from the kept one (2 A a step: 16 A again after about 150 s). By night the plan's current goes out as decided. Before #1596 the car got the decided current at once.
+- A car that stopped drawing by itself while SEM's charge command stood was never stopped by SEM. A returning charge decision reaches it after the median alone (20 s), at the minimum current.
+- Known: a charge decision in a cycle where a running car reads 0 W is a wait. If SEM's stop was on its way, the next idle cycle with a draw opens the box at once (`test_1596`, "known").
 
 ### Why a command changed: one record (#1530)
 
@@ -527,6 +531,7 @@ Decides when: one plan for the day and the night.
 | `coordinator/thin_sun.py` | Thin sun plus grid: one rule for the plan and the live gate (#1411) |
 | `coordinator/battery_charge_scheduler.py` | How much the battery charges from the grid and whether it pays, for the night and for cheap day hours; the plan says when (#6, #1362) |
 | `coordinator/battery_night.py` | The battery's night, written down (#800) |
+| `coordinator/charge_end.py` | Whether a reading is a pack's own end-of-charge level, and how far under it a stopped pack reads (#1166, #1600) |
 | `coordinator/refill_estimate.py` | What tomorrow can put back after its own claims (#778) |
 | `coordinator/spendable_budget.py` | How much of the battery is surplus tonight (#778) |
 | `coordinator/planning_phase.py` | Which of three states the forecast budget is in (#778) |
