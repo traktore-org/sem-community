@@ -429,8 +429,10 @@ class TestTheOfferCarriesTheSun:
         from custom_components.solar_energy_management.coordinator.per_charger_context import (
             PerChargerContext,
         )
-        src = inspect.getsource(PerChargerContext.__exit__)
-        assert "offered_sun" in src
+        from custom_components.solar_energy_management.tests.ast_contracts import (
+            reads_attribute,
+        )
+        assert reads_attribute(PerChargerContext.__exit__, "self", "offered_sun")
         assert PerChargerContext.__dataclass_fields__["offered_sun"].default is False
 
     def test_the_notice_reads_the_decide_code_not_the_shaped_one(self):
@@ -440,5 +442,12 @@ class TestTheOfferCarriesTheSun:
         from custom_components.solar_energy_management.coordinator import (
             coordinator as coord_mod,
         )
-        src = inspect.getsource(coord_mod)
-        assert "pcc.offered_sun = str(_decide_code" in src
+        tree = ast.parse(inspect.getsource(coord_mod))
+        values = [n.value for n in ast.walk(tree)
+                  if isinstance(n, ast.Assign) and any(
+                      isinstance(t, ast.Attribute) and t.attr == "offered_sun"
+                      and isinstance(t.value, ast.Name) and t.value.id == "pcc"
+                      for t in n.targets)]
+        assert len(values) == 1, values
+        names = {n.id for n in ast.walk(values[0]) if isinstance(n, ast.Name)}
+        assert "_decide_code" in names and "decision" not in names, names

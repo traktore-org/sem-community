@@ -509,7 +509,7 @@ class ChargerReconciler:
         # draws nothing sends the box nothing, so the session SEM opened is
         # still open there. A charge wanted again is then no new START: a
         # full car whose short draws flipped the decision got one START per
-        # draw (PROD 02.01.2027, KEBA: 9 in 23 min). False at boot: SEM
+        # draw (PROD 02.01.2027: 9 in 23 min). False at boot: SEM
         # has opened nothing yet, so the first charge starts as before.
         self._box_session_open: bool = False
 
