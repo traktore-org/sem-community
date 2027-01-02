@@ -921,7 +921,7 @@ def demand_signature_changed(old: Any, new: tuple[Any, ...]) -> bool:
 
     Every term compares strictly except a running load's shrinking
     deficit, a car's shrinking need and its level going dark (#1509, see
-    below) and ``price``,
+    below), a car's departure on one side only (#1609) and ``price``,
     which gets the one rule the sliding window needs: a price differing at a SHARED absolute
     timestamp is a change, NEW timestamps (tomorrow's curve landing) are a
     change, and a PAST slot expiring off the front of the window is
@@ -932,9 +932,15 @@ def demand_signature_changed(old: Any, new: tuple[Any, ...]) -> bool:
     if old == new:
         return False
     try:
-        def _split(sig: tuple[Any, ...]) -> tuple[tuple[Any, ...], tuple[Any, ...], dict[str, tuple[Any, ...]], dict[str, tuple[Any, ...]], dict[str, Any]]:
+        def _split(sig: tuple[Any, ...]) -> tuple[tuple[Any, ...], tuple[Any, ...], dict[str, tuple[Any, ...]], dict[str, tuple[Any, ...]], dict[str, Any], dict[str, Any]]:
             rest, price, loads, needs, asks = [], (), {}, {}, {}
+            deps: dict[str, Any] = {}
             for term in sig:
+                if (isinstance(term, tuple) and len(term) == 3
+                        and term[0] == "ev_departure"):
+                    # (#1609) compared below, both sides only
+                    deps[term[1]] = term[2]
+                    continue
                 if isinstance(term, tuple) and term and term[0] == "price":
                     price = term[1] if len(term) > 1 else ()
                 elif (isinstance(term, tuple) and len(term) >= 3
@@ -948,12 +954,23 @@ def demand_signature_changed(old: Any, new: tuple[Any, ...]) -> bool:
                     asks[term[1]] = float(term[2])
                 else:
                     rest.append(term)
-            return tuple(rest), price, loads, needs, asks
+            return tuple(rest), price, loads, needs, asks, deps
 
-        old_rest, old_price, old_loads, old_needs, old_asks = _split(old)
-        new_rest, new_price, new_loads, new_needs, new_asks = _split(new)
+        (old_rest, old_price, old_loads, old_needs, old_asks,
+         old_deps) = _split(old)
+        (new_rest, new_price, new_loads, new_needs, new_asks,
+         new_deps) = _split(new)
         if old_rest != new_rest:
             return True
+
+        # (#1609) The departure a car is packed toward moved: the clock
+        # passed it (or a kWh car's day rolled), and the plan made for the
+        # old one has no hour for the car. News when both sides have it; on
+        # one side only (a signature saved before this term, a car that
+        # joins or leaves — its ``ev_need`` term says that) it is not.
+        for cid, new_dep in new_deps.items():
+            if cid in old_deps and old_deps[cid] != new_dep:
+                return True
 
         # (#1509) A car's level arriving is news: the plan made for the
         # whole pack must be made again for what the car says. A level that

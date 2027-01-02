@@ -72,6 +72,17 @@ def plan_no_sale(host: Any, power: Any = None) -> bool:
 
 
 class EnergyPlanAssemblyMixin(_TypedHost):
+    def _plan_ev_departure(self, cid: str, cfg: dict[str, Any],
+                           now: datetime) -> datetime:
+        """(#1609) The departure the plan packs this car toward — one reader
+        for the demand collector and the ask signature (class 220). The
+        departure moves as the clock passes it, though no setting changed:
+        the signature holds it so the plan made for the old one does not
+        stand."""
+        return _c.departure_for(
+            cfg, now, self.config,
+            calendar_next=_c._calendar_next_for(self, cid))
+
     """Mixin for :class:`SEMCoordinator` (``self`` is the coordinator)."""
 
     def _energy_plan_demand_signature(self, power: PowerReadings, energy: EnergyTotals | None = None) -> tuple[Any, ...]:
@@ -211,6 +222,11 @@ class EnergyPlanAssemblyMixin(_TypedHost):
                     # old one, and a wait counted on power the car no
                     # longer gets
                     sig.append(("ev_size", cid, *plan_ev_size(self, cid, cfg)))
+                    # (#1609) the departure the collector packs toward: it
+                    # moves when the clock passes it, and a plan made for
+                    # Saturday 07:14 stood all day with nothing placed
+                    sig.append(("ev_departure", cid, self._plan_ev_departure(
+                        cid, cfg, _c.dt_util.now()).isoformat()))
             except Exception:  # noqa: BLE001 — one odd charger cfg is not fatal
                 continue
         # 3. Each load's remaining runtime deficit — the loads' equivalent of
@@ -1046,9 +1062,7 @@ class EnergyPlanAssemblyMixin(_TypedHost):
                 # (#1023) The departure the card shows: a charger without
                 # a time of its own leaves at the global one, not at the
                 # night window's end.
-                deadline = _c.departure_for(
-                    cfg, now, self.config,
-                    calendar_next=_c._calendar_next_for(self, cid))
+                deadline = self._plan_ev_departure(cid, cfg, now)
                 # (#1509) priority and the current range, read by the one
                 # helper the ask signature reads too
                 ev_prio, ev_max_a, ev_min_a = plan_ev_size(self, cid, cfg)
