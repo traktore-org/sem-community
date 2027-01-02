@@ -2249,6 +2249,11 @@
         "setpoint": "Bajar la consigna",
         "block": "Enviar la señal de bloqueo"
       }
+    },
+    "option_note": {
+      "options": {
+        "gone": "no es una opción de esta entidad"
+      }
     }
   }
 }

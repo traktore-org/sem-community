@@ -8,6 +8,11 @@ Configure**, page by page. One line each.
 - The first column is the setting's name in SEM. The action
   `solar_energy_management.set_option` takes the same name.
 - A field that is on several pages is listed once, on its first page.
+- A field that holds one option of a select shows that select's own options as a
+  list: the battery's Strategy values, the charger's mode and phase values, the
+  SG-Ready contact values and the Deye work-mode names. A saved value the select
+  no longer has stays and reads "not an option of this entity". With no list yet,
+  type the value. On a Configure page the list shows once the select is saved.
 - Some pages show only when they apply to your home.
 - A few settings are not in this dialog. Set them on the dashboard: watch
   only, the hot water temperatures, and the two sensors of a grid meter

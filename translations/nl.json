@@ -2249,6 +2249,11 @@
         "setpoint": "Setpoint verlagen",
         "block": "Blokkeersignaal sturen"
       }
+    },
+    "option_note": {
+      "options": {
+        "gone": "geen optie van deze entiteit"
+      }
     }
   }
 }

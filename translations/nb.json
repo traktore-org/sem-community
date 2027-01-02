@@ -2249,6 +2249,11 @@
         "setpoint": "Senk settpunktet",
         "block": "Send sperresignalet"
       }
+    },
+    "option_note": {
+      "options": {
+        "gone": "ikke et valg på denne entiteten"
+      }
     }
   }
 }

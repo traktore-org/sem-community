@@ -2249,6 +2249,11 @@
         "setpoint": "Sollwert senken",
         "block": "Sperrsignal senden"
       }
+    },
+    "option_note": {
+      "options": {
+        "gone": "keine Option dieser Entität"
+      }
     }
   }
 }

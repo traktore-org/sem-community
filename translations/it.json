@@ -2249,6 +2249,11 @@
         "setpoint": "Abbassa il setpoint",
         "block": "Invia il segnale di blocco"
       }
+    },
+    "option_note": {
+      "options": {
+        "gone": "non è un'opzione di questa entità"
+      }
     }
   }
 }

@@ -2236,7 +2236,8 @@
     "next_energy_only_adds": "SEM jen přidává. Nikdy nemění ani neodstraňuje to, co tam už je.",
     "next_energy_added": "Přidáno",
     "next_energy_admin": "Přidat je může správce.",
-    "next_energy_admin_only": "Zkontrolovat to může jen správce."
+    "next_energy_admin_only": "Zkontrolovat to může jen správce.",
+    "config_option_gone": "není volbou této entity"
   },
   "da": {
     "Allocated": "Tildelt",
@@ -4475,7 +4476,8 @@
     "next_energy_only_adds": "SEM tilføjer kun. Det ændrer eller fjerner aldrig det, der allerede er der.",
     "next_energy_added": "Tilføjet",
     "next_energy_admin": "En administrator kan tilføje dem.",
-    "next_energy_admin_only": "Kun en administrator kan tjekke dette."
+    "next_energy_admin_only": "Kun en administrator kan tjekke dette.",
+    "config_option_gone": "ikke et valg på denne entitet"
   },
   "de": {
     "Allocated": "Zugewiesen",
@@ -6714,7 +6716,8 @@
     "next_energy_only_adds": "SEM fügt nur hinzu. Es ändert oder entfernt nie, was schon da ist.",
     "next_energy_added": "Hinzugefügt",
     "next_energy_admin": "Ein Administrator kann diese hinzufügen.",
-    "next_energy_admin_only": "Nur ein Administrator kann das prüfen."
+    "next_energy_admin_only": "Nur ein Administrator kann das prüfen.",
+    "config_option_gone": "keine Option dieser Entität"
   },
   "en": {
     "Allocated": "Allocated",
@@ -8953,7 +8956,8 @@
     "next_energy_only_adds": "SEM only adds. It never changes or removes what is there.",
     "next_energy_added": "Added",
     "next_energy_admin": "An admin can add these.",
-    "next_energy_admin_only": "Only an admin can check this."
+    "next_energy_admin_only": "Only an admin can check this.",
+    "config_option_gone": "not an option of this entity"
   },
   "es": {
     "Allocated": "Asignado",
@@ -11192,7 +11196,8 @@
     "next_energy_only_adds": "SEM solo añade. Nunca cambia ni quita lo que ya hay.",
     "next_energy_added": "Añadido",
     "next_energy_admin": "Un administrador puede añadirlos.",
-    "next_energy_admin_only": "Solo un administrador puede comprobarlo."
+    "next_energy_admin_only": "Solo un administrador puede comprobarlo.",
+    "config_option_gone": "no es una opción de esta entidad"
   },
   "fi": {
     "Allocated": "Varattu",
@@ -13431,7 +13436,8 @@
     "next_energy_only_adds": "SEM vain lisää. Se ei koskaan muuta tai poista sitä, mikä siellä jo on.",
     "next_energy_added": "Lisätty",
     "next_energy_admin": "Ylläpitäjä voi lisätä nämä.",
-    "next_energy_admin_only": "Vain ylläpitäjä voi tarkistaa tämän."
+    "next_energy_admin_only": "Vain ylläpitäjä voi tarkistaa tämän.",
+    "config_option_gone": "ei tämän entiteetin vaihtoehto"
   },
   "fr": {
     "Allocated": "Alloué",
@@ -15670,7 +15676,8 @@
     "next_energy_only_adds": "SEM ne fait qu’ajouter. Il ne modifie ni ne supprime jamais ce qui existe.",
     "next_energy_added": "Ajouté",
     "next_energy_admin": "Un administrateur peut les ajouter.",
-    "next_energy_admin_only": "Seul un administrateur peut vérifier cela."
+    "next_energy_admin_only": "Seul un administrateur peut vérifier cela.",
+    "config_option_gone": "pas une option de cette entité"
   },
   "hu": {
     "Allocated": "Kiosztott",
@@ -17909,7 +17916,8 @@
     "next_energy_only_adds": "A SEM csak hozzáad. Soha nem módosítja és nem törli azt, ami már ott van.",
     "next_energy_added": "Hozzáadva",
     "next_energy_admin": "Ezeket egy rendszergazda adhatja hozzá.",
-    "next_energy_admin_only": "Ezt csak rendszergazda ellenőrizheti."
+    "next_energy_admin_only": "Ezt csak rendszergazda ellenőrizheti.",
+    "config_option_gone": "nem választható ennél az entitásnál"
   },
   "it": {
     "Allocated": "Allocato",
@@ -20148,7 +20156,8 @@
     "next_energy_only_adds": "SEM aggiunge soltanto. Non modifica né rimuove mai ciò che c’è già.",
     "next_energy_added": "Aggiunto",
     "next_energy_admin": "Un amministratore può aggiungerli.",
-    "next_energy_admin_only": "Solo un amministratore può controllarlo."
+    "next_energy_admin_only": "Solo un amministratore può controllarlo.",
+    "config_option_gone": "non è un'opzione di questa entità"
   },
   "nl": {
     "Allocated": "Toegewezen",
@@ -22387,7 +22396,8 @@
     "next_energy_only_adds": "SEM voegt alleen toe. Het wijzigt of verwijdert nooit wat er al staat.",
     "next_energy_added": "Toegevoegd",
     "next_energy_admin": "Een beheerder kan deze toevoegen.",
-    "next_energy_admin_only": "Alleen een beheerder kan dit controleren."
+    "next_energy_admin_only": "Alleen een beheerder kan dit controleren.",
+    "config_option_gone": "geen optie van deze entiteit"
   },
   "nb": {
     "Allocated": "Tildelt",
@@ -24626,7 +24636,8 @@
     "next_energy_only_adds": "SEM legger bare til. Det endrer eller fjerner aldri det som er der.",
     "next_energy_added": "Lagt til",
     "next_energy_admin": "En administrator kan legge dem til.",
-    "next_energy_admin_only": "Bare en administrator kan sjekke dette."
+    "next_energy_admin_only": "Bare en administrator kan sjekke dette.",
+    "config_option_gone": "ikke et valg på denne entiteten"
   },
   "pl": {
     "Allocated": "Przydzielone",
@@ -26865,7 +26876,8 @@
     "next_energy_only_adds": "SEM tylko dodaje. Nigdy nie zmienia ani nie usuwa tego, co już jest.",
     "next_energy_added": "Dodano",
     "next_energy_admin": "Administrator może je dodać.",
-    "next_energy_admin_only": "Tylko administrator może to sprawdzić."
+    "next_energy_admin_only": "Tylko administrator może to sprawdzić.",
+    "config_option_gone": "nie jest opcją tej encji"
   },
   "pt": {
     "Allocated": "Alocado",
@@ -29104,7 +29116,8 @@
     "next_energy_only_adds": "O SEM só adiciona. Nunca altera nem remove o que já existe.",
     "next_energy_added": "Adicionado",
     "next_energy_admin": "Um administrador pode adicioná-los.",
-    "next_energy_admin_only": "Só um administrador pode verificar isto."
+    "next_energy_admin_only": "Só um administrador pode verificar isto.",
+    "config_option_gone": "não é uma opção desta entidade"
   },
   "ro": {
     "Allocated": "Alocat",
@@ -31343,7 +31356,8 @@
     "next_energy_only_adds": "SEM doar adaugă. Nu schimbă și nu șterge niciodată ce există deja.",
     "next_energy_added": "Adăugat",
     "next_energy_admin": "Un administrator le poate adăuga.",
-    "next_energy_admin_only": "Doar un administrator poate verifica acest lucru."
+    "next_energy_admin_only": "Doar un administrator poate verifica acest lucru.",
+    "config_option_gone": "nu este o opțiune a acestei entități"
   },
   "sv": {
     "Allocated": "Tilldelad",
@@ -33582,7 +33596,8 @@
     "next_energy_only_adds": "SEM lägger bara till. Det ändrar eller tar aldrig bort det som redan finns.",
     "next_energy_added": "Tillagt",
     "next_energy_admin": "En administratör kan lägga till dem.",
-    "next_energy_admin_only": "Bara en administratör kan kontrollera detta."
+    "next_energy_admin_only": "Bara en administratör kan kontrollera detta.",
+    "config_option_gone": "inte ett val på den här entiteten"
   },
   "zh": {
     "Allocated": "已分配",
@@ -35821,6 +35836,7 @@
     "next_energy_only_adds": "SEM 只添加，绝不更改或删除已有的内容。",
     "next_energy_added": "已添加",
     "next_energy_admin": "管理员可以添加这些项目。",
-    "next_energy_admin_only": "只有管理员可以检查此项。"
+    "next_energy_admin_only": "只有管理员可以检查此项。",
+    "config_option_gone": "不是此实体的选项"
   }
 }

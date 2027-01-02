@@ -2249,6 +2249,11 @@
         "setpoint": "Baisser la consigne",
         "block": "Envoyer le signal de blocage"
       }
+    },
+    "option_note": {
+      "options": {
+        "gone": "pas une option de cette entité"
+      }
     }
   }
 }

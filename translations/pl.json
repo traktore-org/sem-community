@@ -2249,6 +2249,11 @@
         "setpoint": "Obniż nastawę",
         "block": "Wyślij sygnał blokady"
       }
+    },
+    "option_note": {
+      "options": {
+        "gone": "nie jest opcją tej encji"
+      }
     }
   }
 }

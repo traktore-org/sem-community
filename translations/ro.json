@@ -2249,6 +2249,11 @@
         "setpoint": "Coboară valoarea setată",
         "block": "Trimite semnalul de blocare"
       }
+    },
+    "option_note": {
+      "options": {
+        "gone": "nu este o opțiune a acestei entități"
+      }
     }
   }
 }

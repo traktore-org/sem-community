@@ -2249,6 +2249,11 @@
         "setpoint": "降低设定温度",
         "block": "发送封锁信号"
       }
+    },
+    "option_note": {
+      "options": {
+        "gone": "不是此实体的选项"
+      }
     }
   }
 }

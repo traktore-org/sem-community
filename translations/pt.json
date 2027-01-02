@@ -2249,6 +2249,11 @@
         "setpoint": "Baixar o setpoint",
         "block": "Enviar o sinal de bloqueio"
       }
+    },
+    "option_note": {
+      "options": {
+        "gone": "não é uma opção desta entidade"
+      }
     }
   }
 }
