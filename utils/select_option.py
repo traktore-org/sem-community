@@ -12,9 +12,9 @@ Every select write SEM makes goes through :func:`listed_option`:
 
 1. a value the select lists is written as it is;
 2. otherwise the ONE listed option whose label (the user's language, then
-   English), whose own spelling, or whose device code (#1610, go-e's ``2``
-   for syssi's ``charge``: ``consts/select_codes.py``) is the same words as
-   the value;
+   English), whose own spelling, or whose device code (#1610: a charger
+   that takes ``2`` for the option ``charge``, ``consts/select_codes.py``)
+   is the same words as the value;
 3. otherwise the value is returned unchanged — HA refuses it with its own
    error, which names the options. SEM never guesses between two candidates.
 
@@ -116,7 +116,7 @@ def option_codes(platform: Any, keys: Iterable[Any],
 
 def entry_keys(entry: Any) -> List[str]:
     """(#1610) The words of an entity's translation key and unique id
-    (syssi: ``frc`` and ``293734-select-frc-frc``). Never the entity id:
+    (``frc`` and ``293734-select-frc-frc``). Never the entity id:
     a person may rename it."""
     out: List[str] = []
     for raw in (getattr(entry, "translation_key", None),
