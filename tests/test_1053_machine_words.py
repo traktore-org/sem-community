@@ -261,7 +261,7 @@ class _Ctrl:
 
 
 def test_a_charger_left_out_of_the_night_carries_its_name():
-    rows = ev_not_scheduled(_CONFIG, [], ["ev_charger", "ev_charger_1"], [])
+    rows = ev_not_scheduled(_CONFIG, [], ["ev_charger", "ev_charger_1"], [], [])
     assert rows == [
         {"id": "ev:ev_charger", "why": "disconnected", "label": "Wallbox Pulsar"},
         # a blank name is no name: the card shows the kind, never the id
@@ -270,9 +270,10 @@ def test_a_charger_left_out_of_the_night_carries_its_name():
 
 
 def test_the_order_and_the_whys_are_kept():
-    rows = ev_not_scheduled(_CONFIG, ["a"], ["b"], ["c"])
+    rows = ev_not_scheduled(_CONFIG, ["a"], ["b"], ["c"], ["d"])
     assert [(r["id"], r["why"]) for r in rows] == [
-        ("ev:a", "mode"), ("ev:b", "disconnected"), ("ev:c", "car_full")]
+        ("ev:a", "mode"), ("ev:b", "disconnected"), ("ev:c", "car_full"),
+        ("ev:d", "car_declined")]   # (#1611) its own word, not "full"
 
 
 def test_a_demand_id_resolves_to_the_name_a_person_gave():

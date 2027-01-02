@@ -282,11 +282,27 @@ async def test_failsafe_armed_once_per_charge_episode_not_on_transient_drop():
         await rec.reconcile_and_apply(_decision(ChargerIntent.CHARGE_AT_AMPS, 10),
                                       adapter, _power(0.0), now=float(cycle))
     assert adapter.arm_failsafe.await_count == 1  # still 1 — no re-arm spam
-    # only a real idle→charge transition re-arms
+    # (#1612) an idle that sends the box nothing (the car draws nothing) is
+    # no new session: the charge after it does not START or re-arm either
     await rec.reconcile_and_apply(_decision(ChargerIntent.IDLE), adapter,
                                   _power(0.0), now=10.0)
     await rec.reconcile_and_apply(_decision(ChargerIntent.CHARGE_AT_AMPS, 10),
                                   adapter, _power(0.0), now=11.0)
+    assert adapter.arm_failsafe.await_count == 1
+    # only a stop that reached the box ends the session: the next charge
+    # STARTs and re-arms
+    adapter.actual_charging = MagicMock(return_value=True)
+    stopped = False
+    for cycle in range(20, 40):
+        await rec.reconcile_and_apply(_decision(ChargerIntent.IDLE), adapter,
+                                      _power(7000.0), now=float(cycle))
+        if adapter.command_disable.await_count:
+            stopped = True
+            break
+    assert stopped
+    adapter.actual_charging = MagicMock(return_value=False)
+    await rec.reconcile_and_apply(_decision(ChargerIntent.CHARGE_AT_AMPS, 10),
+                                  adapter, _power(0.0), now=400.0)
     assert adapter.arm_failsafe.await_count == 2
 
 

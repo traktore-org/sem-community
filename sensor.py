@@ -2576,6 +2576,19 @@ def _decision_attributes(coordinator: Any, key: str) -> Dict[str, Any]:
 # its None at once.
 _HELD_TEXT_KEY = re.compile(r"battery(_b\d+)?_status|grid_status")
 
+# (#1569) Keys whose None is unknown, not unavailable: no number now, but
+# the entity is there and its attributes stay. Home Assistant writes no
+# attributes for an unavailable entity. The battery plan blanks its budget
+# and floor while it learns (#925), the forecast trust is None below 7 days,
+# and the cost of heat is None while the heat price is unread; the cards read
+# the learning progress (the plan's phase, nights, sale window, the forecast
+# day count) and the heat pump's COP from these attributes. Unavailable for
+# the whole learning week, the card said "0 of 7 days".
+_NONE_IS_UNKNOWN = frozenset({
+    "battery_spendable_kwh", "battery_dynamic_floor_pct",
+    "forecast_trust_d1", "forecast_trust_d2", "heat_pump_cost_of_heat",
+})
+
 
 async def _label_unitless_statistics(hass: HomeAssistant, entity_id: str, unit: str | None) -> bool:
     """(#1487) The price sensors had no unit; their stored history holds the
@@ -3115,12 +3128,15 @@ class SEMSolarSensor(SEMEntity, RestoreSensor):
             self._attr_native_value = value
             if (self.entity_description.device_class in (
                     SensorDeviceClass.TIMESTAMP, SensorDeviceClass.ENUM)
-                    or _HELD_TEXT_KEY.fullmatch(self.entity_description.key)):
+                    or _HELD_TEXT_KEY.fullmatch(self.entity_description.key)
+                    or self.entity_description.key in _NONE_IS_UNKNOWN):
                 # (#1022) an enum with no verdict yet is "unknown", a state
                 # of its own — the sensor is there and says "not yet".
                 # (#1197) So is a status SEM cannot tell while its power is
                 # dark: the entity stays, and with it the decision
                 # attributes the Why card reads (#1084).
+                # (#1569) So is a figure SEM has no number for yet
+                # (``_NONE_IS_UNKNOWN``): its attributes carry the progress.
                 self._attr_available = True
             else:
                 self._attr_available = value is not None
@@ -3759,6 +3775,17 @@ class SEMSolarSensor(SEMEntity, RestoreSensor):
                 # never works the figure out again on its own
                 "solar_used_kwh": d.get("daily_co2_solar_used_kwh"),
                 "co2_kg_per_kwh_today": d.get("daily_co2_kg_per_kwh"),
+            })
+        elif self.entity_description.key in ("forecast_trust_d1", "forecast_trust_d2"):
+            # (#1569) The horizon's own progress, on its own sensor: a home
+            # without a battery has no budget sensor to carry it.
+            d = self.coordinator.data
+            n = self.entity_description.key[-1]
+            attrs.update({
+                "days": d.get(f"forecast_days_d{n}"),
+                "days_required": d.get("forecast_days_required"),
+                "horizon_available": d.get(f"forecast_d{n}_available"),
+                "horizon_state": d.get(f"forecast_d{n}_state"),
             })
         elif self.entity_description.key == "heat_pump_cost_of_heat":
             # (#1081) the COP this price was divided by, and where it came

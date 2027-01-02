@@ -26,7 +26,7 @@ from custom_components.solar_energy_management.coordinator import (
     ev_taper_detector as etd,
 )
 from custom_components.solar_energy_management.coordinator.ev_availability import (
-    plan_car_fullness,
+    plan_car_left_out_why,
 )
 from custom_components.solar_energy_management.coordinator.ev_taper_detector import (
     EVTaperDetector,
@@ -118,8 +118,8 @@ class TestAnUnansweredReofferIsNotAFullCar:
         True while the charger was off and None while it drew — so every
         stop re-planned the car out and every start re-planned it in."""
         det = self._run(withdrawn_samples=6)
-        at_rest = plan_car_fullness(det, drawing_w=0.0, handshake_w=HANDSHAKE_W)
-        drawing = plan_car_fullness(det, drawing_w=1800.0, handshake_w=HANDSHAKE_W)
+        at_rest = plan_car_left_out_why(det, drawing_w=0.0, handshake_w=HANDSHAKE_W)
+        drawing = plan_car_left_out_why(det, drawing_w=1800.0, handshake_w=HANDSHAKE_W)
         assert at_rest is None
         assert at_rest == drawing
 

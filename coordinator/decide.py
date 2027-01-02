@@ -43,6 +43,7 @@ from ..consts.core import DEFAULT_MAX_CHARGING_CURRENT, DEFAULT_PEAK_HYSTERESIS
 from ..consts.states import ChargingState as _CS
 from . import reason_codes as RC
 from .watts_per_amp import amps_that_fit, predict_watts
+from .peak_guard import pause_cannot_wait, room_for_minimum_s
 from .charger_types import (
     assist_gate_open,
     ChargerDecision,
@@ -122,6 +123,19 @@ SOLAR_STATE_BY_INTENT: Dict[ChargerIntent, str] = {
     ChargerIntent.DISABLE: _CS.SOLAR_IDLE,
     ChargerIntent.RELEASE: _CS.SOLAR_IDLE,
 }
+
+
+#: (#1612) The reasons that say the sun pays for a sized charge. Only these
+#: get the "Solar" words on the charger notice; any other sized charge by day
+#: (the "no cheaper hour" grid charge, a minimum from grid or battery, a
+#: departure floor, a ramp) gets words that name no source.
+SUN_PAID_CODES: frozenset[str] = frozenset({RC.CHARGER_SUN,
+                                            RC.CHARGER_SUN_BATTERY})
+
+
+def sun_pays(decision: Any) -> bool:
+    """(#1612) Does this decision's own reason say the sun pays for it?"""
+    return str(getattr(decision, "reason_code", "") or "") in SUN_PAID_CODES
 
 
 def solar_state_from_decision(intent: Any, *, soc_ceiling_reached: bool) -> str:
@@ -1733,13 +1747,26 @@ def clamp_to_peak_slot(result: ChargerDecision, view: ChargerView) -> Any:
     _hyst_w = 0.0 if _drawing else 1000.0 * float(
         view.config.get("peak_hysteresis", DEFAULT_PEAK_HYSTERESIS) or 0.0)
     if _ev_allow_w < _min_w + _hyst_w:
+        # (#1568) A pause is waited out (the user's disable delay) only
+        # while the slot still has room for the car's minimum. Without that
+        # room every second of the wait goes over the limit, and a house
+        # load that switches on and off started the wait again each time.
+        # "No room" needs the slot itself to run above its target: the
+        # house's power of this moment alone is no verdict on 15 minutes.
+        _remaining_s = getattr(view.fleet, "peak_slot_remaining_s", None)
+        _room_s = room_for_minimum_s(_ev_allow_w, _min_w, _remaining_s)
+        _no_room = pause_cannot_wait(
+            _room_s, _remaining_s, view.fleet.peak_slot_allowed_w,
+            getattr(view.fleet, "peak_slot_aim_w", None))
         return rewrite(
             result, intent=ChargerIntent.IDLE, commanded_amps=0,
             budget_w=0.0, capped_by_limit=True, peak_paused=True,
-            bridgeable=True,
+            bridgeable=not _no_room,
             reason=(f"{result.reason} [peak slot guard: "
                     f"{_ev_allow_w:.0f}W room, {_min_a}A needs "
-                    f"{_min_w + _hyst_w:.0f}W — pausing]"),
+                    f"{_min_w + _hyst_w:.0f}W — pausing"
+                    + (f", room for {_room_s:.0f}s — no wait]" if _no_room
+                       else "]")),
             reason_code=RC.CHARGER_PEAK_PAUSE, reason_params={},
         )
     _cap_a = max(_min_a, amps_that_fit(

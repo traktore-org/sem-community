@@ -13,7 +13,9 @@ day — the default its weekdays fall back to, and the boundary its EV day
 rolls at. ``departure_for`` is the next departure after now, weekday
 included (A1): a charger may leave at a different time on each day of the
 week (``ev_departure_by_weekday``, ``mon`` … ``sun`` → ``HH:MM`` or empty),
-and a day left empty leaves at the default.
+and a day left empty leaves at the default. Once a kWh target's EV day has
+rolled, today's departure is the closed day's, and the next one counts
+(#1609).
 """
 from __future__ import annotations
 
@@ -21,6 +23,7 @@ from datetime import datetime, timedelta
 from typing import Any, Dict, Mapping, Optional, cast
 
 from ..consts.core import DEFAULT_EV_TARGET_TIME
+from ..consts.ev_charge_modes import charger_target_type
 from .ev_tariff_planner import resolve_deadline
 
 #: ``datetime.weekday()`` order.
@@ -82,10 +85,22 @@ def departure_signature(charger_cfg: Optional[Mapping[str, Any]],
 
 def departure_for(charger_cfg: Optional[Mapping[str, Any]], now: datetime,
                   config: Optional[Mapping[str, Any]],
-                  calendar_next: Optional[datetime] = None) -> datetime:
-    """The charger's next departure after ``now``: today's, if it is still
-    ahead, else tomorrow's — each day at its weekday's time, or the default.
-    So a night plan made on Sunday evening plans for Monday morning.
+                  calendar_next: Optional[datetime] = None,
+                  for_need: bool = True) -> datetime:
+    """The departure the charger's car charges toward: today's, if it is
+    still ahead and today's car day has not rolled yet, else tomorrow's —
+    each day at its weekday's time, or the default. So a night plan made on
+    Sunday evening plans for Monday morning.
+
+    (#1609) A kWh "At least" is counted on the car's day, which rolls at
+    the default (``departure_hhmm``); its need starts again there. A weekday
+    time later than the default belongs to the day that just closed: the
+    night before charged for it. So from the roll on, that need is for
+    tomorrow's departure. Saturday 07:14 with the day rolling at 07:00 gave
+    the 07:00 plan 14 minutes for the new day's 20 kWh, and it placed
+    nothing. A % target has no day: its need is the car's level, so today's
+    departure counts until it passes. ``for_need=False`` asks for the car's
+    next departure itself (the voice "until departure"), day or no day.
 
     ``calendar_next`` (#1087) — a calendar entity's next event, pre-fetched
     by the coordinator (this function stays sync and hass-free) — wins over
@@ -100,7 +115,15 @@ def departure_for(charger_cfg: Optional[Mapping[str, Any]], now: datetime,
         return calendar_next
     default = departure_hhmm(charger_cfg, config)
     by_day = weekday_departures(charger_cfg)
+    rh, rm = cast("tuple[int, int]", _hm(default))
+    # The same boundary as the charger's day counter
+    # (``get_current_meter_day_offset_based``): at the default, the new day.
+    rolled = (for_need and charger_target_type(config, charger_cfg) != "soc"
+              and now >= now.replace(hour=rh, minute=rm, second=0,
+                                     microsecond=0))
     for offset in (0, 1):
+        if offset == 0 and rolled:
+            continue
         day = now + timedelta(days=offset)
         h, m = cast("tuple[int, int]", _hm(by_day.get(WEEKDAYS[day.weekday()], default)))
         candidate = day.replace(hour=h, minute=m, second=0, microsecond=0)
@@ -108,6 +131,17 @@ def departure_for(charger_cfg: Optional[Mapping[str, Any]], now: datetime,
             return candidate
     # Tomorrow's departure is always after now; kept for the type checker.
     return resolve_deadline(now, default)  # type: ignore[return-value]  # never reached: tomorrow is always after now
+
+
+def kwh_day_end(charger_cfg: Optional[Mapping[str, Any]], now: datetime,
+                config: Optional[Mapping[str, Any]]) -> Optional[datetime]:
+    """(#1609) When a kWh "At least" stops counting: the car's day rolls at
+    the default (``departure_hhmm``) and its need starts again. A charge
+    counted past it is counted for the next day. None for a % target: its
+    need is the car's level, with no day."""
+    if charger_target_type(config, charger_cfg) == "soc":
+        return None
+    return resolve_deadline(now, departure_hhmm(charger_cfg, config))
 
 
 #: (#1023 A3) The late charge right before departure, per charger: 0 is off,

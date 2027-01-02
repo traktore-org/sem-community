@@ -14,6 +14,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 # [Unreleased]
 
 - ✨ **Settings that hold a select's option now show its own options as a list** (#1572). A saved value it lacks stays, marked.
+- 🐛 **The Plan card no longer calls a car full when it took no power** (#1611). It says no power flowed. Thanks to luebbe.
+- 🐛 **A full car no longer gets a start command with each short draw** (#1612). A grid charge by day no longer says "Solar charging started".
+- 🐛 **The morning plan now charges a car whose weekday departure is after Charge by** (#1609). It placed nothing until a restart.
+- 🐛 **A go-e on the MQTT integration now starts and stops** (#1610). Home Assistant refused its setting. Removing SEM leaves it on neutral. Thanks to luebbe.
+- 🐛 **The diagnostics file now carries the battery's night plan** (#1575). It shows the target, the reason, the start level and whether a charge is open.
+- 🐛 **The forecast card shows its real day count while the battery learns** (#1569). It showed 0 of 7 days. Thanks to bjasiewicz.
+- 🐛 **A car starts only after the start delay, at its lowest current** (#1596). A running car is kept at its lowest current, then ramped up.
+- ✨ **A car at the peak limit pauses once the 15 minutes have no room left** (#1568). A load switching on and off delayed the pause.
 
 # [2.4.1-beta.2] — 01.01.2027
 

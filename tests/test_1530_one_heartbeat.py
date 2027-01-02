@@ -169,7 +169,8 @@ class TestOneRule:
         assert rec_mod.refresh_due(0.0, 60.0, 60.0) is True
         assert rec_mod.refresh_due(0.0, 59.9, 60.0) is False
         users = []
-        for owner, fn in ((rec_mod.ChargerReconciler, "reconcile"),
+        # (#1612) the table is `_reconcile`; `reconcile` wraps it
+        for owner, fn in ((rec_mod.ChargerReconciler, "_reconcile"),
                           (CurrentControlDevice, "_refresh_due")):
             tree = ast.parse(inspect.getsource(getattr(owner, fn)).lstrip())
             users.append(any(isinstance(n, ast.Call)

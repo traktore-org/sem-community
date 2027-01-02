@@ -305,8 +305,8 @@ def switch_values_problem(entity_id: str, value_1p: Any, value_3p: Any, bounds: 
     and 4000 saved for a number that runs from 0 to 32: every switch SEM
     sent was refused, and nothing said so. ``bounds`` is the entity's
     ``(min, max)``, or None when it cannot be read — then nothing is judged.
-    Only numbers have a range; a select's options are checked where the
-    option is looked up, a switch has two states.
+    Only numbers have a range; a select's options are checked as a pair by
+    ``select_values_problem`` (#1610), a switch has two states.
     """
     domain = str(entity_id or "").split(".", 1)[0]
     if domain not in ("number", "input_number") or not bounds:
@@ -328,6 +328,42 @@ def switch_values_problem(entity_id: str, value_1p: Any, value_3p: Any, bounds: 
             return (f"given {raw} for {label}, outside its range "
                     f"{low:g} to {high:g}")
     return None
+
+
+def select_values_problem(hass: Any, entity_id: str, value_1p: Any,
+                          value_3p: Any) -> tuple[bool, str | None]:
+    """(#1610) ``(asked, problem)`` for a select phase switch: are both
+    values options it lists, as SEM would write them (``listed_option``)?
+
+    Judged as a PAIR. One value that maps and one that does not would move
+    the charger to one phase and never back: a select that lists
+    ``one_phase``/``three_phases`` takes the device code ``1`` and refuses
+    a typed ``3``. ``asked`` is False for an entity that is not a select, whose
+    options cannot be read, that is unavailable, or with a value missing:
+    then nothing is judged. Unavailable: its integration may not be loaded,
+    and a label it would translate cannot be read yet.
+    """
+    domain = str(entity_id or "").split(".", 1)[0]
+    if (domain not in ("select", "input_select")
+            or value_1p in (None, "") or value_3p in (None, "")):
+        return False, None
+    from ..utils.select_option import unlisted_options
+    try:
+        state = hass.states.get(entity_id)
+        options = getattr(state, "attributes", {}).get("options")
+    except Exception:  # noqa: BLE001 — a reading, never fatal
+        return False, None
+    if str(getattr(state, "state", "")).strip().lower() in (
+            "", "unavailable", "unknown"):
+        return False, None
+    if not isinstance(options, (list, tuple)) or not options:
+        return False, None
+    for label, raw in (("1 phase", value_1p), ("3 phases", value_3p)):
+        listed = unlisted_options(hass, entity_id, str(raw))
+        if listed:
+            return True, (f"given {raw} for {label}, which it does not list "
+                          f"(it lists {', '.join(listed[:8])})")
+    return True, None
 
 
 def entity_bounds(state: Any) -> tuple[float, float] | None:

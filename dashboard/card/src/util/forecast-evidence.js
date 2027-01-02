@@ -13,6 +13,8 @@
  * are pure so the wording is testable without a browser.
  */
 
+import { MISSING } from './missing-value.js';
+
 /** Human names for the forecast integrations SEM can read. */
 const PROVIDER_NAMES = {
     solcast: 'Solcast',
@@ -53,7 +55,11 @@ export function horizonLabel(sourceState, days, t) {
 export function trustConsequence({ available, trust, days, minDays, t }) {
     if (available === false) return t('horizon_not_published');
     if (trust == null) {
-        return t('horizon_learning_effect').replace('{days}', String(days ?? 0))
+        // (#1569) A count the card did not get is not 0 days: the dash.
+        const n = Number(days);
+        const shown = days === null || days === undefined || days === '' || !Number.isFinite(n)
+            ? MISSING : String(n);
+        return t('horizon_learning_effect').replace('{days}', shown)
                                            .replace('{needed}', String(minDays ?? 7));
     }
     return t('horizon_trusted_effect');

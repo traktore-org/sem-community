@@ -14,6 +14,7 @@ from datetime import datetime
 from collections.abc import Collection, Callable
 
 from . import coordinator as _c
+from .ev_availability import PLAN_CAR_FULL
 
 if TYPE_CHECKING:
     from .types import PowerReadings, EnergyTotals
@@ -21,6 +22,20 @@ if TYPE_CHECKING:
     from .coordinator_host import CoordinatorHost as _TypedHost
 else:
     _TypedHost = object
+
+
+def plan_ev_ends(host: Any, cid: str, cfg: dict[str, Any],
+                 now: datetime) -> tuple[datetime, datetime | None]:
+    """(#1609) What the plan packs this car toward: its departure, and where
+    a kWh need stops counting (the car's day roll, ``kwh_day_end``; None
+    for a % target). One reader for the demand collector and the ask
+    signature (class 220). Both move as the clock passes them, though no
+    setting changed: the signature holds them, so a plan made for the old
+    ones does not stand."""
+    config = getattr(host, "config", None) or {}
+    return (_c.departure_for(cfg, now, config,
+                             calendar_next=_c._calendar_next_for(host, cid)),
+            _c.kwh_day_end(cfg, now, config))
 
 
 def plan_ev_size(host: Any, cid: str, cfg: dict[str, Any]) -> tuple[int, float, float]:
@@ -171,7 +186,12 @@ class EnergyPlanAssemblyMixin(_TypedHost):
                 # The car-full question sits BELOW the mode gate in the
                 # collector, so an opted-out charger's taper anchor is
                 # unread — the knobs above stay, they are the opt-in.
-                _full = bool(self._plan_car_full(cid, power)) if _night_ok(cid) else False
+                # (#1611) skip or plan, not the word: "full" and "no power
+                # flowed" both skip, and the word the plan stamped stays
+                # true when the other one joins it. A word-only change
+                # re-planned the night on a restart that drops the level.
+                _full = (bool(self._plan_car_left_out(cid, power))
+                         if _night_ok(cid) else False)
                 sig.append((
                     "ev", cid,
                     round(at_least_kwh(self.config, cfg), 1),
@@ -211,6 +231,14 @@ class EnergyPlanAssemblyMixin(_TypedHost):
                     # old one, and a wait counted on power the car no
                     # longer gets
                     sig.append(("ev_size", cid, *plan_ev_size(self, cid, cfg)))
+                    # (#1609) the departure the collector packs toward: it
+                    # moves when the clock passes it, and a plan made for
+                    # Saturday 07:14 stood all day with nothing placed
+                    _dep, _day_end = plan_ev_ends(
+                        self, cid, cfg, _c.dt_util.now())
+                    sig.append(("ev_departure", cid, "|".join((
+                        _dep.isoformat(),
+                        _day_end.isoformat() if _day_end else ""))))
             except Exception:  # noqa: BLE001 — one odd charger cfg is not fatal
                 continue
         # 3. Each load's remaining runtime deficit — the loads' equivalent of
@@ -527,7 +555,7 @@ class EnergyPlanAssemblyMixin(_TypedHost):
                         continue
                     _cid = str(_cfg.get("id") or "")
                     try:
-                        if _cid and self._plan_car_full(_cid, power) is True:
+                        if _cid and self._plan_car_left_out(_cid, power):
                             continue
                     except Exception:  # noqa: BLE001 — unknown fullness: keep the ask
                         pass
@@ -984,8 +1012,9 @@ class EnergyPlanAssemblyMixin(_TypedHost):
                          if isinstance(c, dict)}
             mode_opted_out = []
             disconnected = []
-            car_full = []
-            # (#638 C7) The load side's twin of those three lists.
+            car_full: list[str] = []
+            car_declined: list[str] = []    # (#1611) took no power when offered
+            # (#638 C7) The load side's twin of those lists.
             left_out_loads = []
             for cid, kwh in targets.items():
                 cfg = cfg_by_id.get(cid, {})
@@ -1030,8 +1059,13 @@ class EnergyPlanAssemblyMixin(_TypedHost):
                 # (N2, 15.08) The accessor asks the meter too: a car that
                 # is DRAWING is not a full car, however the anchor's
                 # arithmetic reads mid-delivery.
-                if self._plan_car_full(cid, power):
-                    car_full.append(cid)
+                # (#1611) A refused start is left out too, under its own
+                # word: the card said "car is already full" for a car that
+                # had just been plugged in and took no power.
+                _car_out = self._plan_car_left_out(cid, power)
+                if _car_out:
+                    (car_full if _car_out == PLAN_CAR_FULL
+                     else car_declined).append(cid)
                     continue
                 if kwh <= 0.05:
                     continue
@@ -1046,9 +1080,7 @@ class EnergyPlanAssemblyMixin(_TypedHost):
                 # (#1023) The departure the card shows: a charger without
                 # a time of its own leaves at the global one, not at the
                 # night window's end.
-                deadline = _c.departure_for(
-                    cfg, now, self.config,
-                    calendar_next=_c._calendar_next_for(self, cid))
+                deadline, ev_day_end = plan_ev_ends(self, cid, cfg, now)
                 # (#1509) priority and the current range, read by the one
                 # helper the ask signature reads too
                 ev_prio, ev_max_a, ev_min_a = plan_ev_size(self, cid, cfg)
@@ -1062,7 +1094,9 @@ class EnergyPlanAssemblyMixin(_TypedHost):
                     # on the PROD Zoe the 8 A floor is 3.3 kW, not 8 × W/A
                     max_power_w=self._ev_watts_for_amps(cid, cfg, ev_max_a),
                     min_power_w=self._ev_watts_for_amps(cid, cfg, ev_min_a),
-                    deadline=night_charge_end(deadline, night_end, None),
+                    # (#1609) a kWh need ends where the car's day rolls
+                    deadline=night_charge_end(
+                        deadline, night_end, None, need_end=ev_day_end),
                     # The one list counts 1 = HIGHEST (get_devices_sorted)
                     # and the packer packs LOWEST first — the directions
                     # already agree. The old negation REVERSED the list:
@@ -1526,6 +1560,7 @@ class EnergyPlanAssemblyMixin(_TypedHost):
                        # (#939) the fourth gate the collector skips on — its
                        # absence here left a false anchor invisible in the log.
                        f"car_full={car_full}, "
+                       f"car_declined={car_declined}, "  # (#1611)
                        f"loads_seen={loads_seen}, loads_eligible={loads_eligible}, "
                        f"battery_deficit={deficit:.2f} kWh")
                 _c._LOGGER.info(
@@ -1559,7 +1594,7 @@ class EnergyPlanAssemblyMixin(_TypedHost):
                     "not_scheduled": (
                         _c.ev_not_scheduled(
                             self.config, mode_opted_out, disconnected,
-                            car_full)
+                            car_full, car_declined)
                         + left_out_loads
                         + battery_left_out),
                     "summary": [f"no overnight demands tonight ({why})"],
@@ -2071,7 +2106,8 @@ class EnergyPlanAssemblyMixin(_TypedHost):
                 # Prose in ``summary`` is for logs, not for rendering.
                 "not_scheduled": (
                     _c.ev_not_scheduled(
-                        self.config, mode_opted_out, disconnected, car_full)
+                        self.config, mode_opted_out, disconnected, car_full,
+                        car_declined)
                     + left_out_loads
                     + battery_left_out),
                 # None on a whole fleet. A string here means the battery

@@ -133,6 +133,7 @@ from .departure import (
     departure_for,
     departure_hhmm,
     departure_signature,
+    kwh_day_end,
     late_charge_s,
     weekday_departures,
 )
@@ -921,7 +922,7 @@ def demand_signature_changed(old: Any, new: tuple[Any, ...]) -> bool:
 
     Every term compares strictly except a running load's shrinking
     deficit, a car's shrinking need and its level going dark (#1509, see
-    below) and ``price``,
+    below), a car's departure on one side only (#1609) and ``price``,
     which gets the one rule the sliding window needs: a price differing at a SHARED absolute
     timestamp is a change, NEW timestamps (tomorrow's curve landing) are a
     change, and a PAST slot expiring off the front of the window is
@@ -932,9 +933,15 @@ def demand_signature_changed(old: Any, new: tuple[Any, ...]) -> bool:
     if old == new:
         return False
     try:
-        def _split(sig: tuple[Any, ...]) -> tuple[tuple[Any, ...], tuple[Any, ...], dict[str, tuple[Any, ...]], dict[str, tuple[Any, ...]], dict[str, Any]]:
+        def _split(sig: tuple[Any, ...]) -> tuple[tuple[Any, ...], tuple[Any, ...], dict[str, tuple[Any, ...]], dict[str, tuple[Any, ...]], dict[str, Any], dict[str, Any]]:
             rest, price, loads, needs, asks = [], (), {}, {}, {}
+            deps: dict[str, Any] = {}
             for term in sig:
+                if (isinstance(term, tuple) and len(term) == 3
+                        and term[0] == "ev_departure"):
+                    # (#1609) compared below, both sides only
+                    deps[term[1]] = term[2]
+                    continue
                 if isinstance(term, tuple) and term and term[0] == "price":
                     price = term[1] if len(term) > 1 else ()
                 elif (isinstance(term, tuple) and len(term) >= 3
@@ -948,12 +955,23 @@ def demand_signature_changed(old: Any, new: tuple[Any, ...]) -> bool:
                     asks[term[1]] = float(term[2])
                 else:
                     rest.append(term)
-            return tuple(rest), price, loads, needs, asks
+            return tuple(rest), price, loads, needs, asks, deps
 
-        old_rest, old_price, old_loads, old_needs, old_asks = _split(old)
-        new_rest, new_price, new_loads, new_needs, new_asks = _split(new)
+        (old_rest, old_price, old_loads, old_needs, old_asks,
+         old_deps) = _split(old)
+        (new_rest, new_price, new_loads, new_needs, new_asks,
+         new_deps) = _split(new)
         if old_rest != new_rest:
             return True
+
+        # (#1609) The departure a car is packed toward moved: the clock
+        # passed it (or a kWh car's day rolled), and the plan made for the
+        # old one has no hour for the car. News when both sides have it; on
+        # one side only (a signature saved before this term, a car that
+        # joins or leaves — its ``ev_need`` term says that) it is not.
+        for cid, new_dep in new_deps.items():
+            if cid in old_deps and old_deps[cid] != new_dep:
+                return True
 
         # (#1509) A car's level arriving is news: the plan made for the
         # whole pack must be made again for what the car says. A level that
@@ -6835,6 +6853,12 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
                         # from — not the fleet budget current.
                         from .charger_types import commanded_power_w as _offer_w
                         pcc.offered_amps = int(decision.commanded_amps or 0)
+                        # (#1612) "Solar" on the notice only when the sun
+                        # pays: asked of decide's own reason (why SEM
+                        # charges), not the stability layer's (how — a ramp,
+                        # a start ladder), which names no source.
+                        from .decide import SUN_PAID_CODES as _SUN_CODES
+                        pcc.offered_sun = str(_decide_code or "") in _SUN_CODES
                         pcc.offered_w = float(_offer_w(
                             decision,
                             # the phases it charges on now (#804), else rated
@@ -8252,7 +8276,11 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
                                     _w_end = window_charge_end(
                                         _ev_deadline_dt, _night_start,
                                         _night_end_dt,
-                                        bool(_pcfg.get("finish_by_departure")))
+                                        bool(_pcfg.get("finish_by_departure")),
+                                        # (#1609) a kWh day's roll, the
+                                        # first after this window opens
+                                        need_end=kwh_day_end(
+                                            _pcfg, _night_start, self.config))
                                     from .day_ledger import tariff_edges
                                     _afford = affordable_start(
                                         _night_start, _w_end,
@@ -11925,15 +11953,19 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
         from .ev_availability import plan_connectivity
         return plan_connectivity(cid, charger_cfg, self.config, power)
 
-    def _plan_car_full(self, cid: str, power: PowerReadings | None) -> bool | None:
-        """(#756) THE plan layer's answer to "is this car full?".
+    def _plan_car_left_out(self, cid: str, power: PowerReadings | None) -> str | None:
+        """(#756, #1611) THE plan layer's answer to "does this car sit the
+        night out, and why?".
 
-        Tri-state, same contract as ``_plan_ev_connected``: ``True`` (skip
-        the demand) or ``None`` (nothing to ask → plan it). One accessor,
-        so the demand collector and the demand signature cannot answer
-        differently — answering differently is exactly what flipped the
-        night on N2: the signature restamped because the car had "filled
-        up", and the collector then built the new plan without it.
+        ``"car_full"`` / ``"car_declined"`` (skip the demand, with the word
+        the card shows) or ``None`` (nothing to ask → plan it). One
+        accessor, so the demand collector, the demand signature and the
+        provisional asks cannot answer differently — answering differently
+        is exactly what flipped the night on N2: the signature restamped
+        because the car had "filled up", and the collector then built the
+        new plan without it. It was ``_plan_car_full`` and answered a bare
+        yes for a refused start too; the card then said "car is already
+        full" on a car that had never charged (#1611).
 
         Two readings, one question: the taper detector's anchor and THIS
         charger's draw (``_charger_power_w``, the canonical per-charger
@@ -11954,7 +11986,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
         restamp the night on every blink. A kWh target — the calendar
         counter #756 was built for — still asks the anchor.
         """
-        from .ev_availability import plan_car_fullness
+        from .ev_availability import plan_car_left_out_why
         from ..consts.ev_charge_modes import charger_target_type
         try:
             config = getattr(self, "config", None) or {}
@@ -11976,8 +12008,8 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
                 drawing_w = None
         adapter = (getattr(self, "_charger_adapters", None) or {}).get(cid)
         handshake_w = float(getattr(adapter, "handshake_power_w", 500.0) or 500.0)
-        return plan_car_fullness(detector, drawing_w=drawing_w,
-                                 handshake_w=handshake_w)
+        return plan_car_left_out_why(detector, drawing_w=drawing_w,
+                                     handshake_w=handshake_w)
 
     def _refresh_shed_signal(self) -> ShedSignal:
         """(#1021) Read the operator's relay and hand it to the load walk.
@@ -12614,6 +12646,8 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
         fall back to the fleet-level call — identical behaviour to
         v1.6.8.
         """
+        from .decide import SUN_PAID_CODES as _SUN_PAID_CODES   # (#1612)
+
         def _clamp_state(text: str, limit: int = 255) -> str:
             """State values only — attributes are unlimited and keep the
             full reason."""
@@ -12644,6 +12678,11 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
                 charging_context.charging_strategy),
             "charging_strategy_reason": charging_context.charging_strategy_reason,
             "charging_strategy_reason_code": getattr(charging_context, "charging_strategy_reason_code", ""),
+            # (#1612) the fleet notice: "Solar" only when the primary's own
+            # reason says the sun pays (a charger's own notice sets its own)
+            "sun_pays": str(getattr(charging_context,
+                                    "charging_strategy_reason_code", "")
+                            or "") in _SUN_PAID_CODES,
             "charging_strategy_reason_params": getattr(charging_context, "charging_strategy_reason_params", None) or {},
             "canonical_strategy": charging_context.canonical_strategy,
             "discharge_limit": discharge_limit,
@@ -12674,12 +12713,14 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
                 if not charger_state(cid, power, self.config, "connected"):
                     continue
                 offer = offers.get(cid)
-                amps, watts = (offer if isinstance(offer, tuple)
-                               and len(offer) == 2 else (0, 0.0))
+                amps, watts, sun = (
+                    (tuple(offer) + (False,))[:3]
+                    if isinstance(offer, tuple) and len(offer) in (2, 3)
+                    else (0, 0.0, False))
                 await self._notification_manager.notify_state_change(
                     eff_state,
                     {**common_data, "calculated_current": amps,
-                     "available_power": watts},
+                     "available_power": watts, "sun_pays": bool(sun)},
                     charger_id=cid, charger_name=name,
                 )
         else:
@@ -14164,8 +14205,10 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
         cycle's own circuit breaker.
         """
         allowed = None
+        remaining_s: Optional[float] = None
+        aim_w: Optional[float] = None
         try:
-            from .peak_guard import slot_allowed_import_w, tracker_from_state
+            from .peak_guard import SLOT_S, slot_allowed_import_w, tracker_from_state
             import homeassistant.util.dt as _dt
             _now = _dt.now()
             _store = getattr(self, "_storage", None)
@@ -14207,6 +14250,13 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
                 )
                 if allowed is not None and _shed_w is not None:
                     allowed = min(float(allowed), _shed_w)
+                # (#1568) how long the slot still runs: with the allowance
+                # it says whether a pause can be waited out
+                remaining_s = max(
+                    0.0, SLOT_S - float(self._peak_slot_tracker.elapsed_s))
+                # …and what the slot is to land on: an allowance below it
+                # says the slot so far runs above it
+                aim_w = float(_aim_kw) * 1000.0
         except (AttributeError, TypeError, ValueError,
                 ZeroDivisionError, ImportError):
             _LOGGER.warning(
@@ -14217,7 +14267,11 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
                 "covering it (#864/#1003).", exc_info=True,
             )
             allowed = None
+            remaining_s = None
+            aim_w = None
         self._peak_slot_allowed_w = allowed
+        self._peak_slot_remaining_s = remaining_s
+        self._peak_slot_aim_w = aim_w
 
     def _slot_ceiling_kw(self) -> Optional[float]:
         """(#1021) The limit the 15-minute slot allowance defends, or None.
@@ -14484,6 +14538,12 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
             config=self.config,
             peak_state=_peak_state,
             peak_slot_allowed_w=self._peak_slot_allowed_w,
+            peak_slot_remaining_s=(
+                getattr(self, "_peak_slot_remaining_s", None)
+                if self._peak_slot_allowed_w is not None else None),
+            peak_slot_aim_w=(
+                getattr(self, "_peak_slot_aim_w", None)
+                if self._peak_slot_allowed_w is not None else None),
             battery_forced_grid_w=self._battery_forced_grid_w(power),
             is_night=self.time_manager.is_night_mode(),
             tariff_level=tariff_level,

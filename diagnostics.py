@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 from pathlib import Path
+from datetime import datetime
 from typing import Any, cast
 from collections.abc import Callable
 
@@ -163,6 +164,58 @@ def _foreign_logs(hass: HomeAssistant) -> list[str]:
         except Exception:  # noqa: BLE001
             return []
     return []
+
+
+_SCHEDULER_PLAN_KEYS = ("verdict", "night", "inputs", "last_evaluation",
+                        "plan_gate", "last_command")
+
+
+def _plan_gate_info(coordinator: Any) -> dict[str, Any] | None:
+    """(#1575) The plan's verdict for the battery this cycle."""
+    gate = coordinator._plan_gate_now("battery")
+    nxt = getattr(gate, "next_block_start", None)
+    why = getattr(gate, "reason", "")
+    return {
+        "covered": bool(gate.covered),
+        "in_block": bool(gate.in_block),
+        "block_power_w": float(gate.block_power_w),
+        "next_block_start": (nxt.isoformat()
+                             if isinstance(nxt, datetime) else None),
+        "reason": why if isinstance(why, str) and why else None,
+    }
+
+
+def _last_battery_command(coordinator: Any) -> dict[str, Any] | None:
+    """(#1575) The newest battery row of the decision log, without names."""
+    rows = [r for r in coordinator.decision_log.records()
+            if isinstance(r, dict) and r.get("device_kind") == "battery"]
+    if not rows:
+        return None
+    r = rows[-1]
+    return {k: r.get(k) for k in
+            ("time", "old", "new", "reason_code", "params", "observer")}
+
+
+def _scheduler_plan_info(coordinator: Any, sched: Any) -> dict[str, Any]:
+    """(#1575) The night plan's own state for the download. Each part is
+    read alone: a part that fails reads ``None`` and the rest stays."""
+    out: dict[str, Any] = dict.fromkeys(_SCHEDULER_PLAN_KEYS)
+    parts: dict[str, Any] = {
+        "plan_gate": lambda: _plan_gate_info(coordinator),
+        "last_command": lambda: _last_battery_command(coordinator),
+    }
+    try:
+        snap = sched.diagnostics_snapshot()
+        if isinstance(snap, dict):
+            out.update({k: snap.get(k) for k in _SCHEDULER_PLAN_KEYS[:4]})
+    except Exception:  # noqa: BLE001 — a dump never fails on a field
+        pass
+    for key, read in parts.items():
+        try:
+            out[key] = read()
+        except Exception:  # noqa: BLE001 — a dump never fails on a field
+            out[key] = None
+    return out
 
 
 def _decision_log_records(coordinator: Any, stand_ins: dict[str, Any] | None = None) -> list[Any]:
@@ -831,6 +884,7 @@ async def async_get_config_entry_diagnostics(
             "scheduler": {
                 "enabled": getattr(sched, "enabled", None),
                 "state": str(getattr(getattr(sched, "state", None), "value", "")) or None,
+                **_scheduler_plan_info(coordinator, sched),
             },
         }
         # (#1180) each charge-target number SEM wrote and has not put back

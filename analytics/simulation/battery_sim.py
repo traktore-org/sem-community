@@ -60,7 +60,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field, replace
 from datetime import date as _date, datetime, timedelta
-from typing import Any, Dict, List, Mapping, Optional, Union, TYPE_CHECKING, cast
+from typing import (Any, Callable, Dict, List, Mapping, Optional, Union,
+                    TYPE_CHECKING, cast)
 
 from ...consts.battery_modes import reserve_soc_of
 from ...consts.core import (
@@ -118,6 +119,10 @@ SUNRISE_KWH = 0.05
 #: when no hour of the day makes solar
 DEFAULT_SUNRISE = 6
 
+#: the default for the sink verdicts; left out of a day's reasons when a
+#: caller gives them (``VerdictsAt``)
+SINKS_OPEN = "every sink open (no house hold)"
+
 #: Inputs an hour of statistics cannot give SEM — the default each takes.
 DEFAULTS_TAKEN = (
     "plan gate: none in daytime (no live plan); at night the plan packed "
@@ -130,7 +135,7 @@ DEFAULTS_TAKEN = (
     "export guard: off",
     "car plugged in only in hours it drew energy",
     "no grid-funded loads, no morning window, no battery boost",
-    "every sink open (no house hold)",
+    SINKS_OPEN,
     "night plan made once per day from that day's own forecast, house use "
     "and first SOC; the charge never more than the day needs; a negative "
     "price charges only in its own hours",
@@ -382,11 +387,21 @@ def ev_mode_of(cfg: Mapping[str, Any]) -> str:
     return DEFAULT_EV_CHARGE_MODE
 
 
+#: (#1614) The sink verdicts of one hour (``sink_verdicts.sink_verdicts``'s
+#: result), from the hour and the state the hour starts with. The score
+#: tool gives one to judge SEM with its price holds; nothing shipped does.
+VerdictsAt = Callable[[SimHour, SimState], Mapping[str, Any]]
+
+
 def synth_view(hour: SimHour, state: SimState, params: SimParams,
-               cfg: Mapping[str, Any]) -> BatteryView:
+               cfg: Mapping[str, Any],
+               verdicts_at: Optional[VerdictsAt] = None) -> BatteryView:
     """The ``BatteryView`` SEM would have built for this hour.
 
-    ``cfg`` is already the what-if config (``sim_config``)."""
+    ``cfg`` is already the what-if config (``sim_config``). ``verdicts_at``:
+    the hour's sink verdicts; ``None`` leaves every sink open."""
+    verdicts: Mapping[str, Any] = (
+        {} if verdicts_at is None else verdicts_at(hour, state))
     cap = float(params.capacity_kwh)
     soc_pct = 100.0 * state.soc_kwh / cap if cap > 0 else 0.0
     home_w = hour.home * 1000.0
@@ -416,7 +431,7 @@ def synth_view(hour: SimHour, state: SimState, params: SimParams,
         grid_import_w=state.grid_import_w,
         grid_export_w=state.grid_export_w,
         battery_count=1,
-        sink_verdicts={},
+        sink_verdicts=dict(verdicts),
         export_command=None,
         export_guard_enabled=False,
         battery_capacity_kwh=cap,
@@ -455,7 +470,7 @@ def synth_view(hour: SimHour, state: SimState, params: SimParams,
         battery_spendable_kwh=spendable,
         dynamic_floor_pct=dyn_floor,
         battery_permissions=None,
-        sink_verdicts={},
+        sink_verdicts=dict(verdicts),
         sem_forced_charge=state.forced_charge,
         sem_forced_discharge=state.forced_discharge,
     )
@@ -865,7 +880,8 @@ def simulate_day(day: HourlyDay, params: SimParams,
                  cfg: Mapping[str, Any], *,
                  start_kwh: Optional[float] = None,
                  model: str = MODEL_DECISIONS,
-                 uncovered: Optional[float] = None) -> DayResult:
+                 uncovered: Optional[float] = None,
+                 verdicts_at: Optional[VerdictsAt] = None) -> DayResult:
     """Replay one day hour by hour through ``decide_battery``.
 
     ``start_kwh``: the pack as the day before left it (a chained run);
@@ -873,12 +889,15 @@ def simulate_day(day: HourlyDay, params: SimParams,
     ``model``: ``MODEL_DECISIONS`` (SEM's real decisions) or
     ``MODEL_BALANCE`` (plain self-consumption every hour).
     ``uncovered``: the share of a house deficit the real pack left to the
-    grid (``uncovered_share``); ``None`` learns it from this day alone."""
+    grid (``uncovered_share``); ``None`` learns it from this day alone.
+    ``verdicts_at``: each hour's sink verdicts (``VerdictsAt``); ``None``
+    leaves every sink open."""
     if model not in MODELS:
         raise ValueError(f"unknown model {model!r}")
     if uncovered is None:
         uncovered = uncovered_share(*uncovered_sums(day, reserve_soc_of(cfg)))
-    reasons: List[str] = list(DEFAULTS_TAKEN)
+    reasons: List[str] = [r for r in DEFAULTS_TAKEN
+                          if verdicts_at is None or r != SINKS_OPEN]
     marks: List[str] = []
     story: List[str] = []
     the_cfg = sim_config(cfg, params)
@@ -981,7 +1000,7 @@ def simulate_day(day: HourlyDay, params: SimParams,
                 hour_sched = neg
         state.scheduler_decision = hour_sched
         state.plan = plan if night else None
-        view = synth_view(hour, state, params, the_cfg)
+        view = synth_view(hour, state, params, the_cfg, verdicts_at)
         if model == MODEL_DECISIONS:
             decision = decide_battery(view)
             if decision.intent is not BatteryIntent.OFF:
@@ -1169,10 +1188,12 @@ class PeriodChain:
     holds for a bridge that the pack's size had to clip."""
 
     def __init__(self, params: SimParams, cfg: Mapping[str, Any],
-                 model: str = MODEL_DECISIONS) -> None:
+                 model: str = MODEL_DECISIONS,
+                 verdicts_at: Optional[VerdictsAt] = None) -> None:
         self.params = params
         self.cfg = cfg
         self.model = model
+        self.verdicts_at = verdicts_at
         self._prev: Optional[DayResult] = None
         self._rates: List[float] = []
         #: sim kWh − real kWh that no simulated decision made: the stretch
@@ -1235,7 +1256,8 @@ class PeriodChain:
         res = simulate_day(day, self.params, self.cfg, start_kwh=start,
                            model=self.model,
                            uncovered=uncovered_share(self._unc_grid,
-                                                     self._unc_deficit))
+                                                     self._unc_deficit),
+                           verdicts_at=self.verdicts_at)
         if start is None:
             if res.recorded_start_kwh is None:
                 # no record to compare with: the stretch is not valued
@@ -1258,9 +1280,10 @@ class PeriodChain:
 
 def simulate_period(days: List[HourlyDay], params: SimParams,
                     cfg: Mapping[str, Any],
-                    model: str = MODEL_DECISIONS) -> PeriodResult:
+                    model: str = MODEL_DECISIONS,
+                    verdicts_at: Optional[VerdictsAt] = None) -> PeriodResult:
     """All ``days`` (oldest first) as one chained run."""
-    chain = PeriodChain(params, cfg, model)
+    chain = PeriodChain(params, cfg, model, verdicts_at)
     out = [chain.add(d) for d in sorted(days, key=lambda d: d.date)]
     chain.finish()
     return PeriodResult(days=out,
