@@ -95,11 +95,52 @@ def test_the_pack_sells_nothing_to_the_grid():
     assert all(r.grid_export == 0.0 for r in bill.rows)
 
 
-def test_the_power_of_the_pack_bounds_an_hour():
+def test_the_charge_power_of_the_pack_bounds_an_hour():
+    # room for 2 kWh and a need of 2 kWh: only the power holds it back
     hours = [H(0, 0, 0, 0.20, 0.10)] + [H(0, 2, 0, 0.40, 0.10)]
-    bill = _best(hours, max_charge_kwh=0.5, max_discharge_kwh=0.5)
+    bill = _best(hours, max_charge_kwh=0.5)
     assert bill.rows[0].grid_charge == pytest.approx(0.5)
     assert bill.rows[1].battery_discharge == pytest.approx(0.5)
+
+
+def test_the_discharge_power_of_the_pack_bounds_an_hour():
+    # a full pack and a need of 2 kWh: only the power holds it back
+    bill = _best([H(0, 2, 0, 0.40, 0.10)], start_kwh=2.0,
+                 max_discharge_kwh=0.5)
+    assert bill.rows[0].battery_discharge == pytest.approx(0.5)
+    assert bill.rows[0].grid_import == pytest.approx(1.5)
+
+
+def test_house_and_car_share_the_discharge_power():
+    # the house takes 0.4 of the 0.5 kWh; the car gets what is left
+    bill = _best([H(0, 0.4, 1.0, 0.40, 0.10)], start_kwh=2.0,
+                 max_discharge_kwh=0.5)
+    assert bill.rows[0].battery_discharge == pytest.approx(0.5)
+
+
+def test_the_pack_takes_no_more_than_its_room():
+    # 3 kWh of sun, a pack with 0.5 kWh of room: the rest is sold
+    bill = _best([H(3, 0, 0, 0.30, 0.10), H(0, 2, 0, 0.30, 0.10)],
+                 start_kwh=1.5)
+    assert bill.rows[0].battery_charge == pytest.approx(0.5)
+    assert bill.rows[0].grid_export == pytest.approx(2.5)
+    assert bill.rows[0].soc_end_kwh == pytest.approx(2.0)
+
+
+def test_room_is_made_before_sun_that_costs_money_to_sell():
+    # a full pack, then 1 kWh of sun in an hour that pays to take it away:
+    # the pack gives 1 kWh to the house first, though that hour is free
+    hours = [H(0, 1, 0, 0.0, 0.10), H(1, 0, 0, 0.30, -0.05)]
+    bill = _best(hours, start_kwh=2.0)
+    assert bill.rows[0].battery_discharge == pytest.approx(1.0)
+    assert bill.rows[1].grid_export == pytest.approx(0.0)
+    assert bill.cost == pytest.approx(0.0)
+
+
+def test_a_start_level_above_the_pack_is_the_full_pack():
+    bill = _best([H(0, 3, 0, 0.30, 0.10)], start_kwh=9.0)
+    assert bill.rows[0].soc_start_kwh == pytest.approx(2.0)
+    assert bill.rows[0].battery_discharge == pytest.approx(2.0)
 
 
 def test_a_charge_from_the_grid_keeps_the_import_limit():
@@ -243,7 +284,25 @@ def test_the_score_is_the_share_of_the_possible_saving():
 
 
 def test_too_little_to_save_gives_no_score():
-    assert sc.score_pct(10.0, 10.0, 9.99) is None
+    # the best bill is off by a few cents: below 1.00 a share says nothing
+    assert sc.score_pct(10.0, 9.8, 9.2) is None
+    assert sc.score_pct(10.0, 9.8, 8.9) is not None
+
+
+@pytest.mark.parametrize("mode", sc.MANUAL_MODES)
+def test_a_battery_mode_set_by_hand_is_not_scored(mode):
+    with pytest.raises(ValueError, match="set by hand"):
+        sc.score_shape(_days(1, n=1), {**CFG, "battery_mode": mode},
+                       sc.SHAPES["two_rates"])
+
+
+def test_the_tool_says_why_it_does_not_score_a_mode_set_by_hand(
+        tmp_path, capsys, monkeypatch):
+    cfg = tmp_path / "cfg.json"
+    cfg.write_text('{"battery_mode": "force_discharge"}')
+    monkeypatch.setattr(sc, "load_hourly", lambda corpus: _days(1, n=1))
+    assert sc.main(["--config", str(cfg), "--corpus", str(tmp_path)]) == 2
+    assert "set by hand" in capsys.readouterr().err
 
 
 def test_one_price_and_no_sun_leaves_nothing_to_save():

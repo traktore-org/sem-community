@@ -61,8 +61,14 @@ from ...consts.battery_modes import reserve_soc_of
 from .hourly import CORE_INPUTS, _hour_index, recorded_day_to_hourly
 from .recorded_day import RecordedDay, corpus_days, load_day
 
-#: below this possible saving (money) a score says nothing
-MIN_POSSIBLE = 0.05
+#: below this possible saving (money) a score says nothing: the best
+#: bill is off by up to 0.03 on a stretch (the grid of pack levels), which
+#: is 3 % of this
+MIN_POSSIBLE = 1.0
+
+#: battery modes a person sets by hand. The score judges SEM's own
+#: control; a forced sale is also a move the best plan may not make
+MANUAL_MODES = ("force_charge", "force_discharge", "off")
 
 #: an hour with at most this share of dark solar or grid readings still
 #: counts: the dark seconds count 0 W, a few per cent of the hour at most
@@ -222,6 +228,10 @@ def score_shape(days: Sequence[HourlyDay], cfg: Mapping[str, Any],
                 ) -> Dict[str, Any]:
     """All stretches of ``days`` under one price shape."""
     the_cfg = {**cfg, **shape.settings}
+    mode = str(the_cfg.get("battery_mode") or "")
+    if mode in MANUAL_MODES:
+        raise ValueError(f"battery mode {mode!r} is set by hand: the score "
+                         "judges SEM's own control")
     changes: Dict[str, Any] = {"battery_to_ev": False}
     if shape.export_rate is not None:
         changes["export_rate"] = float(shape.export_rate)
@@ -340,7 +350,11 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     if not days:
         print("score: no whole day in the corpus", file=sys.stderr)
         return 2
-    rep = score(days, cfg, names, a.step)
+    try:
+        rep = score(days, cfg, names, a.step)
+    except ValueError as err:
+        print(f"score: {err}", file=sys.stderr)
+        return 2
     print_report(rep, a.worst)
     if a.report:
         a.report.expanduser().write_text(json.dumps(rep, indent=1))
