@@ -16,6 +16,7 @@ from __future__ import annotations
 import inspect
 import json
 import pathlib
+import re
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 
@@ -150,29 +151,54 @@ def _ev_term(sig):
     return terms
 
 
-class TestTheReasonReplans:
+class TestTheReplanCheck:
     def test_the_accessor_names_the_cause(self):
         assert SEMCoordinator._plan_car_left_out(
             _coord(_real_det(declined=True)), "ev_charger", _rest()) == "car_declined"
         assert SEMCoordinator._plan_car_left_out(
             _coord(_real_det(full=True)), "ev_charger", _rest()) == "car_full"
+        assert SEMCoordinator._plan_car_left_out(
+            _coord(_real_det()), "ev_charger", _rest()) is None
 
-    def test_declined_then_full_is_a_new_ask(self):
-        """A refused start stands; then the car reads full without a draw.
-        Both skip, but the card's reason changes: the plan must be made
-        again, or it keeps saying 'did not start' on a full car."""
-        det = _real_det(declined=True)
+    def test_a_refusal_is_a_new_ask(self):
+        """A planned car then takes no power: it leaves the plan, so the
+        night is made again without it."""
+        det = _real_det()
         c = _coord(det)
         before = c._energy_plan_demand_signature(_rest())
-        det._full_detected = True
+        det.note_declined_start(T1)
         after = c._energy_plan_demand_signature(_rest())
         assert _ev_term(before) != _ev_term(after)
         assert demand_signature_changed(before, after)
 
-    def test_a_steady_refusal_does_not_replan(self):
-        c = _coord(_real_det(declined=True))
-        assert (c._energy_plan_demand_signature(_rest())
-                == c._energy_plan_demand_signature(_rest()))
+    def test_the_word_alone_is_no_new_ask(self):
+        """Declined, then the car also reads full without a draw: both
+        skip, and "no power flowed" is still true. Making the night again
+        for the word alone would move the other devices for nothing — a
+        restart that drops the car's level did exactly that in review."""
+        det = _real_det(declined=True)
+        c = _coord(det)
+        before = c._energy_plan_demand_signature(_rest())
+        det._full_detected = True
+        assert SEMCoordinator._plan_car_left_out(c, "ev_charger", _rest()) == "car_full"
+        after = c._energy_plan_demand_signature(_rest())
+        assert _ev_term(before) == _ev_term(after)
+        assert not demand_signature_changed(before, after)
+
+    def test_the_term_is_a_plain_bool_as_saved_before(self):
+        """An update restart compares against a signature saved by the old
+        build, whose car term was a bool: the same value, so no re-plan."""
+        def term(det):
+            (t,) = _ev_term(_coord(det)._energy_plan_demand_signature(_rest()))
+            return t
+        planned = term(_real_det())
+        for det in (_real_det(declined=True), _real_det(full=True)):
+            left_out = term(det)
+            assert len(planned) == len(left_out), (planned, left_out)
+            diff = [i for i, (a, b) in enumerate(zip(planned, left_out, strict=True))
+                    if a != b]
+            assert len(diff) == 1, (planned, left_out)
+            assert planned[diff[0]] is False and left_out[diff[0]] is True
 
 
 class TestEveryWordHasText:
@@ -192,7 +218,10 @@ class TestEveryWordHasText:
             missing = [lg for lg, t in langs.items() if not t.get(key)]
             assert not missing, f"{key} missing in {missing}"
         en = langs["en"]["energy_plan_why_car_declined"]
+        # what SEM saw, not a cause: in #1610 the charger, not the car,
+        # never got the start
         assert "full" not in en
+        assert not re.search(r"\bcar\b", en), en
         for lg, t in langs.items():
             if lg != "en":
                 assert t["energy_plan_why_car_declined"] != en, lg

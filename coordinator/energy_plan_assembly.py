@@ -186,10 +186,11 @@ class EnergyPlanAssemblyMixin(_TypedHost):
                 # The car-full question sits BELOW the mode gate in the
                 # collector, so an opted-out charger's taper anchor is
                 # unread — the knobs above stay, they are the opt-in.
-                # (#1611) the WORD, not a bare yes: a refused start that a
-                # 100 % reading then names full changes the card's reason,
-                # so it re-plans (an old saved bool reads as changed once).
-                _full = ((self._plan_car_left_out(cid, power) or False)
+                # (#1611) skip or plan, not the word: "full" and "no power
+                # flowed" both skip, and the word the plan stamped stays
+                # true when the other one joins it. A word-only change
+                # re-planned the night on a restart that drops the level.
+                _full = (bool(self._plan_car_left_out(cid, power))
                          if _night_ok(cid) else False)
                 sig.append((
                     "ev", cid,
