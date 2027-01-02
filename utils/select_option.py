@@ -12,7 +12,9 @@ Every select write SEM makes goes through :func:`listed_option`:
 
 1. a value the select lists is written as it is;
 2. otherwise the ONE listed option whose label (the user's language, then
-   English) or whose own spelling is the same words as the value;
+   English), whose own spelling, or whose device code (#1610, go-e's ``2``
+   for syssi's ``charge``: ``consts/select_codes.py``) is the same words as
+   the value;
 3. otherwise the value is returned unchanged — HA refuses it with its own
    error, which names the options. SEM never guesses between two candidates.
 
@@ -89,6 +91,57 @@ def _labels(hass: Any, entity_id: str, options: List[str]) -> Dict[str, List[str
         return {}
 
 
+def option_codes(platform: Any, keys: Iterable[Any],
+                 options: Iterable[Any]) -> Dict[str, List[str]]:
+    """(#1610) Option → the device codes that name it, for an entity of
+    ``platform`` whose translation key or unique id carries ``keys``.
+
+    Only options the select lists, and only when the keys name ONE entry
+    of ``consts/select_codes.py``; anything else is "no codes"."""
+    from ..consts.select_codes import SELECT_CODES
+    table = SELECT_CODES.get(str(platform or ""))
+    if not table:
+        return {}
+    found = {str(k).casefold() for k in keys if isinstance(k, str)} & set(table)
+    if len(found) != 1:
+        return {}
+    listed = [str(o) for o in options]
+    out: Dict[str, List[str]] = {}
+    for code, spellings in table[found.pop()].items():
+        hits = [o for o in listed if o in spellings]
+        if len(hits) == 1:
+            out.setdefault(hits[0], []).append(code)
+    return out
+
+
+def entry_keys(entry: Any) -> List[str]:
+    """(#1610) The words of an entity's translation key and unique id
+    (syssi: ``frc`` and ``293734-select-frc-frc``). Never the entity id:
+    a person may rename it."""
+    out: List[str] = []
+    for raw in (getattr(entry, "translation_key", None),
+                getattr(entry, "unique_id", None)):
+        if isinstance(raw, str) and raw:
+            out.append(raw.casefold())
+            out.extend(w for w in re.split(r"[-_.]", raw.casefold()) if w)
+    return out
+
+
+def _codes(hass: Any, entity_id: str, options: List[str]) -> Dict[str, List[str]]:
+    """(#1610) :func:`option_codes` for ``entity_id``, by its registry entry.
+
+    A probe like :func:`_labels`: any failure is "no codes"."""
+    try:
+        from homeassistant.helpers import entity_registry as er
+        entry = er.async_get(hass).async_get(entity_id)
+        if entry is None:
+            return {}
+        return option_codes(getattr(entry, "platform", None),
+                            entry_keys(entry), options)
+    except Exception:  # noqa: BLE001 — a probe, never fatal
+        return {}
+
+
 def listed_option(hass: Any, entity_id: Any, wanted: Any) -> Any:
     """The option ``entity_id`` lists for ``wanted`` — see the module doc."""
     if not isinstance(wanted, str) or not wanted or not entity_id:
@@ -103,11 +156,14 @@ def listed_option(hass: Any, entity_id: Any, wanted: Any) -> Any:
     options = [str(o) for o in options]
     if wanted in options:
         return wanted
-    picked = pick_listed(options, wanted, _labels(hass, str(entity_id), options))
+    names = _labels(hass, str(entity_id), options)
+    for option, codes in _codes(hass, str(entity_id), options).items():
+        names = {**names, option: [*names.get(option, []), *codes]}
+    picked = pick_listed(options, wanted, names)
     if picked != wanted:
         log_on_change(
             _LOGGER, f"listed_option:{entity_id}:{wanted}", logging.DEBUG,
-            "%s: '%s' is not an option it lists — it maps to '%s' (#1039)",
+            "%s: '%s' is not an option it lists — it maps to '%s' (#1039, #1610)",
             entity_id, wanted, picked)
     return picked
 

@@ -33,7 +33,7 @@ from homeassistant.helpers import entity_registry
 
 from .consts.devices import (
     REBOOT_DEVICE_CLASS, names_a_charge_pause, names_a_reboot)
-from .utils.select_option import pick_listed
+from .utils.select_option import entry_keys, option_codes, pick_listed
 from .utils.switch_sense import charge_pause_twin, integration_name
 from .utils.own_entity import is_sem_entity  # (#1103)
 from .utils.device_fields import device_only_field
@@ -5384,7 +5384,8 @@ def _discover_goecharger_mqtt(entities: list[RegistryEntry]) -> Dict[str, str]:
 
     HACS: syssi/homeassistant-goecharger-mqtt
     Uses number entities for current control (amp, ama).
-    Start/stop via select entity (frc: 0=neutral, 1=off, 2=on).
+    Start/stop via select entity (frc: 0=neutral, 1=off, 2=on — go-e's
+    numbers; the select lists words, #1610).
 
     (#1577) "Car connected" is the plug, on both go-e integrations: it is
     on for every car state above Idle. The rule took it for the charge by
@@ -5411,11 +5412,17 @@ def _discover_goecharger_mqtt(entities: list[RegistryEntry]) -> Dict[str, str]:
         # Requested current (amp) — primary control
         if eid.startswith("number.") and ("requested_current" in name or eid.endswith("_amp")):
             result["ev_current_control_entity"] = eid
-        # Force state select (frc) — start/stop control
+        # Force state select (frc) — start/stop control. (#1610) go-e's
+        # numbers, 2 "charge" and 1 "don't charge", saved as the option the
+        # select lists: syssi lists words (``charge``), so HA refused "2".
+        # Registry options unknown: the number, mapped when it is written.
         if eid.startswith("select.") and ("frc" in name or "force_state" in name):
             result["ev_charge_mode_entity"] = eid
-            result["ev_charge_mode_start"] = "2"  # force ON
-            result["ev_charge_mode_stop"] = "1"   # force OFF
+            options = _select_options(entry, None)
+            codes = option_codes(getattr(entry, "platform", None),
+                                 entry_keys(entry), options)
+            result["ev_charge_mode_start"] = pick_listed(options, "2", codes)
+            result["ev_charge_mode_stop"] = pick_listed(options, "1", codes)
     total = _goe_total_power(entities)
     if total:
         result["ev_charging_power_sensor"] = total
