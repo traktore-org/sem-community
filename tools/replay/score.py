@@ -4,7 +4,10 @@ Three bills over the same recorded days, the same pack and the same prices:
 
 * ``none`` — no control: the pack only covers the house and takes the sun
   (``battery_sim`` with ``MODEL_BALANCE``).
-* ``sem`` — SEM's real battery decisions (``MODEL_DECISIONS``).
+* ``sem`` — SEM's real battery decisions (``MODEL_DECISIONS``). Made
+  twice: without its price holds (``sem``) and with them (``sem_holds``,
+  the verdicts from ``score_holds.HoldMaker``), so the report shows what
+  the holds save or cost.
 * ``best`` — the pack's hours chosen with the whole stretch known in
   advance (``best_bill``).
 
@@ -14,12 +17,13 @@ end of a stretch at what it saves in the cheapest hour (``end_value_of``).
 
 The days are run under several price shapes (``SHAPES``): the recorded
 prices, two rates, hourly prices. A shape also switches on the settings a
-home on that tariff has (``Shape.settings``).
+home on that tariff has (``Shape.settings``). Which holds are on comes
+from the install's settings.
 
-What this piece does NOT judge yet (said in the report, ``LIMITS``):
+What is NOT judged (said in the report, ``LIMITS``):
 
-* the price holds (house sink, save for the dearest hours): the hour model
-  gives SEM no price verdicts, so SEM runs without them here;
+* the holds read a perfect forecast: the sun and the house use still to
+  come are the recorded hours themselves;
 * the car: its hours stay as recorded, and the pack never feeds it, in
   all three bills;
 * summer, unless the days come from an export of hourly statistics
@@ -33,11 +37,13 @@ Every number is modelled. Run::
 from __future__ import annotations
 
 import argparse
+import inspect
 import json
 import sys
 from dataclasses import dataclass, field, replace
+from datetime import date as _date
 from pathlib import Path
-from typing import Any, Dict, List, Mapping, Optional, Sequence
+from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence
 
 from ...analytics.simulation.balance import one_way
 from ...analytics.simulation.battery_sim import (
@@ -76,8 +82,10 @@ MANUAL_MODES = ("force_charge", "force_discharge", "off")
 DARK_SHARE_OK = 0.15
 
 LIMITS = (
-    "SEM runs without its price holds here (house sink, save for the "
-    "dearest hours)",
+    "SEM's price holds read a perfect forecast: the sun and the house use "
+    "still to come are the recorded hours themselves",
+    "the night charge is planned without the holds",
+    "the export guard and the car's morning window are off",
     "the car's hours stay as recorded; the pack never feeds the car",
     "the days are the ones read: the 10 s corpus holds no summer, an "
     "export of hourly statistics (--statistics) can",
@@ -88,14 +96,23 @@ LIMITS = (
 @dataclass(frozen=True)
 class Shape:
     """A price shape laid over every day. ``import_rate``: 24 prices, or
-    ``None`` for the recorded ones. ``export_rate``: one price, or ``None``
-    for the install's. ``settings``: what a home on this tariff has on."""
+    ``None`` for the recorded ones. ``weekend_rate``: the 24 prices of a
+    Saturday and a Sunday, when they differ. ``export_rate``: one price, or
+    ``None`` for the install's. ``settings``: what a home on this tariff
+    has on."""
 
     name: str
     about: str
     import_rate: Optional[Sequence[float]] = None
     export_rate: Optional[float] = None
     settings: Mapping[str, Any] = field(default_factory=dict)
+    weekend_rate: Optional[Sequence[float]] = None
+
+    def rates_on(self, day: _date) -> Optional[Sequence[float]]:
+        """The 24 prices of ``day``; ``None``: the recorded ones."""
+        if self.weekend_rate is not None and day.weekday() >= 5:
+            return self.weekend_rate
+        return self.import_rate
 
 
 _NIGHT_CHARGE = {"battery_charge_scheduler_enabled": True}
@@ -111,16 +128,25 @@ SHAPES: Dict[str, Shape] = {s.name: s for s in (
                        0.34, 0.31, 0.28, 0.26, 0.25, 0.24, 0.25, 0.27,
                        0.31, 0.36, 0.38, 0.37, 0.34, 0.30, 0.27, 0.25],
           export_rate=0.08, settings=_NIGHT_CHARGE),
+    Shape("weekend", "two rates on working days (0.36 from 07:00 to 20:00, "
+          "else 0.26), 0.26 all weekend; night charge on",
+          import_rate=[0.26] * 7 + [0.36] * 13 + [0.26] * 4,
+          weekend_rate=[0.26] * 24,
+          export_rate=0.08, settings=_NIGHT_CHARGE),
 )}
+
+#: the shapes a run scores when none is named; ``weekend`` is asked for
+DEFAULT_SHAPES = ("recorded", "two_rates", "hourly")
 
 
 def reprice(day: HourlyDay, shape: Shape) -> HourlyDay:
     """``day`` under ``shape``'s prices; the recorded ones when it has none."""
-    if shape.import_rate is None:
+    rates = shape.rates_on(_date.fromisoformat(day.date))
+    if rates is None:
         return day
-    if len(shape.import_rate) != HOURS:
-        raise ValueError(f"{shape.name}: {len(shape.import_rate)} prices")
-    return replace(day, import_rate=[float(p) for p in shape.import_rate])
+    if len(rates) != HOURS:
+        raise ValueError(f"{shape.name}: {len(rates)} prices")
+    return replace(day, import_rate=[float(p) for p in rates])
 
 
 def stretches(days: Sequence[HourlyDay]) -> List[List[HourlyDay]]:
@@ -182,14 +208,43 @@ class StretchScore:
     best: float
     sem_grid_charge_kwh: float
     best_grid_charge_kwh: float
+    #: SEM with its price holds
+    sem_holds: float = 0.0
+    sem_holds_grid_charge_kwh: float = 0.0
+    #: the tariff provider the holds read
+    tariff: str = ""
+
+
+PricesAfter = Callable[[_date], Sequence[float]]
+
+
+def prices_after(shape: Shape) -> Optional[PricesAfter]:
+    """The shape's import prices on a day after a stretch, for the holds;
+    ``None`` for the recorded prices: they end with the stretch."""
+    if shape.import_rate is None:
+        return None
+
+    def _on(day: _date) -> Sequence[float]:
+        return shape.rates_on(day) or ()
+    return _on
 
 
 def score_stretch(days: Sequence[HourlyDay], params: SimParams,
                   cfg: Mapping[str, Any],
-                  step_kwh: float = DEFAULT_STEP_KWH) -> StretchScore:
-    """The three bills of one stretch, the pack's end counted in each."""
+                  step_kwh: float = DEFAULT_STEP_KWH,
+                  prices_after: Optional[PricesAfter] = None) -> StretchScore:
+    """The bills of one stretch, the pack's end counted in each.
+    ``prices_after``: the import prices of a day after the stretch, for the
+    holds (``None``: the last day's again)."""
+    if "verdicts_at" not in inspect.signature(simulate_period).parameters:
+        raise ValueError("this tree's hour model takes no sink verdicts: "
+                         "it is older than the score's price holds")
+    from .score_holds import HoldMaker
     plain = simulate_period(list(days), params, cfg, MODEL_BALANCE).days
     sem = simulate_period(list(days), params, cfg, MODEL_DECISIONS).days
+    maker = HoldMaker(days, plain, params, cfg, prices_after=prices_after)
+    held = simulate_period(list(days), params, cfg, MODEL_DECISIONS,
+                           verdicts_at=maker).days
     eff = one_way(params.roundtrip)
     hours = best_hours(days, plain, params, cfg)
     end_value = end_value_of(hours, eff)
@@ -216,6 +271,16 @@ def score_stretch(days: Sequence[HourlyDay], params: SimParams,
             "best_grid_charge_kwh": round(
                 sum(r.grid_charge for r in part), 2),
             "sem_story": list(sem[i].story),
+            # SEM with its price holds
+            "sem_holds": round(held[i].simulated_cost, 4),
+            "end_kwh_holds": round(held[i].end_kwh, 2),
+            "sem_holds_grid_charge_kwh": round(held[i].grid_charge_kwh, 2),
+            # hours the house verdict kept the pack, by hold
+            "held_hours": dict(maker.held.get(day.date, {})),
+            # what the pack gave the house and the car: without, with holds
+            "discharge_kwh": [
+                round(sem[i].simulated["battery_discharge"], 2),
+                round(held[i].simulated["battery_discharge"], 2)],
         })
     return StretchScore(
         days=rows,
@@ -224,7 +289,11 @@ def score_stretch(days: Sequence[HourlyDay], params: SimParams,
         sem=sum(r.simulated_cost for r in sem) - sem[-1].end_kwh * end_value,
         best=best.cost - best.end_kwh * end_value,
         sem_grid_charge_kwh=sum(r.grid_charge_kwh for r in sem),
-        best_grid_charge_kwh=best.grid_charge_kwh)
+        best_grid_charge_kwh=best.grid_charge_kwh,
+        sem_holds=sum(r.simulated_cost for r in held)
+        - held[-1].end_kwh * end_value,
+        sem_holds_grid_charge_kwh=sum(r.grid_charge_kwh for r in held),
+        tariff=maker.tariff)
 
 
 def score_pct(none: float, sem: float, best: float) -> Optional[float]:
@@ -249,24 +318,37 @@ def score_shape(days: Sequence[HourlyDay], cfg: Mapping[str, Any],
     if shape.export_rate is not None:
         changes["export_rate"] = float(shape.export_rate)
     params = SimParams.from_config(the_cfg, **changes)
-    none = sem = best = 0.0
-    sem_gc = best_gc = 0.0
+    none = sem = best = holds = 0.0
+    sem_gc = best_gc = holds_gc = 0.0
     rows: List[Dict[str, Any]] = []
     per_stretch: List[Dict[str, Any]] = []
+    tariffs: List[str] = []
     runs = stretches([reprice(d, shape) for d in days])
     for run in runs:
-        s = score_stretch(run, params, the_cfg, step_kwh)
+        s = score_stretch(run, params, the_cfg, step_kwh,
+                          prices_after(shape))
         per_stretch.append({
             "from": run[0].date, "to": run[-1].date, "days": len(run),
             "none": round(s.none, 4), "sem": round(s.sem, 4),
-            "best": round(s.best, 4)})
+            "sem_holds": round(s.sem_holds, 4),
+            "best": round(s.best, 4), "tariff": s.tariff})
         none += s.none
         sem += s.sem
+        holds += s.sem_holds
         best += s.best
         sem_gc += s.sem_grid_charge_kwh
+        holds_gc += s.sem_holds_grid_charge_kwh
         best_gc += s.best_grid_charge_kwh
         rows.extend(s.days)
+        if s.tariff not in tariffs:
+            tariffs.append(s.tariff)
     pct = score_pct(none, sem, best)
+    pct_holds = score_pct(none, holds, best)
+    held_hours: Dict[str, int] = {}
+    for row in rows:
+        for kind, n in row["held_hours"].items():
+            held_hours[kind] = held_hours.get(kind, 0) + int(n)
+    from .score_holds import holds_on
     return {
         "shape": shape.name, "about": shape.about,
         "days": len(rows), "stretches": len(runs),
@@ -275,6 +357,15 @@ def score_shape(days: Sequence[HourlyDay], cfg: Mapping[str, Any],
         "score_pct": None if pct is None else round(pct, 1),
         "sem_grid_charge_kwh": round(sem_gc, 1),
         "best_grid_charge_kwh": round(best_gc, 1),
+        # the same with SEM's price holds
+        "sem_holds": round(holds, 2), "got_holds": round(none - holds, 2),
+        "score_pct_holds": None if pct_holds is None else round(pct_holds, 1),
+        "sem_holds_grid_charge_kwh": round(holds_gc, 1),
+        # what the holds save (+) or cost (−)
+        "holds_save": round(sem - holds, 2),
+        "holds_on": holds_on(the_cfg),
+        "held_hours": held_hours,
+        "tariff": tariffs,
         "capacity_kwh": params.capacity_kwh,
         "per_stretch": per_stretch,
         "per_day": rows,
@@ -345,33 +436,61 @@ def load_statistics(fixture: Mapping[str, Any], *,
 
 
 def score(days: Sequence[HourlyDay], cfg: Mapping[str, Any],
-          shapes: Sequence[str] = tuple(SHAPES),
+          shapes: Sequence[str] = DEFAULT_SHAPES,
           step_kwh: float = DEFAULT_STEP_KWH) -> Dict[str, Any]:
     return {"modelled": True, "limits": list(LIMITS),
             "shapes": [score_shape(days, cfg, SHAPES[n], step_kwh)
                        for n in shapes]}
 
 
+def _pct(value: Optional[float]) -> str:
+    return "  n/a" if value is None else f"{value:5.1f}"
+
+
+def _held(hours: Mapping[str, int]) -> str:
+    """Held hours by hold, as words."""
+    return ", ".join(f"{n} h {kind.replace('_', ' ')}"
+                     for kind, n in sorted(hours.items())) or "no hour held"
+
+
 def print_report(rep: Mapping[str, Any], worst: int = 5,
                  out: Any = None) -> None:
     w = (out or sys.stdout).write
-    w("shape       days  none     SEM      best     possible  got      "
-      "score   grid charge SEM / best\n")
+    w("                                           without holds      "
+      "with holds\n")
+    w("shape       days     none     best possible      SEM  score      "
+      "SEM  score  holds save\n")
     for s in rep["shapes"]:
-        pct = "  n/a" if s["score_pct"] is None else f"{s['score_pct']:5.1f}"
         w(f"{s['shape']:<11} {s['days']:>4}  {s['none']:>7.2f}  "
-          f"{s['sem']:>7.2f}  {s['best']:>7.2f}  {s['possible']:>8.2f}  "
-          f"{s['got']:>7.2f}  {pct} %  {s['sem_grid_charge_kwh']:>7.1f} / "
-          f"{s['best_grid_charge_kwh']:.1f} kWh\n")
+          f"{s['best']:>7.2f}  {s['possible']:>7.2f}  {s['sem']:>7.2f}  "
+          f"{_pct(s['score_pct'])}  {s['sem_holds']:>7.2f}  "
+          f"{_pct(s['score_pct_holds'])}  {s['holds_save']:>10.2f}\n")
     for s in rep["shapes"]:
-        rows = sorted(s["per_day"], key=lambda r: r["best"] - r["sem"])
-        w(f"\n{s['shape']}: the days SEM paid most above the best "
-          "(day cost, the pack's end not counted)\n")
+        w(f"\n{s['shape']}: {s['about']}\n")
+        w(f"  tariff the holds read: {'; '.join(s['tariff'])}\n")
+        w(f"  holds on: {', '.join(s['holds_on']) or 'none'}; "
+          f"{_held(s['held_hours'])}\n")
+        w(f"  charge from the grid: without holds "
+          f"{s['sem_grid_charge_kwh']:.1f}, with holds "
+          f"{s['sem_holds_grid_charge_kwh']:.1f}, best "
+          f"{s['best_grid_charge_kwh']:.1f} kWh\n")
+        rows = sorted(s["per_day"], key=lambda r: r["best"] - r["sem_holds"])
+        w("  the days SEM with holds paid most above the best (day cost, "
+          "the pack's end not counted)\n")
         for r in rows[:worst]:
-            w(f"  {r['date']}  none {r['none']:6.2f}  SEM {r['sem']:6.2f}  "
-              f"best {r['best']:6.2f}  grid charge {r['sem_grid_charge_kwh']}"
-              f" / {r['best_grid_charge_kwh']} kWh  "
+            w(f"    {r['date']}  none {r['none']:6.2f}  SEM {r['sem']:6.2f}  "
+              f"with holds {r['sem_holds']:6.2f}  best {r['best']:6.2f}  "
               f"{', '.join(r['tags'])}\n")
+        rows = sorted(s["per_day"],
+                      key=lambda r: -abs(r["sem_holds"] - r["sem"]))
+        rows = [r for r in rows if abs(r["sem_holds"] - r["sem"]) >= 0.005]
+        if rows:
+            w("  the days the holds changed the bill most\n")
+        for r in rows[:worst]:
+            w(f"    {r['date']}  SEM {r['sem']:6.2f}  with holds "
+              f"{r['sem_holds']:6.2f}  ({r['sem_holds'] - r['sem']:+.2f})  "
+              f"{_held(r['held_hours'])}; the pack gave "
+              f"{r['discharge_kwh'][0]} → {r['discharge_kwh'][1]} kWh\n")
     w("\nNot judged here:\n")
     for line in rep["limits"]:
         w(f"  - {line}\n")
@@ -389,7 +508,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     ap.add_argument("--since", help="with --statistics: the first day")
     ap.add_argument("--config", type=Path, required=True,
                     help="the install's SEM settings (JSON)")
-    ap.add_argument("--shapes", default=",".join(SHAPES))
+    ap.add_argument("--shapes", default=",".join(DEFAULT_SHAPES),
+                    help="of: " + ", ".join(SHAPES))
     ap.add_argument("--step", type=float, default=DEFAULT_STEP_KWH)
     ap.add_argument("--worst", type=int, default=5)
     ap.add_argument("--report", type=Path)
