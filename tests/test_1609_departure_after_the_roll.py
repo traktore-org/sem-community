@@ -288,10 +288,10 @@ class TestTheCompare:
 
 def test_the_signature_and_the_collector_share_one_reader():
     from custom_components.solar_energy_management.coordinator.energy_plan_assembly import (
-        EnergyPlanAssemblyMixin as M,
+        EnergyPlanAssemblyMixin as M, plan_ev_departure,
     )
-    assert calls(M._shadow_energy_plan, "_plan_ev_departure")
-    assert calls(M._energy_plan_demand_signature, "_plan_ev_departure")
-    assert calls(M._plan_ev_departure, "departure_for")
+    assert calls(M._shadow_energy_plan, "plan_ev_departure")
+    assert calls(M._energy_plan_demand_signature, "plan_ev_departure")
+    assert calls(plan_ev_departure, "departure_for")
     assert not calls(M._shadow_energy_plan, "departure_for"), (
         "the collector reads the departure through the shared reader only")
