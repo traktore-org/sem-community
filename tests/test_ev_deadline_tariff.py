@@ -83,7 +83,6 @@ def _build_coordinator(config_overrides=None, tariff_on=False, price_level=Price
         "ev_chargers": [charger],
         "ev_max_current": 32,
         "target_peak_limit": 6.0,
-        "ev_ramp_rate_amps": 2,
         "ev_stall_cooldown": 120,
     }
     if config_overrides:

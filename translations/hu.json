@@ -1723,6 +1723,9 @@
     "set_option_no_entry": {
       "message": "Nem található SEM ConfigEntry — először telepítse a SEM-et a Beállítások → Eszközök és szolgáltatások menüpontban."
     },
+    "set_option_setting_gone": {
+      "message": "A SEM-ben már nincs {keys} beállítás. A saját értékét használja. Semmi sem lett elmentve."
+    },
     "load_management_disabled": {
       "message": "A terheléskezelés ki van kapcsolva, így nincs frissítendő lekapcsolási lista. Kapcsolja be a SEM irányítópulton a Rendszer → Terheléskezelés alatt, majd próbálja újra."
     },

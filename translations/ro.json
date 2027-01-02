@@ -1723,6 +1723,9 @@
     "set_option_no_entry": {
       "message": "Nu a fost găsită nicio ConfigEntry SEM — instalați mai întâi SEM din Setări → Dispozitive și servicii."
     },
+    "set_option_setting_gone": {
+      "message": "SEM nu mai are setarea {keys}. Folosește valoarea proprie. Nu s-a salvat nimic."
+    },
     "load_management_disabled": {
       "message": "Gestionarea sarcinilor este oprită, deci nu există o listă de deconectare de actualizat. Porniți-o din Sistem → Gestionarea sarcinilor pe panoul SEM și încercați din nou."
     },

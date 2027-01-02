@@ -479,24 +479,21 @@ class TestSchedulerConfigRework:
         config = SchedulerConfig.from_config({"battery_replan_interval_min": 1})
         assert config.replan_interval_min == 5
 
-    def test_planning_window_clamped(self):
+    def test_the_planning_window_is_nine_hours(self):
+        """(#1528) fixed: a value left in a config is not read."""
+        assert SchedulerConfig.from_config({}).planning_window_hours == 9
         assert SchedulerConfig.from_config(
             {"battery_planning_window_hours": 30}
-        ).planning_window_hours == 24
-        assert SchedulerConfig.from_config(
-            {"battery_planning_window_hours": 0}
-        ).planning_window_hours == 1
+        ).planning_window_hours == 9
 
     def test_custom_values_pass_through(self):
         config = SchedulerConfig.from_config({
             "battery_cycle_cost": 0.067,
             "battery_replan_interval_min": 15,
-            "battery_planning_window_hours": 10,
             "battery_prefer_consecutive_window": False,
         })
         assert config.battery_cycle_cost == pytest.approx(0.067)
         assert config.replan_interval_min == 15
-        assert config.planning_window_hours == 10
         assert config.prefer_consecutive_window is False
 
     def test_cycle_cost_zero_still_allowed(self):

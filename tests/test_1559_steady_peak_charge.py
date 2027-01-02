@@ -84,7 +84,7 @@ def _lm(enabled: bool = True, *, limit_kw=LIMIT_KW, warning_kw=WARNING_KW,
 def _coord(lm):
     coord = coordinator_module.SEMCoordinator.__new__(
         coordinator_module.SEMCoordinator)
-    coord.config = {"peak_hysteresis": HYST_KW}
+    coord.config = {}
     coord._load_manager = lm
     coord._storage = None
     coord._peak_slot_tracker = PeakSlotTracker()
@@ -93,8 +93,7 @@ def _coord(lm):
 
 def _cfg(phases=1, min_a=MIN_A, max_a=MAX_A):
     return {"ev_min_current": min_a, "ev_max_current": max_a,
-            "ev_phases": phases, "ev_voltage": int(VOLT),
-            "peak_hysteresis": HYST_KW}
+            "ev_phases": phases, "ev_voltage": int(VOLT)}
 
 
 def _offer(max_a=MAX_A, phases=1):
@@ -306,8 +305,7 @@ def test_the_what_if_uses_the_same_allowance():
         _allowed_w,
     )
     on = SimParams.from_config({"target_peak_limit": LIMIT_KW,
-                                "load_management_enabled": True,
-                                "peak_hysteresis": HYST_KW})
+                                "load_management_enabled": True})
     assert _allowed_w(on) == pytest.approx((LIMIT_KW - HYST_KW) * 1000.0)
     off = SimParams.from_config({"target_peak_limit": LIMIT_KW})
     assert _allowed_w(off) == pytest.approx(LIMIT_KW * 1000.0)

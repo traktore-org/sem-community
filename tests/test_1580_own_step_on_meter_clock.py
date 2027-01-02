@@ -62,7 +62,7 @@ HOUSE_W = 1300.0
 ALLOWED_W = 3200.0     # 3.4 kW less the 0.2 kW hysteresis: the shed line
 CYCLE_S = 10.0
 CFG = {"ev_min_current": 6, "ev_max_current": 13, "ev_phases": 1,
-       "ev_voltage": int(VOLT), "peak_hysteresis": 0.2}
+       "ev_voltage": int(VOLT)}
 
 
 class _Adapter:

@@ -77,6 +77,9 @@ _NUMERIC_DOMAINS = ("number", "input_number")
 _SELECT_DOMAINS = ("select", "input_select")
 _SLOT_KEYS = ("time", "soc", "charge")
 _DEFAULT_VOLTAGE_MAX_AGE_S = 30.0
+#: (#1528) How old the saved copy of the inverter's own settings may be
+#: before SEM does not put it back. Fixed.
+SNAPSHOT_MAX_AGE_S = 300.0
 _MIN_BATTERY_VOLTAGE_V = 40.0
 _DEFAULT_PROGRAM_COUNT = 6
 
@@ -229,9 +232,9 @@ class DeyeBatteryAdapter(BatteryControlAdapter):
         self._config_entry_id = self._clean_string(config.get("config_entry_id"))
         self._battery_id = self._clean_string(config.get("battery_id"))
         self._snapshot_store = config.get("deye_snapshot_store")
-        self._snapshot_max_age_s = self._finite_gt0(
-            config.get("deye_snapshot_max_age_s", 300),
-        )
+        # (#1528) fixed: how old the saved copy of the inverter's own
+        # settings may be
+        self._snapshot_max_age_s = SNAPSHOT_MAX_AGE_S
         # Only exact booleans can open write gates.  In particular, strings
         # such as "false" must never become truthy actuation permissions.
         self._observer_mode = config.get("deye_observer_mode", True) is not False
@@ -1024,8 +1027,6 @@ class DeyeBatteryAdapter(BatteryControlAdapter):
         if snapshot.created_at > now_ts:
             return False, "snapshot timestamp is in the future"
         if require_fresh:
-            if self._snapshot_max_age_s is None:
-                return False, "snapshot max age must be finite and > 0"
             if now_ts - snapshot.created_at > self._snapshot_max_age_s:
                 return False, "snapshot is stale"
         if (

@@ -389,7 +389,8 @@ class _Limit(LoadManagementCoordinator):
                                    DEFAULT_WARNING_PEAK_LEVEL),
             _emergency_level=cfg.get("emergency_peak_level",
                                      DEFAULT_EMERGENCY_PEAK_LEVEL),
-            _hysteresis=cfg.get("peak_hysteresis", DEFAULT_PEAK_HYSTERESIS),
+            # (#1528) SEM's own margin: no setting holds one any more
+            _hysteresis=DEFAULT_PEAK_HYSTERESIS,
             # "no limit" in the settings is no limit here, as live
             _peak_unlimited=bool(cfg.get("peak_limit_unlimited",
                                          DEFAULT_PEAK_LIMIT_UNLIMITED)),

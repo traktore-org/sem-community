@@ -363,8 +363,6 @@ SCOPE_CASES = [
      "snapshot was not created before first write"),
     (lambda s, a, c: (setattr(a, "_config_entry_id", ""), s)[1],
      "config entry and battery scope are required"),
-    (lambda s, a, c: (setattr(a, "_snapshot_max_age_s", None), s)[1],
-     "snapshot max age must be finite and > 0"),
     (lambda s, a, c: (c["deye_program_groups"].pop(), s)[1],
      "snapshot requires six complete program slots"),
 ]

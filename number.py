@@ -191,7 +191,7 @@ NUMBER_TYPES = [
     # EV Charging Parameters — global night_initial_current + minimum_current
     # removed as per-charger duplicates (#255). ev_stall_cooldown removed
     # (dead: the entity value was never read; the stall detector uses a
-    # hardcoded grace + ev_max_reenable_attempts).
+    # fixed grace and a fixed three tries).
     # Surplus stability delays (#461) — hysteresis enable/disable timers
     # enforced by coordinator/charge_stability.py. Global: contactor-wear
     # protection policy, not a per-charger hardware property.

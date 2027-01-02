@@ -164,7 +164,6 @@ def lm780(mock_hass):
         "target_peak_limit": 5.0,
         "warning_peak_level": 4.5,
         "emergency_peak_level": 6.0,
-        "peak_hysteresis": 0.3,
     }
     with patch(
         "custom_components.solar_energy_management.features.load_management.LoadDeviceDiscovery"

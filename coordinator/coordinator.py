@@ -70,6 +70,7 @@ from .external_control import (
 )
 
 from ..consts.core import CAPABILITY_MISS_CONFIRM_READS, CAPABILITY_MISS_HOLD_S
+from ..consts.core import EV_MIN_BLOCK_S
 from ..consts.core import CONF_INTRADAY_FORECAST, DEFAULT_INTRADAY_FORECAST
 from ..consts.core import (DEFAULT_BATTERY_BUFFER_SOC,
                            DEFAULT_TARGET_PEAK_LIMIT,
@@ -470,14 +471,6 @@ def _thin_sun_sun_mean(host: Any, cid: str, now: datetime) -> Optional[float]:
     return _window_mean(rec.get("sun") if rec else None, now, NO_SUN_GRACE_S)
 
 
-def _thin_sun_min_block_s(host: Any) -> float:
-    try:
-        cfg = getattr(host, "config", None) or {}
-        return max(0.0, float(cfg.get("ev_min_block_minutes", 15)) * 60.0)
-    except (TypeError, ValueError, AttributeError):
-        return 900.0
-
-
 def _spare_sun_of(view: Any) -> Optional[float]:
     """(#1411) The spare sun the decision saw, for the session's no-sun
     clock; None when it cannot be read (then the clock is left alone)."""
@@ -587,7 +580,7 @@ def _note_thin_sun(host: Any, cid: str, decision: Any,
             sessions.pop(key, None)
             return
         now = dt_util.now()
-        block_s = _thin_sun_min_block_s(host)
+        block_s = float(EV_MIN_BLOCK_S)
         if thin:
             if rec is None:
                 rec = sessions[key] = {"started": now}
@@ -1791,16 +1784,12 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
                 "ev_enable_delay_seconds", DEFAULT_ENABLE_DELAY_S),
             "disable_delay_s": self.config.get(
                 "ev_disable_delay_seconds", DEFAULT_DISABLE_DELAY_S),
-            "smooth_window": self.config.get(
-                "ev_surplus_smooth_window", DEFAULT_SMOOTH_WINDOW),
-            "min_change_amps": self.config.get(
-                "ev_min_change_amps", DEFAULT_MIN_CHANGE_AMPS),
-            "min_change_interval_s": self.config.get(
-                "ev_min_change_interval_sec", DEFAULT_MIN_CHANGE_INTERVAL_S),
-            "ramp_amps": self.config.get(
-                "ev_ramp_rate_amps", DEFAULT_RAMP_AMPS),
-            "deep_deficit_grace_s": self.config.get(
-                "ev_deep_deficit_grace_sec", DEFAULT_DEEP_DEFICIT_GRACE_S),
+            # (#1528) fixed: no home sets these five any more
+            "smooth_window": DEFAULT_SMOOTH_WINDOW,
+            "min_change_amps": DEFAULT_MIN_CHANGE_AMPS,
+            "min_change_interval_s": DEFAULT_MIN_CHANGE_INTERVAL_S,
+            "ramp_amps": DEFAULT_RAMP_AMPS,
+            "deep_deficit_grace_s": DEFAULT_DEEP_DEFICIT_GRACE_S,
         }
 
     def primary_charger_id(self) -> str:
@@ -9924,7 +9913,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
             grid_now, grid_near, _gend = _thin_sun_block_state(
                 getattr(self, "_energy_plan_shadow", None), cid, now,
                 grid=True)
-            block_s = _thin_sun_min_block_s(self)
+            block_s = float(EV_MIN_BLOCK_S)
             import_now = tariff_price_at(prov, now)
             cheapest = refs.cheapest_after(now)
             # the share of the last five minutes in which a price was
@@ -14315,8 +14304,7 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
         from .peak_guard import below_shed_trigger_w
         hyst = getattr(lm, "_hysteresis", None)
         if hyst is None:
-            hyst = (getattr(self, "config", None) or {}).get(
-                "peak_hysteresis", DEFAULT_PEAK_HYSTERESIS)
+            hyst = DEFAULT_PEAK_HYSTERESIS
         try:
             hyst_kw = float(hyst or 0.0)
         except (TypeError, ValueError):

@@ -1723,6 +1723,9 @@
     "set_option_no_entry": {
       "message": "Nessuna ConfigEntry SEM trovata — installa prima SEM da Impostazioni → Dispositivi e servizi."
     },
+    "set_option_setting_gone": {
+      "message": "SEM non ha più l'impostazione {keys}. Usa il proprio valore. Non è stato salvato nulla."
+    },
     "load_management_disabled": {
       "message": "La gestione dei carichi è disattivata, quindi non c'è alcun elenco di distacco da aggiornare. Attivala in Sistema → Gestione carichi nella dashboard SEM e riprova."
     },

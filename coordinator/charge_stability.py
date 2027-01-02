@@ -14,17 +14,15 @@ ended the session itself.
 This module reintroduces the full layer as a stateful filter between
 ``decide()`` and ``actuate()``:
 
-* **Layer 1 — median smoothing** (``ev_surplus_smooth_window``,
-  default 5 cycles): the per-cycle target current stream is
+* **Layer 1 — median smoothing** (5 cycles, fixed since #1528): the per-cycle target current stream is
   median-filtered BEFORE any start/stop logic, so a single-cycle
   inverter flicker (Huawei observed 8 kW → 0 W → 8 kW) never becomes
   a decision at all.
-* **Layer 2 — delta guard** (``ev_min_change_amps``, default 2 A):
+* **Layer 2 — delta guard** (2 A, fixed):
   sub-threshold changes keep the previous setpoint.
-* **Layer 3 — time debounce** (``ev_min_change_interval_sec``,
-  default 30 s): at most one setpoint CHANGE per window. (Layer 5,
+* **Layer 3 — time debounce** (30 s, fixed): at most one setpoint CHANGE per window. (Layer 5,
   the heartbeat re-send, lives in ``devices.base._set_current`` #392.)
-* **Ramp limit** (``ev_ramp_rate_amps``, default 2 A): mid-session
+* **Ramp limit** (2 A, fixed): mid-session
   adjustments move at most ±ramp per change; a session cold-starts at
   minimum current (the 2026-05-31 PROD grid-overshoot fix) and climbs.
 * **Enable delay** (``ev_enable_delay_seconds``, default 60 s): a
@@ -974,7 +972,7 @@ class ChargeStability:
                     self._peak_wait.discard(cid)   # (#1069) running again
                 # First real draw of a SEM-initiated start → adopt the latch
                 # current as the steady hold and anchor the debounce clock so
-                # the existing ``ev_min_change_interval_sec`` holds it for a
+                # the debounce (30 s) holds it for a
                 # full interval before ``_adjust`` eases toward the target.
                 if cid in self._start_since:
                     self._start_since.pop(cid, None)

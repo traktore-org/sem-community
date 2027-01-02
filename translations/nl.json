@@ -1723,6 +1723,9 @@
     "set_option_no_entry": {
       "message": "Geen SEM ConfigEntry gevonden — installeer SEM eerst via Instellingen → Apparaten en diensten."
     },
+    "set_option_setting_gone": {
+      "message": "SEM heeft de instelling {keys} niet meer. Het gebruikt zijn eigen waarde. Er is niets opgeslagen."
+    },
     "load_management_disabled": {
       "message": "Lastbeheer staat uit, dus er is geen afschakellijst om bij te werken. Zet het aan via Systeem → Lastbeheer op het SEM-dashboard en probeer het opnieuw."
     },

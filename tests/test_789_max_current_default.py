@@ -69,7 +69,6 @@ def _coordinator(fleet=None, charger=None):
         "ev_chargers": [cfg],
         "ev_phases": 1,
         "target_peak_limit": 6.0,
-        "daily_home_consumption_estimate": 18.0,
     }
     coord.config.update(fleet or {})
     coord._load_manager = None

@@ -360,7 +360,7 @@ class TestNoFlapping:
         note(host, "a", off)
         assert coord_mod._thin_sun_started(host, "a") is None
 
-    def test_the_minimum_block_is_the_chargers_own_setting(self, monkeypatch):
+    def test_the_minimum_block_is_fifteen_minutes(self, monkeypatch):
         from custom_components.solar_energy_management.coordinator import (
             coordinator as coord_mod,
         )
@@ -374,7 +374,7 @@ class TestNoFlapping:
         fake = _fake_self()
         fake._tariff_optimized_for = lambda cfg: True
         fake._export_price_known = lambda: True
-        fake.config["ev_min_block_minutes"] = 20
+        fake.config["ev_min_block_minutes"] = 20     # (#1528) not read any more
         fake._thin_sun_refs = {"ev_charger": refs_from_ledger(
             _day([1500, 0, 0, 0]), deadline=_t(23, 59), min_w=MIN_W,
             max_w=11000.0)}
@@ -383,7 +383,7 @@ class TestNoFlapping:
         t = SEMCoordinator._thin_sun_for(
             fake, "ev_charger", fake.config["ev_chargers"][0])
         assert t.session_s == pytest.approx(240.0)
-        assert t.min_block_s == pytest.approx(1200.0)
+        assert t.min_block_s == pytest.approx(900.0)
         fake._thin_sun_sessions = {}
         assert SEMCoordinator._thin_sun_for(
             fake, "ev_charger", fake.config["ev_chargers"][0]).session_s is None

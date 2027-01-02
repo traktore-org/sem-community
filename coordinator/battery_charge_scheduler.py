@@ -294,18 +294,15 @@ class SchedulerConfig:
             # also survives string-shaped storage ("21.0"), which a bare
             # int() would re-crash on with ValueError.
             trigger_hour=int(float(config.get("battery_precharge_trigger_hour", 21))),
-            trigger_minute=int(float(config.get("battery_precharge_trigger_minute", 0))),
             replan_interval_min=max(5, int(config.get("battery_replan_interval_min", 30))),
-            planning_window_hours=max(1, min(24, int(config.get("battery_planning_window_hours", 9)))),
             day_charge_enabled=bool(config.get("battery_day_cheap_charge", False)),
             prefer_consecutive_window=config.get("battery_prefer_consecutive_window", True),
             min_deficit_kwh=config.get("battery_min_deficit_kwh", 2.0),
-            forecast_confidence=config.get("battery_forecast_confidence", 0.8),
             max_target_soc=config.get("battery_max_target_soc", 95.0),
             forecast_fallback_soc=config.get("battery_forecast_fallback_soc", 70.0),
             pessimism_weight=config.get("battery_pessimism_weight", 0.3),
-            replan_soc_deviation_pct=config.get("battery_replan_soc_deviation", 5.0),
-            replan_on_ev_change=config.get("battery_replan_on_ev_change", True),
+            # (#1528) the start minute, the planning window, the forecast
+            # share and the two re-plan rules are fixed: the values above.
             force_charge_on_negative_price=config.get("battery_force_charge_negative_price", True),
             arbitrage_enabled=config.get("battery_grid_arbitrage_enabled", False),
             # (#932 audit / the spendable_budget lesson) ``config.get(key,

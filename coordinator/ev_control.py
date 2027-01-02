@@ -119,6 +119,11 @@ def amps_from_headroom(
 # (#804) Completed switches the measurement contradicted before a manual
 # target is declared not-taking and left alone (until it changes or the car
 # is replugged). Bounds a stop/start cycle a non-switching box would cause.
+#: (#1528) The guess of a home's use per day, for a home with no month of
+#: its own readings yet. Fixed.
+DAILY_HOME_GUESS_KWH = 18.0
+#: (#1528) How often SEM starts a car again that takes no power. Fixed.
+MAX_REENABLE_ATTEMPTS = 3
 PHASE_NOT_TAKING_AFTER = 2
 
 # (#1381 D29) A phase switch that did not go out is not re-sent every cycle.
@@ -1135,7 +1140,7 @@ class EVControlMixin(_TypedHost):
         hours = getattr(energy, "monthly_hours", 0.0) if energy is not None else 0.0
         if hours >= MIN_MONTH_HOURS and getattr(energy, "monthly_home", 0) > 0:
             return max(0.0, energy.monthly_home / hours * 1000.0)
-        return max(0.0, self.config.get("daily_home_consumption_estimate", 18.0) / 24.0 * 1000.0)
+        return DAILY_HOME_GUESS_KWH / 24.0 * 1000.0
 
     async def _maybe_warn_unreachable_deadline(
         self, cid: str, charger_cfg: dict[str, Any], plan: NightChargePlan,
@@ -1283,8 +1288,7 @@ class EVControlMixin(_TypedHost):
                           else min(peak_w, cap * 1000.0))
         # (#1559) the one subtraction, shared with the live slot allowance
         from .peak_guard import below_shed_trigger_w
-        return below_shed_trigger_w(peak_w, float(self.config.get(
-            "peak_hysteresis", DEFAULT_PEAK_HYSTERESIS) or 0.0))
+        return below_shed_trigger_w(peak_w, float(DEFAULT_PEAK_HYSTERESIS))
 
     def _peak_limit_unlimited(self) -> bool:
         """True when this install declared it has no grid ceiling (#716).
@@ -1491,7 +1495,7 @@ class EVControlMixin(_TypedHost):
                 return False
             if dt_util.now().timestamp() - self._ev_stalled_since > 30:
                 self._ev_stalled_since = None
-                max_attempts = int(self.config.get("ev_max_reenable_attempts", 3))
+                max_attempts = MAX_REENABLE_ATTEMPTS
                 self._ev_reenable_attempts: int
                 self._ev_reenable_attempts = getattr(self, "_ev_reenable_attempts", 0) + 1
                 if self._ev_reenable_attempts > max_attempts:

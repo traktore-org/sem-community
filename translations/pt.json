@@ -1723,6 +1723,9 @@
     "set_option_no_entry": {
       "message": "Não foi encontrada nenhuma ConfigEntry do SEM — instale primeiro o SEM em Definições → Dispositivos e serviços."
     },
+    "set_option_setting_gone": {
+      "message": "O SEM já não tem a definição {keys}. Usa o seu próprio valor. Nada foi guardado."
+    },
     "load_management_disabled": {
       "message": "A gestão de cargas está desligada, por isso não há lista de corte para atualizar. Ligue-a em Sistema → Gestão de cargas no painel SEM e tente novamente."
     },

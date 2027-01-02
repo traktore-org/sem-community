@@ -1723,6 +1723,9 @@
     "set_option_no_entry": {
       "message": "No SEM ConfigEntry found — install SEM via Settings → Devices & Services first."
     },
+    "set_option_setting_gone": {
+      "message": "SEM has no setting {keys} any more. It uses its own value. Nothing was saved."
+    },
     "load_management_disabled": {
       "message": "Load management is switched off, so there is no shed device list to update. Turn it on under System → Load management on the SEM dashboard, then try again."
     },

@@ -2,6 +2,8 @@
 
 Internal note, not user documentation. Made on 22.12.2026 from branch `feature/1528-fewer-settings`. It is evidence for a later decision; nothing is changed by this list.
 
+**2.5.0 (#1528):** the 16 rows of group C with "no surface" are gone from the code: SEM uses the default named here. `going_away.REMOVED_SETTINGS` names them. The rows stay as the record.
+
 A tuning setting is a number or flag that changes how SEM decides: a delay, a threshold, a margin, a weight. Settings that name an entity, that say what the home wants (a mode, a target, a price, a time) or that state a hardware size are not in this list.
 
 How to read the columns:

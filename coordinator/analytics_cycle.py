@@ -1447,7 +1447,8 @@ class AnalyticsCycleMixin(_TypedHost):
                 self, cast(Any, self.config.get("battery_reserve_soc"))),
             # Absences pass through; spendable_budget names what silence
             # means, in one place, for all three tunables.
-            pessimism=cast(Any, self.config.get("forecast_pessimism")),
+            # (#1528) no hand-set margin any more: SEM works it out
+            pessimism=cast(Any, None),
             discharge_efficiency=cast(Any, self.config.get("battery_discharge_efficiency")),
             # (Build 0) measured trust on the refill relaxes the default
             # pessimism to 1.0 — the p20 measurement does that job now.

@@ -39,13 +39,13 @@ def _host(peak_w, config=None):
 @pytest.mark.unit
 class TestPlanningPeak:
     def test_hysteresis_is_subtracted(self):
-        host = _host(5000.0, {"peak_hysteresis": 0.2})
+        # DEFAULT_PEAK_HYSTERESIS is 0.2 kW (consts/core.py), fixed (#1528)
+        host = _host(5000.0, {})
         assert EVControlMixin._planning_peak_w(host) == pytest.approx(4800.0)
 
-    def test_default_hysteresis_applies_when_unset(self):
-        # DEFAULT_PEAK_HYSTERESIS is 0.2 kW (consts/core.py) — the same
-        # default the ledger block used.
-        host = _host(5000.0, {})
+    def test_a_stored_hysteresis_is_not_read(self):
+        # (#1528) the setting is gone: a value left in a config changes nothing
+        host = _host(5000.0, {"peak_hysteresis": 0.9})
         assert EVControlMixin._planning_peak_w(host) == pytest.approx(4800.0)
 
     def test_unlimited_passes_through(self):
@@ -57,7 +57,7 @@ class TestPlanningPeak:
         assert EVControlMixin._planning_peak_w(host) == 0.0
 
     def test_tiny_cap_clamps_at_one_watt_never_zero(self):
-        host = _host(100.0, {"peak_hysteresis": 0.5})
+        host = _host(100.0, {})
         assert EVControlMixin._planning_peak_w(host) == 1.0
 
 

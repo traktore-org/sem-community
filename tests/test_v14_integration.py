@@ -715,14 +715,14 @@ class TestEVFalseStallGuard:
 
     def test_first_attempts_reenable(self):
         """First few confirmed stalls return True (genuine self-heal)."""
-        coord = MockCoordinator({"ev_max_reenable_attempts": 3})
+        coord = MockCoordinator({})
         coord._ev_device = make_stall_charger()
         assert confirm_stall(coord, self._power()) is True
         assert coord._ev_reenable_attempts == 1
 
     def test_gives_up_after_max_attempts(self):
         """After max attempts the car is deemed full → stop re-enabling."""
-        coord = MockCoordinator({"ev_max_reenable_attempts": 3})
+        coord = MockCoordinator({})
         coord._ev_device = make_stall_charger()
         power = self._power()
         results = [confirm_stall(coord, power) for _ in range(5)]
@@ -734,7 +734,7 @@ class TestEVFalseStallGuard:
 
     def test_stays_quiet_once_refused(self):
         """Once refused, further calls short-circuit to False (no spam)."""
-        coord = MockCoordinator({"ev_max_reenable_attempts": 2})
+        coord = MockCoordinator({})
         coord._ev_device = make_stall_charger()
         power = self._power()
         for _ in range(4):
@@ -745,7 +745,7 @@ class TestEVFalseStallGuard:
 
     def test_resets_when_car_draws_power(self):
         """Car starts drawing → latch + counter clear → self-heal re-armed."""
-        coord = MockCoordinator({"ev_max_reenable_attempts": 2})
+        coord = MockCoordinator({})
         coord._ev_device = make_stall_charger()
         power = self._power()
         for _ in range(4):
@@ -760,7 +760,7 @@ class TestEVFalseStallGuard:
 
     def test_resets_when_car_unplugged(self):
         """Unplug clears the latch so a new session starts fresh."""
-        coord = MockCoordinator({"ev_max_reenable_attempts": 2})
+        coord = MockCoordinator({})
         coord._ev_device = make_stall_charger()
         for _ in range(4):
             confirm_stall(coord, self._power())

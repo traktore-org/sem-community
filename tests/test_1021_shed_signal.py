@@ -496,17 +496,15 @@ class TestThePlanningFallbackKeepsTheCap:
         return host
 
     def test_the_cap_holds_when_the_normal_path_raises(self):
-        h = self._broken(_ev_host({"target_peak_limit": 8.0,
-                                   "peak_hysteresis": 0.2}, _ON))
+        h = self._broken(_ev_host({"target_peak_limit": 8.0}, _ON))
         assert h._planning_peak_w() == 4200.0 - 200.0
 
     def test_the_cap_holds_with_no_saved_limit(self):
-        h = self._broken(_ev_host({"peak_hysteresis": 0.2}, _ON))
+        h = self._broken(_ev_host({}, _ON))
         assert h._planning_peak_w() == 4200.0 - 200.0
 
     def test_without_a_relay_the_fallback_is_the_saved_limit(self):
-        h = self._broken(_ev_host({"target_peak_limit": 8.0,
-                                   "peak_hysteresis": 0.2}))
+        h = self._broken(_ev_host({"target_peak_limit": 8.0}))
         assert h._planning_peak_w() == 8000.0 - 200.0
 
 

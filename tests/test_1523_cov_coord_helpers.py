@@ -117,13 +117,6 @@ def test_a_window_nobody_can_read_has_no_mean():
     assert cm._window_mean(full, now, 180.0) == (300.0 + 100.0) / 3
 
 
-def test_a_bad_minimum_block_setting_falls_back_to_15_minutes():
-    host = SimpleNamespace(config={"ev_min_block_minutes": "a while"})
-    assert cm._thin_sun_min_block_s(host) == 900.0
-    host.config["ev_min_block_minutes"] = 20
-    assert cm._thin_sun_min_block_s(host) == 1200.0
-
-
 def test_spare_sun_of_a_view_that_cannot_be_read_is_unknown_not_zero():
     assert cm._spare_sun_of(object()) is None
 

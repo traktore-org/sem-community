@@ -60,13 +60,12 @@ def test_692_install_flow_data_is_enough():
     Before the fix this enforced the 5.0 kW DEFAULT and silently ignored
     the user's 6.0."""
     lm = _lm(data={"target_peak_limit": 6.0, "warning_peak_level": 5.5,
-                   "emergency_peak_level": 7.0, "peak_hysteresis": 0.4,
-                   "load_management_enabled": True},
+                   "emergency_peak_level": 7.0, "load_management_enabled": True},
              options={})
     assert lm._target_peak_limit == 6.0
     assert lm._warning_level == 5.5
     assert lm._emergency_level == 7.0
-    assert lm._hysteresis == 0.4
+    assert lm._hysteresis == 0.2      # (#1528) fixed, not from the install data
     assert lm._enabled is True
 
 

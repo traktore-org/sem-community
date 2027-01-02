@@ -1723,6 +1723,9 @@
     "set_option_no_entry": {
       "message": "SEM ConfigEntry -merkintää ei löytynyt — asenna SEM ensin kohdasta Asetukset → Laitteet ja palvelut."
     },
+    "set_option_setting_gone": {
+      "message": "SEM:ssä ei enää ole asetusta {keys}. Se käyttää omaa arvoaan. Mitään ei tallennettu."
+    },
     "load_management_disabled": {
       "message": "Kuormanhallinta on pois päältä, joten päivitettävää irtikytkentälistaa ei ole. Kytke se päälle SEM-kojelaudan kohdasta Järjestelmä → Kuormanhallinta ja yritä uudelleen."
     },

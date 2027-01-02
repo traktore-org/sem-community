@@ -210,7 +210,7 @@ class SimParams:
                                   or 5000.0),
             roundtrip=float(cfg.get("battery_roundtrip_efficiency") or 0.92),
             shed_hysteresis_kw=(
-                float(cfg.get("peak_hysteresis", DEFAULT_PEAK_HYSTERESIS) or 0.0)
+                float(DEFAULT_PEAK_HYSTERESIS)
                 if cfg.get("load_management_enabled",
                            DEFAULT_LOAD_MANAGEMENT_ENABLED) else None),
         )

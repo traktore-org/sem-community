@@ -249,7 +249,6 @@ def shedder(mock_hass):
         "target_peak_limit": 5.0,
         "warning_peak_level": 4.5,
         "emergency_peak_level": 6.0,
-        "peak_hysteresis": 0.3,
     }
     entry.entry_id = "test_entry"
     with patch(f"{_LM}.LoadDeviceDiscovery") as discovery, patch(f"{_LM}.Store"):

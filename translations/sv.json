@@ -1723,6 +1723,9 @@
     "set_option_no_entry": {
       "message": "Ingen SEM ConfigEntry hittades — installera SEM via Inställningar → Enheter och tjänster först."
     },
+    "set_option_setting_gone": {
+      "message": "SEM har inte längre inställningen {keys}. Det använder sitt eget värde. Inget sparades."
+    },
     "load_management_disabled": {
       "message": "Lasthantering är avstängd, så det finns ingen frånkopplingslista att uppdatera. Slå på den under System → Lasthantering på SEM-panelen och försök igen."
     },

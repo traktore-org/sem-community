@@ -29,8 +29,8 @@ def _coordinator(fleet=None, charger=None):
     """A coordinator whose night plan depends only on the config under test.
 
     No predictor and no energy object, so ``_expected_night_home_w`` falls
-    through to ``daily_home_consumption_estimate / 24`` — 18 kWh/day = 750 W,
-    a fixed, stated number rather than a learned one.
+    through to the fixed guess of 18 kWh a day — 750 W, a stated number
+    rather than a learned one.
     """
     with patch.object(SEMCoordinator, "__init__", return_value=None):
         coord = SEMCoordinator.__new__(SEMCoordinator)
@@ -45,7 +45,6 @@ def _coordinator(fleet=None, charger=None):
         "ev_max_current": 32,
         "ev_phases": 1,          # single-phase, as on the reporter's install
         "target_peak_limit": 6.0,
-        "daily_home_consumption_estimate": 18.0,
     }
     coord.config.update(fleet or {})
 

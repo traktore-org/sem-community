@@ -1723,6 +1723,9 @@
     "set_option_no_entry": {
       "message": "No se ha encontrado ninguna ConfigEntry de SEM — instale SEM primero desde Ajustes → Dispositivos y servicios."
     },
+    "set_option_setting_gone": {
+      "message": "SEM ya no tiene el ajuste {keys}. Usa su propio valor. No se guardó nada."
+    },
     "load_management_disabled": {
       "message": "La gestión de cargas está desactivada, así que no hay lista de desconexión que actualizar. Actívala en Sistema → Gestión de cargas en el panel de SEM e inténtalo de nuevo."
     },

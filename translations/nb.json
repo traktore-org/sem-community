@@ -1723,6 +1723,9 @@
     "set_option_no_entry": {
       "message": "Ingen SEM ConfigEntry funnet — installer SEM via Innstillinger → Enheter og tjenester først."
     },
+    "set_option_setting_gone": {
+      "message": "SEM har ikke lenger innstillingen {keys}. Det bruker sin egen verdi. Ingenting ble lagret."
+    },
     "load_management_disabled": {
       "message": "Laststyring er slått av, så det finnes ingen utkoblingsliste å oppdatere. Slå den på under System → Laststyring på SEM-dashbordet, og prøv igjen."
     },

@@ -45,7 +45,7 @@ PN = "homeassistant.components.persistent_notification"
 
 @pytest.fixture
 def lm(mock_hass):
-    """A shedder with a 5 kW target, 0.3 kW hysteresis (aim 4.7 kW), 6 kW
+    """A shedder with a 5 kW target, 0.2 kW hysteresis (aim 4.8 kW), 6 kW
     emergency level — the forum reporter's ladder."""
     entry = MagicMock()
     entry.options = {
@@ -53,7 +53,6 @@ def lm(mock_hass):
         "target_peak_limit": 5.0,
         "warning_peak_level": 4.5,
         "emergency_peak_level": 6.0,
-        "peak_hysteresis": 0.3,
     }
     entry.entry_id = "test_entry"
     with patch(f"{LM}.LoadDeviceDiscovery") as MockDiscovery, patch(f"{LM}.Store"):
@@ -141,12 +140,12 @@ async def test_holds_when_the_meter_is_already_under_the_aim(lm, state, avg_kw):
 
 @pytest.mark.asyncio
 async def test_progressive_need_is_read_from_the_meter(lm):
-    """avg 5.5 kW used to mean 'need 0.8 kW'. The meter says 7.0 kW → the
-    need is 2.3 kW, and the telemetry says so."""
+    """avg 5.5 kW used to mean 'need 0.7 kW'. The meter says 7.0 kW → the
+    need is 2.2 kW, and the telemetry says so."""
     _load(lm, "pool_pump", priority=9, power_w=2000)
     await _pass(lm, LoadManagementState.SHEDDING, avg_kw=5.5, import_w=7000)
     data = lm.get_load_management_data()
-    assert data["shed_need_w"] == pytest.approx(2300)
+    assert data["shed_need_w"] == pytest.approx(2200)
     assert lm._devices_shed == ["pool_pump"]
 
 
@@ -157,7 +156,7 @@ async def test_progressive_need_is_read_from_the_meter(lm):
 
 @pytest.mark.asyncio
 async def test_emergency_sheds_only_what_the_need_requires(lm):
-    """8 kW at the meter, aim 4.7 → need 3.3 kW. The two highest-priority
+    """8 kW at the meter, aim 4.8 → need 3.2 kW. The two highest-priority
     loads cover it (3.5 kW); the third stays on. EMERGENCY may throw several
     switches in one pass — it is bounded by the need, not by a timer."""
     _load(lm, "pool_pump", priority=9, power_w=2000)
@@ -619,7 +618,7 @@ class TestTheVerdictReachesTheSensor:
 
         assert published["shed_path"] == "futile"
         assert published["shed_futile"] is True
-        assert published["shed_need_w"] == pytest.approx(9000 - 4700)
+        assert published["shed_need_w"] == pytest.approx(9000 - 4800)
         assert published["shed_sheddable_w"] == pytest.approx(3500)
         assert published["uncontrolled_w"] == pytest.approx(5500)
         # #433's telemetry rides the same copy. ``_pass`` enters below the

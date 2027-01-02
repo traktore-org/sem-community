@@ -1723,6 +1723,9 @@
     "set_option_no_entry": {
       "message": "Nebyl nalezen žádný ConfigEntry SEM — nejprve nainstalujte SEM přes Nastavení → Zařízení a služby."
     },
+    "set_option_setting_gone": {
+      "message": "SEM už nemá nastavení {keys}. Používá vlastní hodnotu. Nic nebylo uloženo."
+    },
     "load_management_disabled": {
       "message": "Řízení zátěže je vypnuté, takže není co aktualizovat v seznamu odpojení. Zapněte ho v Systém → Řízení zátěže na panelu SEM a zkuste to znovu."
     },

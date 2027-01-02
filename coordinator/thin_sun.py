@@ -39,6 +39,8 @@ from dataclasses import dataclass
 from typing import Optional, Any, cast
 from datetime import datetime
 
+from ..consts.core import EV_MIN_BLOCK_S
+
 #: A blend this close to the bar is not "below" it: a rounding tie must not
 #: start a grid charge (and a re-plan must not flip on it).
 PRICE_EPS = 1e-6
@@ -238,8 +240,8 @@ class ThinSun:
     #: The share of the last ``PRICE_BRIDGE_S`` in which a price was
     #: unreadable, 0..1; None until the window is full.
     price_blind_share: Optional[float] = None
-    #: The charger's minimum block (``ev_min_block_minutes``), in seconds.
-    min_block_s: float = 900.0
+    #: The charger's minimum block, in seconds.
+    min_block_s: float = float(EV_MIN_BLOCK_S)
     #: (#1469) The stamped plan has a plain GRID block (not sun, not the
     #: battery) for this charger open right now — the packer put the car's
     #: need here because no hour before its deadline is cheaper. False =

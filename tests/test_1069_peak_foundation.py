@@ -31,7 +31,7 @@ _MIN_W = 6 * 3 * 230.0
 # constant hiding in the code cannot pass these tests.
 _ENABLE_S = 90.0
 _DISABLE_S = 240.0
-_HYST_KW = 0.3
+_HYST_KW = 0.2      # (#1528) fixed; no setting any more
 # The 3-sample median lags a change by two 10 s cycles before any timer
 # starts — the same lag a surplus deficit has.
 _LAG = 20.0
@@ -49,7 +49,7 @@ class _Adapter:
 
 def _cfg():
     return {"ev_min_current": 6, "ev_phases": 3, "ev_voltage": 230,
-            "ev_max_current": 16, "peak_hysteresis": _HYST_KW}
+            "ev_max_current": 16}
 
 
 def _clamp_view(*, allowed_w, grid_import_w, this_w):
@@ -461,8 +461,7 @@ def lm(mock_hass):
     )
     entry = MagicMock()
     entry.options = {"load_management_enabled": True, "target_peak_limit": 5.0,
-                     "warning_peak_level": 4.5, "emergency_peak_level": 6.0,
-                     "peak_hysteresis": 0.3}
+                     "warning_peak_level": 4.5, "emergency_peak_level": 6.0}
     entry.entry_id = "test_entry"
     base = "custom_components.solar_energy_management.features.load_management"
     with patch(f"{base}.LoadDeviceDiscovery") as disc, patch(f"{base}.Store") as store:

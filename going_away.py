@@ -57,7 +57,9 @@ from typing import (
 )
 
 from .const import DOMAIN
-from .coordinator.battery_adapters import HIDDEN_SETTINGS as _ADAPTER_SETTINGS
+from .coordinator.battery_adapters import (
+    HIDDEN_SETTINGS as _ADAPTER_SETTINGS, REMOVED_SETTINGS as _ADAPTER_REMOVED,
+)
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -150,34 +152,42 @@ _FEATURES: Tuple[GoingAway, ...] = (
 #: dashboard, no other code, and no user doc tells a home to call them.
 _ACTION_KEYS: Tuple[str, ...] = ()
 
-#: (#1528) Settings no screen shows: no number entity, no page of the
-#: options flow, no row on a card. Only the ``set_option`` action can change
-#: one. Each is a control number no home can know a better value for
-#: (docs/internal/SETTINGS_REVIEW.md, group C). ``(key, SEM's own value)``;
-#: tests/test_1528_settings_going_away.py checks each key, its value and
-#: that no screen offers it. A brand adapter's own hidden settings join them
-#: from ``coordinator/battery_adapters`` (a generic file names no brand).
-_SETTINGS: Tuple[Tuple[str, Any], ...] = (
-    ("battery_forecast_confidence", 0.8),
-    ("battery_planning_window_hours", 9),
-    ("battery_precharge_trigger_minute", 0),
-    ("battery_replan_on_ev_change", True),
-    ("battery_replan_soc_deviation", 5.0),
-    ("daily_home_consumption_estimate", 18.0),
-    ("ev_deep_deficit_grace_sec", 45),
-    ("ev_max_reenable_attempts", 3),
-    ("ev_min_block_minutes", 15),
-    ("ev_min_change_amps", 2),
-    ("ev_min_change_interval_sec", 30),
-    ("ev_ramp_rate_amps", 2),
-    ("ev_surplus_smooth_window", 5),
-    ("peak_hysteresis", 0.2),
+#: (#1528) Empty now: the 16 settings that stood here are gone (control
+#: numbers no screen showed; ``REMOVED_SETTINGS`` names them, and
+#: ``docs/TROUBLESHOOTING.md`` lists them). The next setting that will go
+#: is named here one release ahead, as ``(key, SEM's own value)``. A brand
+#: adapter's own join them from ``coordinator/battery_adapters`` (a generic
+#: file names no brand).
+_SETTINGS: Tuple[Tuple[str, Any], ...] = ()
+#: (#1528) Settings SEM works out itself, as ``(key, what SEM uses)``.
+_SETTINGS_WORKED_OUT: Tuple[Tuple[str, str], ...] = ()
+
+#: (#1528) Settings that are gone. The entry migration takes a stored one
+#: out, and the ``set_option`` action refuses it. A brand adapter's own
+#: join them in :func:`removed_settings`.
+REMOVED_SETTINGS: Tuple[str, ...] = (
+    "battery_forecast_confidence",
+    "battery_planning_window_hours",
+    "battery_precharge_trigger_minute",
+    "battery_replan_on_ev_change",
+    "battery_replan_soc_deviation",
+    "daily_home_consumption_estimate",
+    "ev_deep_deficit_grace_sec",
+    "ev_max_reenable_attempts",
+    "ev_min_block_minutes",
+    "ev_min_change_amps",
+    "ev_min_change_interval_sec",
+    "ev_ramp_rate_amps",
+    "ev_surplus_smooth_window",
+    "forecast_pessimism",
+    "peak_hysteresis",
 )
-#: (#1528) SEM works this one out itself: 1.2, and 1.0 once it has measured
-#: how far the forecast can be trusted (``coordinator/spendable_budget.py``).
-_SETTINGS_WORKED_OUT: Tuple[Tuple[str, str], ...] = (
-    ("forecast_pessimism", "1.0–1.2"),
-)
+
+
+def removed_settings() -> Tuple[str, ...]:
+    """Every setting that is gone, the brand adapters' own too."""
+    return (*REMOVED_SETTINGS, *_ADAPTER_REMOVED)
+
 
 #: Everything that will go. A sensor belongs here only when no SEM card, no
 #: screen of the SEM dashboard, no service and no user doc names it

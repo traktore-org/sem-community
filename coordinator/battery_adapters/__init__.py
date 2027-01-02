@@ -316,13 +316,18 @@ def _integration_loaded(hass: HomeAssistant, domain: str) -> bool:
 #: value the adapter uses when nothing is stored. The going-away notice
 #: (``going_away.py``) lists them from here: a generic file names no brand
 #: (#855).
-HIDDEN_SETTINGS: tuple[tuple[str, Any], ...] = (
-    ("deye_snapshot_max_age_s", 300),
+HIDDEN_SETTINGS: tuple[tuple[str, Any], ...] = ()
+
+#: (#1528) Settings of a brand's adapter that are gone: the entry migration
+#: takes a stored one out and ``set_option`` refuses it.
+REMOVED_SETTINGS: tuple[str, ...] = (
+    "deye_snapshot_max_age_s",
 )
 
 __all__ = [
     "BatteryControlAdapter",
     "HIDDEN_SETTINGS",
+    "REMOVED_SETTINGS",
     "DeyeBatteryAdapter",
     "DeyeCapability",
     "DeyeControlSnapshot",
