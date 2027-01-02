@@ -813,6 +813,7 @@ a price. See [Where the numbers come from](DASHBOARD_GUIDE.md#where-the-numbers-
   A new install starts at 5 kW.
 - Your limit is your grid connection size, from your contract or main breaker.
 - The warning level starts at 4.5 kW and the emergency level at 6 kW. Set them under **All settings**.
+- A car that would take the house over the limit charges at its lowest current for up to 3 minutes, then pauses. When the 15 minutes already run above the limit and have no room left for that wait, it pauses after 45 seconds. In the last 2 minutes of the 15 it is not paused early.
 
 ---
 

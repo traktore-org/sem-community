@@ -14164,8 +14164,10 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
         cycle's own circuit breaker.
         """
         allowed = None
+        remaining_s: Optional[float] = None
+        aim_w: Optional[float] = None
         try:
-            from .peak_guard import slot_allowed_import_w, tracker_from_state
+            from .peak_guard import SLOT_S, slot_allowed_import_w, tracker_from_state
             import homeassistant.util.dt as _dt
             _now = _dt.now()
             _store = getattr(self, "_storage", None)
@@ -14207,6 +14209,13 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
                 )
                 if allowed is not None and _shed_w is not None:
                     allowed = min(float(allowed), _shed_w)
+                # (#1568) how long the slot still runs: with the allowance
+                # it says whether a pause can be waited out
+                remaining_s = max(
+                    0.0, SLOT_S - float(self._peak_slot_tracker.elapsed_s))
+                # …and what the slot is to land on: an allowance below it
+                # says the slot so far runs above it
+                aim_w = float(_aim_kw) * 1000.0
         except (AttributeError, TypeError, ValueError,
                 ZeroDivisionError, ImportError):
             _LOGGER.warning(
@@ -14217,7 +14226,11 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
                 "covering it (#864/#1003).", exc_info=True,
             )
             allowed = None
+            remaining_s = None
+            aim_w = None
         self._peak_slot_allowed_w = allowed
+        self._peak_slot_remaining_s = remaining_s
+        self._peak_slot_aim_w = aim_w
 
     def _slot_ceiling_kw(self) -> Optional[float]:
         """(#1021) The limit the 15-minute slot allowance defends, or None.
@@ -14484,6 +14497,12 @@ class SEMCoordinator(DataUpdateCoordinator, EVControlMixin,
             config=self.config,
             peak_state=_peak_state,
             peak_slot_allowed_w=self._peak_slot_allowed_w,
+            peak_slot_remaining_s=(
+                getattr(self, "_peak_slot_remaining_s", None)
+                if self._peak_slot_allowed_w is not None else None),
+            peak_slot_aim_w=(
+                getattr(self, "_peak_slot_aim_w", None)
+                if self._peak_slot_allowed_w is not None else None),
             battery_forced_grid_w=self._battery_forced_grid_w(power),
             is_night=self.time_manager.is_night_mode(),
             tariff_level=tariff_level,
